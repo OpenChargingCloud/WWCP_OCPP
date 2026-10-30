@@ -461,11 +461,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
                 #region UpdateType                [mandatory]
 
-                if (!JSON.MapMandatory("updateType",
-                                       "update type",
-                                       UpdateTypesExtensions.Parse,
-                                       out UpdateTypes UpdateType,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("updateType",
+                                         "update type",
+                                         UpdateTypesExtensions.TryParse,
+                                         out UpdateTypes UpdateType,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

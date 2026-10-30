@@ -37,6 +37,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official unlock status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a unlock status.</param>
+        /// <param name="Value">The parsed unlock status.</param>
+        public static Boolean TryParse(String Text, out UnlockStatus Value)
+
+            => EnumWireValues.TryParse<UnlockStatus>(Text, Parse, AsText, UnlockStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this UnlockStatus)
 
         public static String AsText(this UnlockStatus UnlockStatus)

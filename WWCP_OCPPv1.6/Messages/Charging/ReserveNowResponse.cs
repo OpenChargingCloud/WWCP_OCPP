@@ -337,11 +337,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status        [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "reservation status",
-                                       ReservationStatusExtensions.Parse,
-                                       out ReservationStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "reservation status",
+                                         ReservationStatusExtensions.TryParse,
+                                         out ReservationStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

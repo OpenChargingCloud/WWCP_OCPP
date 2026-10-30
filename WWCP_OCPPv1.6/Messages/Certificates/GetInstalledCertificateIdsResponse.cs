@@ -301,14 +301,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status                 [mandatory]
 
-                if (JSON.MapMandatory("status",
-                                      "status",
-                                      GetInstalledCertificateStatusExtensions.Parse,
-                                      out GetInstalledCertificateStatus Status,
-                                      out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "status",
+                                         GetInstalledCertificateStatusExtensions.TryParse,
+                                         out GetInstalledCertificateStatus Status,
+                                         out ErrorResponse))
                 {
-                    if (ErrorResponse is not null)
-                        return false;
+                    return false;
                 }
 
                 #endregion

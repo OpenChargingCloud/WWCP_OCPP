@@ -40,6 +40,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official cancel reservation status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a cancel reservation status.</param>
+        /// <param name="Value">The parsed cancel reservation status.</param>
+        public static Boolean TryParse(String Text, out CancelReservationStatus Value)
+
+            => EnumWireValues.TryParse<CancelReservationStatus>(Text, Parse, AsText, CancelReservationStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this CancelReservationStatus)
 
         /// <summary>

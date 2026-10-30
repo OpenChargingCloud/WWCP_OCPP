@@ -477,11 +477,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 #region ChargingProfilePurpose
 
-                if (!JSON.MapMandatory("chargingProfilePurpose",
-                                       "charging profile purpose",
-                                       ChargingProfilePurposesExtensions.Parse,
-                                       out ChargingProfilePurposes ChargingProfilePurpose,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("chargingProfilePurpose",
+                                         "charging profile purpose",
+                                         ChargingProfilePurposesExtensions.TryParse,
+                                         out ChargingProfilePurposes ChargingProfilePurpose,
+                                         out ErrorResponse))
                 {
                     return false;
                 }
@@ -490,11 +490,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 #region ChargingProfileKind
 
-                if (!JSON.MapMandatory("chargingProfileKind",
-                                       "charging profile kind",
-                                       ChargingProfileKindsExtensions.Parse,
-                                       out ChargingProfileKinds ChargingProfileKind,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("chargingProfileKind",
+                                         "charging profile kind",
+                                         ChargingProfileKindsExtensions.TryParse,
+                                         out ChargingProfileKinds ChargingProfileKind,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

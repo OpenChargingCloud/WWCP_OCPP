@@ -44,12 +44,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                    _         => null
                };
 
-        public static Boolean TryParse(String Text, out HashAlgorithms? HashAlgorithm)
+        public static Boolean TryParse(String Text, out HashAlgorithms HashAlgorithm)
         {
 
-            HashAlgorithm = TryParse(Text);
+            var hashAlgorithm = TryParse(Text);
 
-            return HashAlgorithm.HasValue;
+            HashAlgorithm = hashAlgorithm ?? default;
+
+            return hashAlgorithm.HasValue;
 
         }
 

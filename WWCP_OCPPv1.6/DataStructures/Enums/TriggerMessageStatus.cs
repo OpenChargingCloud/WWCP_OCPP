@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official trigger message status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a trigger message status.</param>
+        /// <param name="Value">The parsed trigger message status.</param>
+        public static Boolean TryParse(String Text, out TriggerMessageStatus Value)
+
+            => EnumWireValues.TryParse<TriggerMessageStatus>(Text, Parse, AsText, null, out Value);
+
+        #endregion
+
         #region AsText(this TriggerMessageStatus)
 
         public static String AsText(this TriggerMessageStatus TriggerMessageStatus)

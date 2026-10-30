@@ -38,6 +38,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official locations wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a locations.</param>
+        /// <param name="Value">The parsed locations.</param>
+        public static Boolean TryParse(String Text, out Locations Value)
+
+            => EnumWireValues.TryParse<Locations>(Text, Parse, AsText, null, out Value);
+
+        #endregion
+
         #region AsText(this Location)
 
         public static String AsText(this Locations Location)

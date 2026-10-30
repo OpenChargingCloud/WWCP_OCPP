@@ -340,11 +340,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region ConfigurationStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "configuration status",
-                                       ConfigurationStatusExtensions.Parse,
-                                       out ConfigurationStatus ConfigurationStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "configuration status",
+                                         ConfigurationStatusExtensions.TryParse,
+                                         out ConfigurationStatus ConfigurationStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

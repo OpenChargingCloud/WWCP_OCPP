@@ -262,11 +262,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 #region Status         [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "authorization status",
-                                       AuthorizationStatusExtensions.Parse,
-                                       out AuthorizationStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "authorization status",
+                                         AuthorizationStatusExtensions.TryParse,
+                                         out AuthorizationStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

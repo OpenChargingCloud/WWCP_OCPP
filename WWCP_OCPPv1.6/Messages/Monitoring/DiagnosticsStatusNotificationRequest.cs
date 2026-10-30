@@ -345,11 +345,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region DiagnosticsStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "diagnostics status",
-                                       DiagnosticsStatusExtensions.Parse,
-                                       out DiagnosticsStatus DiagnosticsStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "diagnostics status",
+                                         DiagnosticsStatusExtensions.TryParse,
+                                         out DiagnosticsStatus DiagnosticsStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

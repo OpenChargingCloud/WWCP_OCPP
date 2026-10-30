@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official get composite schedule status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a get composite schedule status.</param>
+        /// <param name="Value">The parsed get composite schedule status.</param>
+        public static Boolean TryParse(String Text, out GetCompositeScheduleStatus Value)
+
+            => EnumWireValues.TryParse<GetCompositeScheduleStatus>(Text, Parse, AsText, GetCompositeScheduleStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this GetCompositeScheduleStatus)
 
         public static String AsText(this GetCompositeScheduleStatus GetCompositeScheduleStatus)

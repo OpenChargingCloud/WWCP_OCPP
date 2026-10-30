@@ -324,11 +324,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region AvailabilityStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "availability status",
-                                       AvailabilityStatusExtensions.Parse,
-                                       out AvailabilityStatus AvailabilityStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "availability status",
+                                         AvailabilityStatusExtensions.TryParse,
+                                         out AvailabilityStatus AvailabilityStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

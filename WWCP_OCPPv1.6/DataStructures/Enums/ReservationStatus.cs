@@ -39,6 +39,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official reservation status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a reservation status.</param>
+        /// <param name="Value">The parsed reservation status.</param>
+        public static Boolean TryParse(String Text, out ReservationStatus Value)
+
+            => EnumWireValues.TryParse<ReservationStatus>(Text, Parse, AsText, ReservationStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this ReservationStatus)
 
         public static String AsText(this ReservationStatus ReservationStatus)

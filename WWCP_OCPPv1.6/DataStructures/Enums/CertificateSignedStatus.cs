@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official certificate signed status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a certificate signed status.</param>
+        /// <param name="Value">The parsed certificate signed status.</param>
+        public static Boolean TryParse(String Text, out CertificateSignedStatus Value)
+
+            => EnumWireValues.TryParse<CertificateSignedStatus>(Text, Parse, AsText, CertificateSignedStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this CertificateSignedStatus)
 
         public static String AsText(this CertificateSignedStatus CertificateSignedStatus)

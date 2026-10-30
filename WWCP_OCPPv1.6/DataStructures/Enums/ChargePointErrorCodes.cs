@@ -50,6 +50,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official charge point error codes wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a charge point error codes.</param>
+        /// <param name="Value">The parsed charge point error codes.</param>
+        public static Boolean TryParse(String Text, out ChargePointErrorCodes Value)
+
+            => EnumWireValues.TryParse<ChargePointErrorCodes>(Text, Parse, AsText, ChargePointErrorCodes.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this ChargePointErrorCode)
 
         public static String AsText(this ChargePointErrorCodes ChargePointErrorCode)

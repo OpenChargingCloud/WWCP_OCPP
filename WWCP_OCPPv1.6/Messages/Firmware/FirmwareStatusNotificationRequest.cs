@@ -335,11 +335,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status        [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "firmware status",
-                                       FirmwareStatusExtensions.Parse,
-                                       out FirmwareStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "firmware status",
+                                         FirmwareStatusExtensions.TryParse,
+                                         out FirmwareStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

@@ -41,6 +41,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official reading contexts wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a reading contexts.</param>
+        /// <param name="Value">The parsed reading contexts.</param>
+        public static Boolean TryParse(String Text, out ReadingContexts Value)
+
+            => EnumWireValues.TryParse<ReadingContexts>(Text, Parse, AsText, null, out Value);
+
+        #endregion
+
         #region AsText(this ReadingContexts)
 
         public static String AsText(this ReadingContexts ReadingContexts)

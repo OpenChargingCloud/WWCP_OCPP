@@ -381,11 +381,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
                 #region Type           [mandatory]
 
-                if (!JSON.MapMandatory("type",
-                                       "availability type",
-                                       AvailabilityTypesExtensions.Parse,
-                                       out Availabilities Type,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("type",
+                                         "availability type",
+                                         AvailabilityTypesExtensions.TryParse,
+                                         out Availabilities Type,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

@@ -37,6 +37,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official log status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a log status.</param>
+        /// <param name="Value">The parsed log status.</param>
+        public static Boolean TryParse(String Text, out LogStatus Value)
+
+            => EnumWireValues.TryParse<LogStatus>(Text, Parse, AsText, LogStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this LogStatus)
 
         public static String AsText(this LogStatus LogStatus)

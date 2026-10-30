@@ -38,6 +38,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official configuration status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a configuration status.</param>
+        /// <param name="Value">The parsed configuration status.</param>
+        public static Boolean TryParse(String Text, out ConfigurationStatus Value)
+
+            => EnumWireValues.TryParse<ConfigurationStatus>(Text, Parse, AsText, ConfigurationStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this ConfigurationStatus)
 
         public static String AsText(this ConfigurationStatus ConfigurationStatus)

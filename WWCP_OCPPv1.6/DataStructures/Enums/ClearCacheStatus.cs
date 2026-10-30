@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official clear cache status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a clear cache status.</param>
+        /// <param name="Value">The parsed clear cache status.</param>
+        public static Boolean TryParse(String Text, out ClearCacheStatus Value)
+
+            => EnumWireValues.TryParse<ClearCacheStatus>(Text, Parse, AsText, ClearCacheStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this ClearCacheStatus)
 
         public static String AsText(this ClearCacheStatus ClearCacheStatus)

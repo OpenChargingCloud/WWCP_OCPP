@@ -59,6 +59,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official units of measure wire value,
+        /// "Celsius" in both of its spellings.
+        /// </summary>
+        /// <param name="Text">A text representation of a units of measure.</param>
+        /// <param name="Value">The parsed units of measure.</param>
+        public static Boolean TryParse(String Text, out UnitsOfMeasure Value)
+
+            => EnumWireValues.TryParse<UnitsOfMeasure>(Text?.Trim() == "Celcius" ? "Celsius" : Text!, Parse, AsText, null, out Value);
+
+        #endregion
+
         #region AsText(this UnitOfMeasure)
 
         public static String AsText(this UnitsOfMeasure UnitOfMeasure)

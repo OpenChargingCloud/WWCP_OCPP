@@ -313,11 +313,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region ClearCacheStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "ClearCache status",
-                                       ClearCacheStatusExtensions.Parse,
-                                       out ClearCacheStatus ClearCacheStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "ClearCache status",
+                                         ClearCacheStatusExtensions.TryParse,
+                                         out ClearCacheStatus ClearCacheStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

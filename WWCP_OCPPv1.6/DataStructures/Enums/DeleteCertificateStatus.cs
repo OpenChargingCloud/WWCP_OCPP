@@ -37,6 +37,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official delete certificate status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a delete certificate status.</param>
+        /// <param name="Value">The parsed delete certificate status.</param>
+        public static Boolean TryParse(String Text, out DeleteCertificateStatus Value)
+
+            => EnumWireValues.TryParse<DeleteCertificateStatus>(Text, Parse, AsText, DeleteCertificateStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this DeleteCertificateStatus)
 
         public static String AsText(this DeleteCertificateStatus DeleteCertificateStatus)

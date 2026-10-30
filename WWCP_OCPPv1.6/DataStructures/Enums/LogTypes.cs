@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official log types wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a log types.</param>
+        /// <param name="Value">The parsed log types.</param>
+        public static Boolean TryParse(String Text, out LogTypes Value)
+
+            => EnumWireValues.TryParse<LogTypes>(Text, Parse, AsText, LogTypes.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this LogType)
 
         public static String AsText(this LogTypes LogType)

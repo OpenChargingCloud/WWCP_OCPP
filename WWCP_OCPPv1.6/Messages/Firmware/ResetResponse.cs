@@ -333,11 +333,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status        [optional]
 
-                if (!JSON.MapMandatory("status",
-                                       "reset status",
-                                       ResetStatusExtensions.Parse,
-                                       out ResetStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "reset status",
+                                         ResetStatusExtensions.TryParse,
+                                         out ResetStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

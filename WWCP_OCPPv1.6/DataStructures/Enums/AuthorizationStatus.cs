@@ -39,6 +39,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official authorization status wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a authorization status.</param>
+        /// <param name="Value">The parsed authorization status.</param>
+        public static Boolean TryParse(String Text, out AuthorizationStatus Value)
+
+            => EnumWireValues.TryParse<AuthorizationStatus>(Text, Parse, AsText, AuthorizationStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this AuthorizationStatus)
 
         public static String AsText(this AuthorizationStatus AuthorizationStatus)

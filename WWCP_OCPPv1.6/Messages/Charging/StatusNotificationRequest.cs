@@ -400,11 +400,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status             [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "status",
-                                       ChargePointStatusExtensions.Parse,
-                                       out ChargePointStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "status",
+                                         ChargePointStatusExtensions.TryParse,
+                                         out ChargePointStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }
@@ -413,11 +413,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region ErrorCode          [mandatory]
 
-                if (!JSON.MapMandatory("errorCode",
-                                       "error code",
-                                       ChargePointErrorCodeExtensions.Parse,
-                                       out ChargePointErrorCodes ErrorCode,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("errorCode",
+                                         "error code",
+                                         ChargePointErrorCodeExtensions.TryParse,
+                                         out ChargePointErrorCodes ErrorCode,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

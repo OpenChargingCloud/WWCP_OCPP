@@ -333,11 +333,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region RemoteStartStopStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "remote start stop status",
-                                       RemoteStartStopStatusExtensions.Parse,
-                                       out RemoteStartStopStatus RemoteStartStopStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "remote start stop status",
+                                         RemoteStartStopStatusExtensions.TryParse,
+                                         out RemoteStartStopStatus RemoteStartStopStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

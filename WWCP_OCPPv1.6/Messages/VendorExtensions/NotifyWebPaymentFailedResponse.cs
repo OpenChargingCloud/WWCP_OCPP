@@ -213,11 +213,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region AvailabilityStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "data transfer status",
-                                       DataTransferStatusExtensions.Parse,
-                                       out DataTransferStatus DataTransferStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "data transfer status",
+                                         DataTransferStatusExtensions.TryParse,
+                                         out DataTransferStatus DataTransferStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

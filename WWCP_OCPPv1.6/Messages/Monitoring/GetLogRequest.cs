@@ -327,11 +327,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
                 #region LogType         [mandatory]
 
-                if (!JSON.MapMandatory("logType",
-                                       "log type",
-                                       LogTypesExtensions.Parse,
-                                       out LogTypes LogType,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("logType",
+                                         "log type",
+                                         LogTypesExtensions.TryParse,
+                                         out LogTypes LogType,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

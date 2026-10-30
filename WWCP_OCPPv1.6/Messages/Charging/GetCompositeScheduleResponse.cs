@@ -461,11 +461,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region GetCompositeScheduleStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "GetCompositeSchedule status",
-                                       GetCompositeScheduleStatusExtensions.Parse,
-                                       out GetCompositeScheduleStatus GetCompositeScheduleStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "GetCompositeSchedule status",
+                                         GetCompositeScheduleStatusExtensions.TryParse,
+                                         out GetCompositeScheduleStatus GetCompositeScheduleStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

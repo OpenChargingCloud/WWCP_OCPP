@@ -56,6 +56,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official measurands wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a measurands.</param>
+        /// <param name="Value">The parsed measurands.</param>
+        public static Boolean TryParse(String Text, out Measurands Value)
+
+            => EnumWireValues.TryParse<Measurands>(Text, Parse, AsText, null, out Value);
+
+        #endregion
+
         #region AsText(this Measurand)
 
         public static String AsText(this Measurands Measurand)

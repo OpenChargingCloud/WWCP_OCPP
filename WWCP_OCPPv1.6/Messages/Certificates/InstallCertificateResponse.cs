@@ -248,11 +248,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region Status        [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "InstallCertificate status",
-                                       CertificateStatusExtensions.Parse,
-                                       out CertificateStatus Status,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "InstallCertificate status",
+                                         CertificateStatusExtensions.TryParse,
+                                         out CertificateStatus Status,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

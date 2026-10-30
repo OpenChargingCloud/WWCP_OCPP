@@ -43,6 +43,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official diagnostics status wire value,
+        /// or as "Uploadfailed", the only spelling this implementation read before.
+        /// </summary>
+        /// <param name="Text">A text representation of a diagnostics status.</param>
+        /// <param name="Value">The parsed diagnostics status.</param>
+        public static Boolean TryParse(String Text, out DiagnosticsStatus Value)
+
+            => EnumWireValues.TryParse<DiagnosticsStatus>(Text?.Trim() == "Uploadfailed" ? "UploadFailed" : Text!, Parse, AsText, DiagnosticsStatus.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this DiagnosticsStatus)
 
         /// <summary>

@@ -339,11 +339,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 #region ChargingRateUnit
 
-                if (!JSON.MapMandatory("chargingRateUnit",
-                                       "charging rate unit",
-                                       ChargingRateUnitsExtensions.Parse,
-                                       out ChargingRateUnits ChargingRateUnit,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("chargingRateUnit",
+                                         "charging rate unit",
+                                         ChargingRateUnitsExtensions.TryParse,
+                                         out ChargingRateUnits ChargingRateUnit,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

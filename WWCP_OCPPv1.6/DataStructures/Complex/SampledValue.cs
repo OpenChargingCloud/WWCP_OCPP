@@ -449,7 +449,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 if (JSON.ParseOptional("context",
                                        "context",
-                                       ReadingContextExtensions.Parse,
+                                       ReadingContextExtensions.TryParse,
                                        out ReadingContexts contextValue,
                                        out ErrorResponse))
                 {
@@ -465,7 +465,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 if (JSON.ParseOptional("format",
                                        "format",
-                                       ValueFormatExtensions.Parse,
+                                       ValueFormatExtensions.TryParse,
                                        out ValueFormats formatValue,
                                        out ErrorResponse))
                 {
@@ -481,7 +481,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 if (JSON.ParseOptional("measurand",
                                        "measurand",
-                                       MeasurandExtensions.Parse,
+                                       MeasurandExtensions.TryParse,
                                        out Measurands measurandValue,
                                        out ErrorResponse))
                 {
@@ -511,7 +511,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 if (JSON.ParseOptional("location",
                                        "location",
-                                       LocationExtensions.Parse,
+                                       LocationExtensions.TryParse,
                                        out Locations locationValue,
                                        out ErrorResponse))
                 {
@@ -527,7 +527,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 if (JSON.ParseOptional("unit",
                                        "unit",
-                                       UnitsOfMeasureExtensions.Parse,
+                                       UnitsOfMeasureExtensions.TryParse,
                                        out UnitsOfMeasure unitValue,
                                        out ErrorResponse))
                 {

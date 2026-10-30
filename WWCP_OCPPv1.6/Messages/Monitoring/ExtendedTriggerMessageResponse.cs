@@ -256,11 +256,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 #region TriggerMessageStatus    [mandatory]
 
-                if (!JSON.MapMandatory("status",
-                                       "trigger message status",
-                                       TriggerMessageStatusExtensions.Parse,
-                                       out TriggerMessageStatus TriggerMessageStatus,
-                                       out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "trigger message status",
+                                         TriggerMessageStatusExtensions.TryParse,
+                                         out TriggerMessageStatus TriggerMessageStatus,
+                                         out ErrorResponse))
                 {
                     return false;
                 }

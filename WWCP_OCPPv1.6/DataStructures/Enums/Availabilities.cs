@@ -36,6 +36,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region TryParse(Text, out Value)
+
+        /// <summary>
+        /// Try to parse the given text as an official availabilities wire value.
+        /// </summary>
+        /// <param name="Text">A text representation of a availabilities.</param>
+        /// <param name="Value">The parsed availabilities.</param>
+        public static Boolean TryParse(String Text, out Availabilities Value)
+
+            => EnumWireValues.TryParse<Availabilities>(Text, Parse, AsText, Availabilities.Unknown, out Value);
+
+        #endregion
+
         #region AsText(this AvailabilityType)
 
         public static String AsText(this Availabilities AvailabilityType)
