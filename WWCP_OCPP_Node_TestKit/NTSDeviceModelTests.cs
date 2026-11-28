@@ -215,17 +215,18 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
-        #region ACSMSIsOfferedOnlyTheModeTheNodeHas()
+        #region ACSMSIsOfferedTheModesTheNodeHas()
 
         /// <summary>
-        /// The node asks its time servers by NTS only, its key exchange over TLS
-        /// or over SSH, so the valuesList of Mode a CSMS reads is NTS and
-        /// NTSSSH, for every server of every group (STS 3.2.4: "The valuesList
-        /// shall list only what the charging station supports"). The other
-        /// values lists stay the paper's.
+        /// The node asks its time servers in every mode of the paper - NTS, its
+        /// key exchange over TLS or over SSH, NTP over TLS, NTP over SSH and NTP
+        /// -, so the valuesList of Mode a CSMS reads is all five, for every
+        /// server of every group (STS 3.2.4: "The valuesList shall list only
+        /// what the charging station supports"). The other values lists stay
+        /// the paper's.
         /// </summary>
         [Test]
-        public void ACSMSIsOfferedOnlyTheModeTheNodeHas()
+        public void ACSMSIsOfferedTheModesTheNodeHas()
         {
 
             static IEnumerable<String>? ValuesListOf(protocols.OCPPv2_1.IDeviceModelNode  Node,
@@ -241,8 +242,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             var node = station!.OCPPv2_1Node;
 
             Assert.Multiple(() => {
-                Assert.That(ValuesListOf(node, "ptb-a",    "Mode"),           Is.EqualTo(new[] { "NTS", "NTSSSH" }));
-                Assert.That(ValuesListOf(node, "local-1",  "Mode"),           Is.EqualTo(new[] { "NTS", "NTSSSH" }));
+                Assert.That(ValuesListOf(node, "ptb-a",    "Mode"),           Is.EqualTo(new[] { "NTP", "NTS", "NTSSSH", "NTPTLS", "NTPSSH" }));
+                Assert.That(ValuesListOf(node, "local-1",  "Mode"),           Is.EqualTo(new[] { "NTP", "NTS", "NTSSSH", "NTPTLS", "NTPSSH" }));
                 Assert.That(ValuesListOf(node, "ptb-a",    "Versions"),       Is.EqualTo(new[] { "v5", "v4" }),  "NTPv5 of the draft and NTPv4");
                 Assert.That(ValuesListOf(node, "ptb-a",    "AEADAlgorithm"),  Is.EqualTo(new[] { "AES-SIV-CMAC-256", "AES-128-GCM-SIV" }));
                 Assert.That(ValuesListOf(node, "ptb-a",    "OnPinMismatch"),  Is.EqualTo(new[] { "Refuse", "Record", "Accept" }));

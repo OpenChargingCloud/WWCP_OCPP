@@ -428,7 +428,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
 
                 Assert.That(ofSSH.  Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(ofSSH.  Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("applies in the mode NTSSSH only"));
+                Assert.That(ofSSH.  Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("applies in the modes NTSSSH and NTPSSH only"));
 
                 Assert.That(pins.   Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
                 Assert.That(pins.   Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("does not apply in the mode NTSSSH"));
@@ -561,7 +561,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
 
                 Assert.That(outside. Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(outside. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("applies in the mode NTSSSH only"));
+                Assert.That(outside. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("applies in the modes NTSSSH and NTPSSH only"));
 
                 Assert.That(shared.  Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
                 Assert.That(pinsLeft,                                              Is.EqualTo(""), "the host keys of a connection of its own were kept");

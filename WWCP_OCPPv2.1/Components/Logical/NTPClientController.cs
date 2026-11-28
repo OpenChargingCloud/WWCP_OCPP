@@ -50,8 +50,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         internal static readonly ControllerVariable[] Variables = [
 
             new ("Enabled",                     DataTypes.Boolean,     "Whether the client is asked. A disabled client keeps its configuration.",                                                                    Writable: true),
-            new ("ServerURL",                   DataTypes.String,      "The server to ask, as a host name or an IP address: in mode NTS the NTS-KE server, unless NTSKEServerURL names another one.",  MaxLimit: 253,                 Writable: true),
-            new ("ServerPort",                  DataTypes.Integer,     "The NTP port; in mode NTS the port the NTS-KE response names takes precedence.",                            MinLimit: 1,  MaxLimit: 65535,                 Writable: true),
+            new ("ServerURL",                   DataTypes.String,      "The server to ask, as a host name or an IP address: in mode NTS the NTS-KE server, unless NTSKEServerURL names another one; in modes NTP and NTPTLS the NTP server, in mode NTPSSH the SSH server whose channel carries NTP.",  MaxLimit: 253,                 Writable: true),
+            new ("ServerPort",                  DataTypes.Integer,     "The NTP port - of NTP over TLS in mode NTPTLS; in mode NTS the port the NTS-KE response names takes precedence.",                            MinLimit: 1,  MaxLimit: 65535,                 Writable: true),
             new ("Mode",                        DataTypes.OptionList,  "How the time is protected. NTS: NTS (RFC 8915). NTSSSH: NTS with its key exchange over SSH (white paper \"NTS Key Establishment over SSH\"). " +
                                                                        "NTPTLS: NTP over TLS to a smart meter gateway. NTPSSH: NTPv4 or NTPv5 itself over SSH (white paper \"NTS Key Establishment over SSH\", section 10). " +
                                                                        "NTP: NTP without authentication, never for the legal group. The version of NTP is Versions.",
@@ -75,9 +75,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                        ValuesList: [ "AES-SIV-CMAC-256", "AES-128-GCM-SIV" ],                                                                                        Writable: true, MayBeEmpty: true),
             new ("SignedResponses",             DataTypes.Boolean,     "Whether a digitally signed second response is requested.",                                                                                  Writable: true),
 
-            // Mode NTSSSH, section 7 of the white paper "NTS Key Establishment over SSH".
-            new ("SSHPort",                     DataTypes.Integer,     "The SSH port of the NTS-KE server in mode NTSSSH.",                                          MinLimit: 1,  MaxLimit: 65535,                 Writable: true),
-            new ("SSHUserName",                 DataTypes.String,      "The user name of the SSH user authentication in mode NTSSSH.",                                              MaxLimit: 32,                  Writable: true),
+            // Modes NTSSSH and NTPSSH, sections 7 and 10.7 of the white paper "NTS Key Establishment over SSH".
+            new ("SSHPort",                     DataTypes.Integer,     "The SSH port of the server in modes NTSSSH and NTPSSH.",                                     MinLimit: 1,  MaxLimit: 65535,                 Writable: true),
+            new ("SSHUserName",                 DataTypes.String,      "The user name of the SSH user authentication in modes NTSSSH (default ntske) and NTPSSH (default ntp).",     MaxLimit: 32,                  Writable: true),
             new ("SSHHostKeyPins",              DataTypes.String,      "Comma separated SHA-256 fingerprints of the host keys the server may show, as SHA256:<base64> of ssh-keygen -l.",                         Writable: true, MaxItems: 16),
             new ("SSHHostCAs",                  DataTypes.String,      "Comma separated SHA-256 fingerprints of the SSH CA keys that may sign the host certificate of the server.",                                 Writable: true, MaxItems: 4),
             new ("SSHConnection",               DataTypes.OptionList,  "Dedicated: an SSH connection of its own. Shared: one more channel of the SSH connection the station shares with the SSH peer the server's host is.", ValuesList: [ "Dedicated", "Shared" ], Writable: true),

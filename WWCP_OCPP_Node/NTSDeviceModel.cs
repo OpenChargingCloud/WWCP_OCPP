@@ -107,7 +107,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("ServerPort",              server       => IntegerOf  (server["ntpPort"])),
             // NTSSSH where its key exchange goes over SSH (section 7 of the
             // white paper "NTS Key Establishment over SSH").
-            ("Mode",                    server       => IsOverSSH(server) ? "NTSSSH" : "NTS"),
+            // NTPTLS, NTPSSH or NTP where the node says so: how its time is
+            // protected, as the white paper "Secure Time Synchronization" names
+            // it (section 3.2.4).
+            ("Mode",                    server       => ModeOf(server)),
             // The versions of NTP it is asked in, as its entry names them, "v4"
             // where it names none: the default of the node and of the paper.
             ("Versions",                server       => server["versions"] is JArray versions && versions.Count > 0
@@ -120,7 +123,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("SignedResponses",         server       => server["signedResponses"]?.Value<Boolean>() == true ? "true" : "false"),
             // How its key exchange goes over SSH: the usual where it goes over TLS.
             ("SSHPort",                 server       => IntegerOf  (Child(server["ssh"], "port")) is { Length: > 0 } sshPort ? sshPort : NTSServerSSH.DefaultPort.ToString()),
-            ("SSHUserName",             server       => TextOf     (Child(server["ssh"], "user")) is { Length: > 0 } sshUser ? sshUser : NTSServerSSH.DefaultUser),
+            ("SSHUserName",             server       => TextOf     (Child(server["ssh"], "user")) is { Length: > 0 } sshUser ? sshUser : UsualSSHUserOf(server)),
             ("SSHHostKeyPins",          server       => PinsOf     (server["ssh"], "hostKeyPins")),
             ("SSHHostCAs",              server       => PinsOf     (server["ssh"], "hostCAs")),
             // One more channel of the SSH connection the node shares with its host.
@@ -219,13 +222,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
         IEnumerable<String> protocols.OCPPv2_1.INTPControllerSource.  ClientVariables
             => ClientVariables;
 
-        // The node asks its time servers by NTS only, its key exchange over TLS
-        // or over SSH, so a CSMS is offered no other mode: neither NTP nor
-        // NTPTLS. Of Versions it is offered both, NTPv5 of the draft its time
-        // library speaks and NTPv4 (STS 3.2.4: "The valuesList shall list only
-        // what the charging station supports").
+        // The node asks its time servers in every mode of the paper: by NTS, its
+        // key exchange over TLS or over SSH, by NTP over TLS, by NTP over SSH,
+        // and by NTP without authentication - which the legal group refuses,
+        // whatever the valuesList says. Of Versions it is offered both, NTPv5 of
+        // the draft its time library speaks and NTPv4, in every mode (STS
+        // 3.2.4: "The valuesList shall list only what the charging station
+        // supports").
         IEnumerable<String>? protocols.OCPPv2_1.INTPControllerSource. SupportedClientValues(String Variable)
-            => String.Equals(Variable, "Mode",     StringComparison.OrdinalIgnoreCase) ? [ "NTS", "NTSSSH" ]
+            => String.Equals(Variable, "Mode",     StringComparison.OrdinalIgnoreCase) ? TimeServerModes.All
              : String.Equals(Variable, "Versions", StringComparison.OrdinalIgnoreCase) ? [ "v5", "v4" ]
              : null;
 
@@ -653,6 +658,32 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => Judgement is JObject judgement && judgement["accepted"]?.Type == JTokenType.Boolean && !judgement.Value<Boolean>("accepted")
                    ? "true"
                    : "false";
+
+        #endregion
+
+        #region (private static) ModeOf(Server) / UsualSSHUserOf(Server)
+
+        /// <summary>
+        /// The mode of a server as the node says it: NTS or NTSSSH where it says
+        /// none, by whether its entry has "ssh".
+        /// </summary>
+        private static String ModeOf(JObject Server)
+
+            => Server["mode"]?.Value<String>() is { Length: > 0 } mode
+                   ? mode
+                   : IsOverSSH(Server)
+                         ? TimeServerModes.NTSSSH
+                         : TimeServerModes.NTS;
+
+        /// <summary>
+        /// The user name a server is signed in under over SSH where its entry
+        /// names none: "ntp" in mode NTPSSH, "ntske" otherwise.
+        /// </summary>
+        private static String UsualSSHUserOf(JObject Server)
+
+            => ModeOf(Server) == TimeServerModes.NTPSSH
+                   ? TimeServerModes.DefaultNTPOverSSHUser
+                   : NTSServerSSH.DefaultUser;
 
         #endregion
 

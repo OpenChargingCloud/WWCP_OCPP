@@ -26,6 +26,7 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.Norn.Monitoring;
 
 using cloud.charging.open.protocols.OCPPv2_1;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
@@ -666,6 +667,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     if (item.IsNew && item.Is("ServerURL"))
                         continue;
+
+                    // Legal time is never the word of a server nobody authenticated
+                    // (STS 3.2.4: "Clients of the legal group MUST NOT use NTP").
+                    if (item.Is("Mode") &&
+                        String.Equals(item.Value, TimeServerModes.NTP, StringComparison.OrdinalIgnoreCase) &&
+                        byGroup.Key == NTSGroup.LegalId)
+                    {
+                        Refuse(Change, [ item ], Results, Atomic, "InvalidValue", $"'{Where(item.Entry)}': the group '{NTSGroup.LegalId}' never asks a server in mode {TimeServerModes.NTP}, without any authentication.");
+                        return;
+                    }
 
                     if (!server.TrySet(item.Name, item.Value, Where(item.Entry), out var problem))
                     {
@@ -1351,6 +1362,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public Boolean       SignedResponses  { get; private set; }
             public List<String>  Versions         { get; private set; } = [];
             public Boolean       OverSSH          { get; private set; }
+            public NTPProtection Protection       { get; private set; } = NTPProtection.NTS;
             public IPPort?       SSHPort          { get; private set; }
             public String?       SSHUser          { get; private set; }
             public List<String>  SSHHostKeyPins   { get; private set; } = [];
@@ -1365,6 +1377,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// server without one, a number of its own.
             /// </summary>
             public String        Key              { get; private set; } = "";
+
+            /// <summary>
+            /// Its mode as the paper names it: NTS, NTSSSH, NTPTLS, NTPSSH or NTP.
+            /// </summary>
+            public String        Mode
+                => TimeServerModes.NameOf(Protection, OverSSH);
 
             public static Server Of(JObject JSON)
             {
@@ -1406,6 +1424,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                  // has it go so: left out, the next change of
                                  // anything would have it go over TLS.
                                  OverSSH          = ssh is not null,
+                                 // And its mode, as the node shows it: left out,
+                                 // the next change of anything would have it asked
+                                 // by NTS.
+                                 Protection       = TimeServerModes.TryParse(JSON["mode"]?.Value<String>() ?? "", out var protection, out _) ? protection : NTPProtection.NTS,
                                  SSHPort          = ssh?["port"]?.Type == JTokenType.Integer ? IPPort.Parse(ssh["port"]!.Value<UInt16>()) : null,
                                  SSHUser          = ssh?["user"]?.Value<String>() is { Length: > 0 } user ? user : null,
                                  SSHHostKeyPins   = ssh?["hostKeyPins"] is JArray hostKeyPins ? [.. hostKeyPins.Values<String>().OfType<String>()] : [],
@@ -1460,6 +1482,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        SignedResponses  = SignedResponses,
                        Versions         = [.. Versions],
                        OverSSH          = OverSSH,
+                       Protection       = Protection,
                        SSHPort          = SSHPort,
                        SSHUser          = SSHUser,
                        SSHHostKeyPins   = [.. SSHHostKeyPins],
@@ -1518,13 +1541,31 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 {
                     Problem = variable == "trustonfirstuse"
                                   ? $"{Where}: an SSH host key is not learned on first use: pin it in SSHHostKeyPins, or name its CA in SSHHostCAs."
-                                  : $"{Where} does not apply in the mode NTSSSH, whose key exchange goes over SSH.";
+                                  : $"{Where} does not apply in the mode {Mode}, which goes over SSH.";
                     return false;
                 }
 
                 if (!OverSSH && variable is "sshport" or "sshusername" or "sshhostkeypins" or "sshhostcas" or "sshconnection")
                 {
-                    Problem = $"{Where} applies in the mode NTSSSH only: set Mode to NTSSSH in the same request.";
+                    Problem = $"{Where} applies in the modes {TimeServerModes.NTSSSH} and {TimeServerModes.NTPSSH} only: set Mode to one of them in the same request.";
+                    return false;
+                }
+
+                // Without NTS there is no key exchange: nothing of it applies
+                // (section 10.7 of the white paper "NTS Key Establishment over
+                // SSH" for NTPSSH), but its usual value may be said. In NTP over
+                // SSH there is no port of NTP either, and in NTP without
+                // authentication no certificate.
+                if (Protection != NTPProtection.NTS &&
+                    (variable is "ntskeserverport" or "minrefresh" or "maxrefresh"                                                             ||
+                     variable is "ntskeserverurl" or "aeadalgorithm" && Value.Length > 0                                                       ||
+                     variable is "signedresponses" && String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase)                         ||
+                     variable is "serverport" && Protection == NTPProtection.NTPOverSSH                                                         ||
+                     Protection == NTPProtection.None && (variable is "certificatepins" or "rootpins" or "rootcas" && Value.Length > 0 ||
+                                                          variable is "trustonfirstuse" && !String.Equals(Value, "None",   StringComparison.OrdinalIgnoreCase) ||
+                                                          variable is "onpinmismatch"   && !String.Equals(Value, "Refuse", StringComparison.OrdinalIgnoreCase))))
+                {
+                    Problem = $"{Where} does not apply in the mode {Mode}, which has no key exchange{(Protection == NTPProtection.None ? " and no certificate" : "")}.";
                     return false;
                 }
 
@@ -1551,7 +1592,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             return false;
                         if (OverSSH && port.HasValue)
                         {
-                            Problem = $"{Where}: in the mode NTSSSH the server's SSH port is SSHPort, and an NTS-KE port over TLS does not apply.";
+                            Problem = $"{Where}: in the mode {Mode} the server's SSH port is SSHPort, and an NTS-KE port over TLS does not apply.";
                             return false;
                         }
                         Rename(host, port);
@@ -1561,7 +1602,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // the other way had goes: a port of NTS-KE and pins of
                     // certificates over SSH, a host key and an SSH port over TLS.
                     case "mode":
-                        var overSSH = String.Equals(Value, "NTSSSH", StringComparison.OrdinalIgnoreCase);
+                        if (!TimeServerModes.TryParse(Value, out var protection, out var overSSH))
+                        {
+                            Problem = $"{Where}: '{Value}' is no mode of a time server, which are {String.Join(", ", TimeServerModes.All)}.";
+                            return false;
+                        }
                         if (overSSH && !OverSSH)
                         {
                             OverSSH          = true;
@@ -1583,6 +1628,35 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             SSHOnMismatch    = "refuse";
                             SSHShared        = false;
                         }
+                        // Between the key exchange over SSH and NTP over SSH, whose
+                        // usual users differ, the user goes.
+                        else if (overSSH && OverSSH && protection != Protection)
+                            SSHUser          = null;
+                        // Without NTS everything of the key exchange goes, in NTP
+                        // over SSH the port of NTP, without TLS the certificate;
+                        // the port of NTP over TLS is none of the other modes.
+                        if (protection != NTPProtection.NTS)
+                        {
+                            NTSKEPort        = null;
+                            NTSKEHostname    = null;
+                            AEAD             = null;
+                            MinRefresh       = null;
+                            MaxRefresh       = null;
+                            SignedResponses  = false;
+                        }
+                        if (protection == NTPProtection.NTPOverSSH)
+                            NTPPort          = null;
+                        if (protection == NTPProtection.None)
+                        {
+                            Certificates     = [];
+                            Roots            = [];
+                            RootGroup        = null;
+                            TrustOnFirstUse  = null;
+                            OnMismatch       = "refuse";
+                        }
+                        if ((protection == NTPProtection.NTPOverTLS) != (Protection == NTPProtection.NTPOverTLS))
+                            NTPPort          = null;
+                        Protection = protection;
                         break;
 
                     // One more channel of the SSH connection the station shares
@@ -1608,7 +1682,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         break;
 
                     case "sshusername":
-                        SSHUser = Value.Length > 0 && Value != NTSServerSSH.DefaultUser ? Value : null;
+                        SSHUser = Value.Length > 0 && Value != (Protection == NTPProtection.NTPOverSSH ? TimeServerModes.DefaultNTPOverSSHUser : NTSServerSSH.DefaultUser) ? Value : null;
                         break;
 
                     // SHA-256 fingerprints of keys, as ssh-keygen -l writes them:
@@ -1832,6 +1906,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (DelayVarAsymmetry is Decimal asymmetry)                    json["delayVarAsymmetry"] = asymmetry;
                 if (NTSKEHostname is not null)                                 json["ntsKEHostname"]     = NTSKEHostname;
                 if (SignedResponses)                                           json["signedResponses"]   = true;
+                if (Protection != NTPProtection.NTS)                           json["mode"]              = Mode;
                 // NTPv4 alone, the default, is written as nothing.
                 if (Versions.Count > 0 && !(Versions.Count == 1 && Versions[0] == "v4")) json["versions"] = new JArray(Versions);
 

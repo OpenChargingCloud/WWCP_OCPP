@@ -83,7 +83,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <para>
     /// A key exchange over SSH - section 7 of the white paper "NTS Key
     /// Establishment over SSH" - has keys of its own: "ntp.&lt;group&gt;.mode"
-    /// is a list per server that takes NTSSSH as well, read as one value
+    /// is a list per server that takes NTSSSH as well - and NTPTLS, NTPSSH and
+    /// NTP, which the legal group refuses -, read as one value
     /// where every server has it; "ntske.&lt;group&gt;.sshPorts",
     /// "sshUserNames" and "sshConnection" are lists per server,
     /// "ntske.&lt;group&gt;.sshHostKeyPins.n" and "sshHostCAs.n" the n-th
@@ -176,7 +177,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// The modes a server's key exchange goes in, as 2.1 writes them.
         /// </summary>
-        private static readonly String[] modes16 = [ "NTS", "NTSSSH" ];
+        private static readonly IReadOnlyList<String> modes16 = TimeServerModes.All;
 
         private static readonly Regex key16 = new (@"^(ntp|ntske)\.([a-z][a-z0-9-]*)\.([A-Za-z]+)(?:\.([1-9][0-9]*))?$",
                                                    RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -285,8 +286,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             // The group's in 1.6 and each server's in 2.1: true where every
             // server of the group is asked.
+            //   Of the servers with NTS: the others have no signed responses.
             else if (variable == "SignedResponses")
-                value = clients.Length > 0 && clients.All(client => ClientValue(client, variable) == "true") ? "true" : "false";
+                value = clients.Where(client => AppliesTo(client, variable)).ToArray() is { Length: > 0 } signing &&
+                        signing.All(client => ClientValue(client, variable) == "true") ? "true" : "false";
 
             else
                 value = GroupValue(group, variable);
@@ -376,14 +379,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             }
 
-            // Every server of the group, as 2.1 sets each one.
+            // Every server of the group with NTS, as 2.1 sets each one; one
+            // without NTS has no signed responses to ask for.
             else if (variable == "SignedResponses")
             {
 
                 if (Value.Trim().ToLowerInvariant() is not ("true" or "false"))
                     return OCPP16.ConfigurationStatus.Rejected;
 
-                foreach (var client in clients)
+                var signing = clients.Where(client => AppliesTo(client, variable)).ToArray();
+
+                if (signing.Length == 0 && Value.Trim().ToLowerInvariant() == "true")
+                    return OCPP16.ConfigurationStatus.Rejected;
+
+                foreach (var client in signing)
                     entries.Add(ClientEntry(client, variable, Value.Trim().ToLowerInvariant()));
 
             }
@@ -536,12 +545,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // the shared connection or one of its own, with the CAs
                     // whose host certificates for its own name it believes -
                     // but no host key the last one is pinned to.
-                    if (ClientValue(Clients[^1], "Mode") == "NTSSSH")
+                    // In the last one's mode.
+                    var lastMode = ClientValue(Clients[^1], "Mode") ?? TimeServerModes.NTS;
+
+                    if (lastMode != TimeServerModes.NTS)
                     {
 
-                        Entries.Add(ClientEntry(id, "Mode", "NTSSSH"));
+                        Entries.Add(ClientEntry(id, "Mode", lastMode));
 
-                        if (ClientValue(Clients[^1], "SSHConnection") == "Shared")
+                        if (lastMode is TimeServerModes.NTSSSH or TimeServerModes.NTPSSH &&
+                            ClientValue(Clients[^1], "SSHConnection") == "Shared")
                             Entries.Add(ClientEntry(id, "SSHConnection", "Shared"));
 
                     }
@@ -704,17 +717,27 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                   String  Variable)
         {
 
-            var overSSH  = ClientValue(Client, "Mode")                 == "NTSSSH";
+            var mode     = ClientValue(Client, "Mode") ?? TimeServerModes.NTS;
+            var overSSH  = mode is TimeServerModes.NTSSSH or TimeServerModes.NTPSSH;
+            var withNTS  = mode is TimeServerModes.NTS    or TimeServerModes.NTSSSH;
             var shared   = overSSH &&
                            ClientValue(Client, "SSHConnection")        == "Shared";
 
+            // Without NTS nothing of the key exchange, in NTP over SSH no port of
+            // NTP, in NTP without authentication no certificate (section 10.7 of
+            // "NTS Key Establishment over SSH", section 3.2.4 of "Secure Time
+            // Synchronization").
             return Variable switch {
-                "NTSKEServerPort" or "NTSKEServerURL" or "RootCAs" or
-                "CertificatePins" or "RootPins"       or "TrustOnFirstUse"  => !overSSH,
+                "NTSKEServerPort" or "NTSKEServerURL"                        =>  mode == TimeServerModes.NTS,
+                "RootCAs"         or "CertificatePins" or
+                "RootPins"        or "TrustOnFirstUse"                       =>  mode is TimeServerModes.NTS or TimeServerModes.NTPTLS,
+                "AEADAlgorithm"   or "MinRefresh"      or
+                "MaxRefresh"      or "SignedResponses"                       =>  withNTS,
+                "ServerPort"                                                 =>  mode != TimeServerModes.NTPSSH,
                 "SSHConnection"                                              =>  overSSH,
                 "SSHPort"         or "SSHUserName"    or
                 "SSHHostKeyPins"  or "SSHHostCAs"                            =>  overSSH && !shared,
-                "OnPinMismatch"                                              => !shared,
+                "OnPinMismatch"                                              => !shared && mode != TimeServerModes.NTP,
                 _                                                            =>  true
             };
 
