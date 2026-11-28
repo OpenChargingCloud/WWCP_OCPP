@@ -215,23 +215,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         #region Static definitions
 
-        /// <summary>
-        /// NTP v4
-        /// </summary>
-        public static NTPMode  NTPv4       { get; }
-            = Register("NTPv4");
+        // How the time is protected, as Mode of the NTPClientController of the
+        // Secure Time Synchronization white paper (section 3.2.4) says it. The
+        // version of NTP is Versions there, no longer part of the mode: these
+        // were NTPv4, NTSv4, NTPv4TLS and NTSv4SSH.
 
         /// <summary>
-        /// NTS v4
+        /// NTP without any authentication.
         /// </summary>
-        public static NTPMode  NTSv4       { get; }
-            = Register("NTSv4");
+        public static NTPMode  NTP       { get; }
+            = Register("NTP");
 
         /// <summary>
-        /// NTP v4 via TLS
+        /// NTS (RFC 8915), its key exchange over TLS.
         /// </summary>
-        public static NTPMode  NTPv4TLS    { get; }
-            = Register("NTPv4TLS");
+        public static NTPMode  NTS       { get; }
+            = Register("NTS");
+
+        /// <summary>
+        /// NTS with its key exchange over SSH (white paper "NTS Key Establishment over SSH").
+        /// </summary>
+        public static NTPMode  NTSSSH    { get; }
+            = Register("NTSSSH");
+
+        /// <summary>
+        /// NTP over TLS to a smart meter gateway (BSI TR-03109-5).
+        /// </summary>
+        public static NTPMode  NTPTLS    { get; }
+            = Register("NTPTLS");
+
+        /// <summary>
+        /// NTPv4 or NTPv5 itself over SSH (white paper "NTS Key Establishment over SSH", section 10).
+        /// </summary>
+        public static NTPMode  NTPSSH    { get; }
+            = Register("NTPSSH");
 
         #endregion
 

@@ -454,7 +454,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                                         VariableData:          [.. new[] {
                                                                    ("SSHHostKeyPins", SshFingerprint.Sha256(server.SSHHostKeys[0].PublicKeyBlob)),
                                                                    ("SSHPort",        sshPort.ToString()),
-                                                                   ("Mode",           "NTSv4SSH")
+                                                                   ("Mode",           "NTSSSH")
                                                                }.Select(variable => new OCPP21.SetVariableData(
                                                                                         Component:       new OCPP21.Component(Name: "NTPClientController", Instance: "time-ssh"),
                                                                                         Variable:        new OCPP21.Variable (Name: variable.Item1),

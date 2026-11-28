@@ -45,7 +45,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
     /// <summary>
     /// Section 7 of the white paper "NTS Key Establishment over SSH", from the
     /// CSMS to the time: it reads the key the station signs in with, has it
-    /// entered at the NTS-KE server, switches a time server to NTSv4SSH with
+    /// entered at the NTS-KE server, switches a time server to NTSSSH with
     /// the host key it is pinned to in one SetVariables request - and the
     /// station's next check of the time makes its key exchange over SSH, the
     /// host key it saw and the cookies it holds readable as variables.
@@ -56,7 +56,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
     /// </remarks>
     [TestFixture]
     [NonParallelizable]
-    public class NTSv4SSHEndToEndTests
+    public class NTSSSHEndToEndTests
     {
 
         #region Data
@@ -77,7 +77,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         public void SetUp()
         {
 
-            directory = Path.Combine(Path.GetTempPath(), "ntsv4ssh-" + Guid.NewGuid().ToString("N")[..12]);
+            directory = Path.Combine(Path.GetTempPath(), "ntsssh-" + Guid.NewGuid().ToString("N")[..12]);
             Directory.CreateDirectory(directory);
 
             var configFile = Path.Combine(directory, WWCPConfigFile.DefaultFileName);
@@ -120,10 +120,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         #endregion
 
 
-        #region ACSMSSwitchesATimeServerToNTSv4SSH()
+        #region ACSMSSwitchesATimeServerToNTSSSH()
 
         [Test]
-        public async Task ACSMSSwitchesATimeServerToNTSv4SSH()
+        public async Task ACSMSSwitchesATimeServerToNTSSSH()
         {
 
             var model     = new NTSDeviceModel(node!, Log: null);
@@ -149,11 +149,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
             var hostKey   = SshFingerprint.Sha256(server.SSHHostKeys[0].PublicKeyBlob);
 
-            // NTSv4SSH, its port and its host key, in one request.
+            // NTSSSH, its port and its host key, in one request.
             var results   = await Set(model,
                                       ("SSHHostKeyPins", hostKey),
                                       ("SSHPort",        sshPort.ToString()),
-                                      ("Mode",           "NTSv4SSH"));
+                                      ("Mode",           "NTSSSH"));
 
             var after     = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
 
@@ -165,9 +165,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                             String.Join(" | ", results.Select(result => result.AttributeStatusInfo?.AdditionalInfo)));
 
                 Assert.That(after.Value<Boolean>("ok"),                                    Is.True,  after.ToString());
-                Assert.That(model.ClientValue("time-ssh", "Mode"),                         Is.EqualTo("NTSv4SSH"));
+                Assert.That(model.ClientValue("time-ssh", "Mode"),                         Is.EqualTo("NTSSSH"));
                 Assert.That(model.ClientValue("time-ssh", "SSHHostKeyFingerprint"),        Is.EqualTo(hostKey));
                 Assert.That(Int32.Parse(model.ClientValue("time-ssh", "Cookies") ?? "0"),  Is.GreaterThan(0));
+                Assert.That(model.ClientValue("time-ssh", "NegotiatedVersion"),            Is.EqualTo("v4"),  "the key exchange agreed to NTPv4");
                 Assert.That(model.ClientValue("time-ssh", "Problem"),                      Is.EqualTo("false"));
                 Assert.That(model.ClientValue("time-ssh", "CertificateFingerprint"),       Is.EqualTo(""), "a certificate, over SSH");
 
@@ -199,7 +200,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
             await Set(model,
                       ("SSHHostKeyPins", "SHA256:" + new String('A', 43)),
                       ("SSHPort",        sshPort.ToString()),
-                      ("Mode",           "NTSv4SSH"));
+                      ("Mode",           "NTSSSH"));
 
             var synced = await node!.SyncTimeAsync(node.NTSGroupOf("local")!);
 
@@ -215,7 +216,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         #endregion
 
 
-        #region ACentralSystemOfOCPP16SwitchesATimeServerToNTSv4SSH()
+        #region ACentralSystemOfOCPP16SwitchesATimeServerToNTSSSH()
 
         /// <summary>
         /// The same through the configuration keys of OCPP 1.6, one key at a
@@ -225,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         /// and the station's next check of the time goes over SSH.
         /// </summary>
         [Test]
-        public async Task ACentralSystemOfOCPP16SwitchesATimeServerToNTSv4SSH()
+        public async Task ACentralSystemOfOCPP16SwitchesATimeServerToNTSSSH()
         {
 
             var model      = new NTSDeviceModel(node!, Log: null);
@@ -248,7 +249,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
             var hostKey    = SshFingerprint.Sha256(server.SSHHostKeys[0].PublicKeyBlob);
 
             var early      = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
-            var mode       = await keys.ChangeAsync("ntp.local.mode",               "NTSv4SSH",         "CS-16");
+            var mode       = await keys.ChangeAsync("ntp.local.mode",               "NTSSSH",         "CS-16");
             var port       = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
             var pin        = await keys.ChangeAsync("ntske.local.sshHostKeyPins.1", hostKey,            "CS-16");
 
@@ -260,7 +261,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That((mode, port, pin),                                             Is.EqualTo((OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted)));
 
                 Assert.That(after.Value<Boolean>("ok"),                                    Is.True,  after.ToString());
-                Assert.That(keys.Get("ntp.local.mode")?.Value,                             Is.EqualTo("NTSv4SSH"));
+                Assert.That(keys.Get("ntp.local.mode")?.Value,                             Is.EqualTo("NTSSSH"));
                 Assert.That(model.ClientValue("time-ssh", "SSHHostKeyFingerprint"),        Is.EqualTo(hostKey));
                 Assert.That(Int32.Parse(model.ClientValue("time-ssh", "Cookies") ?? "0"),  Is.GreaterThan(0));
 

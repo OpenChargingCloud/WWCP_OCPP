@@ -169,7 +169,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(model.ClientValue("ptb-a",    "ServerPort"),              Is.EqualTo("123"));
                 Assert.That(model.ClientValue("ptb-a",    "NTSKEServerPort"),         Is.EqualTo("4460"));
                 Assert.That(model.ClientValue("ptb-a",    "Priority"),                Is.EqualTo("1"));
-                Assert.That(model.ClientValue("ptb-a",    "Mode"),                    Is.EqualTo("NTSv4"));
+                Assert.That(model.ClientValue("ptb-a",    "Mode"),                    Is.EqualTo("NTS"));
+                Assert.That(model.ClientValue("ptb-a",    "Versions"),                Is.EqualTo("v4"),  "NTPv4 alone where the file names nothing");
                 Assert.That(model.ClientValue("ptb-a",    "RootPins"),                Is.EqualTo(ARoot));
                 Assert.That(model.ClientValue("ptb-a",    "CertificatePins"),         Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "OnPinMismatch"),           Is.EqualTo("Record"));
@@ -190,6 +191,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(model.ClientValue("ptb-a",    "CertificateFingerprint"),  Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "LastKeyExchange"),         Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "Cookies"),                 Is.EqualTo(""));
+                Assert.That(model.ClientValue("ptb-a",    "NegotiatedVersion"),       Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "AEADAlgorithm"),           Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "RootCAs"),                 Is.EqualTo(""),  "held to no group of roots");
 
@@ -217,8 +219,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         /// <summary>
         /// The node asks its time servers by NTS only, its key exchange over TLS
-        /// or over SSH, so the valuesList of Mode a CSMS reads is NTSv4 and
-        /// NTSv4SSH, for every server of every group (STS 3.2.4: "The valuesList
+        /// or over SSH, so the valuesList of Mode a CSMS reads is NTS and
+        /// NTSSSH, for every server of every group (STS 3.2.4: "The valuesList
         /// shall list only what the charging station supports"). The other
         /// values lists stay the paper's.
         /// </summary>
@@ -239,8 +241,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             var node = station!.OCPPv2_1Node;
 
             Assert.Multiple(() => {
-                Assert.That(ValuesListOf(node, "ptb-a",    "Mode"),           Is.EqualTo(new[] { "NTSv4", "NTSv4SSH" }));
-                Assert.That(ValuesListOf(node, "local-1",  "Mode"),           Is.EqualTo(new[] { "NTSv4", "NTSv4SSH" }));
+                Assert.That(ValuesListOf(node, "ptb-a",    "Mode"),           Is.EqualTo(new[] { "NTS", "NTSSSH" }));
+                Assert.That(ValuesListOf(node, "local-1",  "Mode"),           Is.EqualTo(new[] { "NTS", "NTSSSH" }));
+                Assert.That(ValuesListOf(node, "ptb-a",    "Versions"),       Is.EqualTo(new[] { "v5", "v4" }),  "NTPv5 of the draft and NTPv4");
                 Assert.That(ValuesListOf(node, "ptb-a",    "AEADAlgorithm"),  Is.EqualTo(new[] { "AES-SIV-CMAC-256", "AES-128-GCM-SIV" }));
                 Assert.That(ValuesListOf(node, "ptb-a",    "OnPinMismatch"),  Is.EqualTo(new[] { "Refuse", "Record", "Accept" }));
             });

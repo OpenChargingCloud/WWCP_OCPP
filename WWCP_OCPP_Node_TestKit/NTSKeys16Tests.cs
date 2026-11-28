@@ -123,7 +123,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(Value("ntske.legal.onPinMismatch"), Is.EqualTo("Record,Refuse,Refuse,Refuse"));
                 Assert.That(Value("ntske.legal.rootPins.1"),    Is.EqualTo(ARoot));
                 Assert.That(Value("ntp.legal.minServers"),      Is.EqualTo("2"));
-                Assert.That(Value("ntp.legal.mode"),            Is.EqualTo("NTSv4"));
+                Assert.That(Value("ntp.legal.mode"),            Is.EqualTo("NTS"));
 
                 Assert.That(Keys.Get("NTP.LEGAL.MINSERVERS")?.Key,  Is.EqualTo("ntp.legal.minServers"));
                 Assert.That(Keys.Get("ntp.reboot.allowJumps"),      Is.Null);
@@ -152,8 +152,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             var three     = await Change("ntp.legal.minServers",  "3");
             var none      = await Change("ntp.legal.minServers",  "0");
             var interval  = await Change("ntp.legal.minInterval", "600");
-            var mode      = await Change("ntp.legal.mode",        "NTPv4");
-            var nts       = await Change("ntp.legal.mode",        "ntsv4");
+            var mode      = await Change("ntp.legal.mode",        "NTP");
+            var nts       = await Change("ntp.legal.mode",        "nts");
 
             Assert.Multiple(() => {
 
@@ -167,6 +167,46 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(station.Node.Log.Recent(100, before, null).Select(entry => entry.Message),
                             Has.Some.Contains("(by ocpp:CS-16)"));
 
+            });
+
+        }
+
+        #endregion
+
+        #region TheVersionsAreAListPerServerOfTheirOwn()
+
+        /// <summary>
+        /// "ntp.&lt;group&gt;.versions" is a list per server whose entries are
+        /// lists themselves, separated by spaces (STS 3.3.2): each reads "v4" by
+        /// default; "v5 v4, v4" has the first server asked in NTPv5 first and the
+        /// rest, as a short list has it, in NTPv4 alone, written into the file as
+        /// the node writes them; a version twice or one the paper does not have is
+        /// refused, as 2.1 refuses it. "ntp.&lt;group&gt;.negotiatedVersion" is
+        /// read-only, and empty for a server without a key exchange.
+        /// </summary>
+        [Test]
+        public async Task TheVersionsAreAListPerServerOfTheirOwn()
+        {
+
+            var v5          = await Change("ntp.legal.versions",           "v5 V4, v4");
+            var read        = Value("ntp.legal.versions");
+            var written     = OnDisk()?["servers"]?.Select(server => server is JObject entry && entry["versions"] is JArray versions ? String.Join(",", versions.Values<String>()) : null).ToArray();
+            var twice       = await Change("ntp.legal.versions",           "v5 v5");
+            var v3          = await Change("ntp.legal.versions",           "v3");
+            var back        = await Change("ntp.legal.versions",           "v4");
+            var negotiated  = await Change("ntp.legal.negotiatedVersion",  "v4");
+
+            Assert.Multiple(() => {
+                Assert.That(v5,                                                    Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(read,                                                  Is.EqualTo("v5 v4,v4,v4,v4"));
+                Assert.That(written,                                               Is.EqualTo(new[] { "v5,v4", null, null, null }));
+                Assert.That((twice, v3),                                           Is.EqualTo((OCPP16.ConfigurationStatus.Rejected, OCPP16.ConfigurationStatus.Rejected)));
+                Assert.That(back,                                                  Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(Value("ntp.legal.versions"),                           Is.EqualTo("v4,v4,v4,v4"));
+                Assert.That(Value("ntp.legal.negotiatedVersion"),                  Is.EqualTo(",,,"));
+                Assert.That(Keys.Get("ntp.legal.negotiatedVersion")?.AccessRights, Is.EqualTo(OCPP16.AccessRights.ReadOnly));
+                Assert.That(Keys.Get("ntp.legal.versions")?.AccessRights,          Is.EqualTo(OCPP16.AccessRights.ReadWrite));
+                Assert.That(negotiated,                                            Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
             });
 
         }
@@ -494,41 +534,41 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         #endregion
 
 
-        #region TheModeIsAListPerServerThatTakesNTSv4SSH()
+        #region TheModeIsAListPerServerThatTakesNTSSSH()
 
         /// <summary>
-        /// "ntp.&lt;group&gt;.mode" is a list per server that takes NTSv4SSH as
+        /// "ntp.&lt;group&gt;.mode" is a list per server that takes NTSSSH as
         /// well, read as one value where every server has the same mode. A
         /// server switched leaves behind what only the other mode has, as in
         /// 2.1, and the servers left as they were keep theirs.
         /// </summary>
         [Test]
-        public async Task TheModeIsAListPerServerThatTakesNTSv4SSH()
+        public async Task TheModeIsAListPerServerThatTakesNTSSSH()
         {
 
             var before      = Value("ntp.legal.mode");
 
-            var mixed       = await Change("ntp.legal.mode", "NTSv4, NTSv4SSH");
+            var mixed       = await Change("ntp.legal.mode", "NTS, NTSSSH");
             var afterMixed  = Value("ntp.legal.mode");
             var overSSH     = OnDisk()?["servers"]?.Select(server => server is JObject entry && entry["ssh"] is JObject).ToArray();
             var rootOfFirst = Value("ntske.legal.rootPins.1");
             var keyPorts    = OnDisk()?["servers"]?.Select(server => server is JObject entry ? entry["ntsKEPort"]?.Value<Int32>() : null).ToArray();
 
-            var other       = await Change("ntp.legal.mode", "NTSv4SSH,NTPv4");
-            var back        = await Change("ntp.legal.mode", "ntsv4");
+            var other       = await Change("ntp.legal.mode", "NTSSSH,NTP");
+            var back        = await Change("ntp.legal.mode", "nts");
 
             Assert.Multiple(() => {
 
-                Assert.That(before,                       Is.EqualTo("NTSv4"));
+                Assert.That(before,                       Is.EqualTo("NTS"));
                 Assert.That(mixed,                        Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
-                Assert.That(afterMixed,                   Is.EqualTo("NTSv4,NTSv4SSH,NTSv4SSH,NTSv4SSH"),  "the last value holds for the rest");
+                Assert.That(afterMixed,                   Is.EqualTo("NTS,NTSSSH,NTSSSH,NTSSSH"),  "the last value holds for the rest");
                 Assert.That(overSSH,                      Is.EqualTo(new[] { false, true, true, true }));
                 Assert.That(rootOfFirst,                  Is.EqualTo(ARoot),  "the server left over TLS lost its pin");
                 Assert.That(keyPorts?.Skip(2),            Has.All.Null,       "a port of NTS-KE over TLS, over SSH");
 
                 Assert.That(other,                        Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
                 Assert.That(back,                         Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
-                Assert.That(Value("ntp.legal.mode"),      Is.EqualTo("NTSv4"));
+                Assert.That(Value("ntp.legal.mode"),      Is.EqualTo("NTS"));
                 Assert.That(OnDisk()?["servers"]?.OfType<JObject>().Where(entry => entry["ssh"] is not null), Is.Empty);
 
             });
@@ -550,7 +590,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         public async Task TheKeysOfSSHApplyToTheServersOverSSH()
         {
 
-            await Change("ntp.legal.mode", ",NTSv4SSH");
+            await Change("ntp.legal.mode", ",NTSSSH");
 
             var port        = await Change("ntske.legal.sshPorts",           "2222");
             var user        = await Change("ntske.legal.sshUserNames",       "time");
@@ -591,7 +631,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// <summary>
         /// A list of SSH for a group whose servers all go over TLS changes
         /// nothing and is refused: the mode first, as 2.1 refuses those
-        /// variables outside NTSv4SSH.
+        /// variables outside NTSSSH.
         /// </summary>
         [Test]
         public async Task AKeyOfSSHIsRefusedWhereNoServerGoesOverSSH()
@@ -621,7 +661,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         public async Task TheSharedConnectionIsAListPerServer()
         {
 
-            await Change("ntp.legal.mode",                "NTSv4SSH");
+            await Change("ntp.legal.mode",                "NTSSSH");
             await Change("ntske.legal.sshHostKeyPins.1",  AHostKey);
             await Change("ntske.legal.sshHostKeyPins.2",  AHostKey);
 
@@ -691,7 +731,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         public async Task ANewServerGoesAsTheLastOneGoes()
         {
 
-            await Change("ntp.legal.mode",                ",,,NTSv4SSH");
+            await Change("ntp.legal.mode",                ",,,NTSSSH");
             await Change("ntske.legal.sshPorts",          "2222");
             await Change("ntske.legal.sshHostKeyPins.4",  AHostKey);
             await Change("ntske.legal.sshHostCAs.4",      AHostCA);
@@ -700,7 +740,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             Assert.Multiple(() => {
                 Assert.That(grown,                                 Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
-                Assert.That(Value("ntp.legal.mode"),               Is.EqualTo("NTSv4,NTSv4,NTSv4,NTSv4SSH,NTSv4SSH"));
+                Assert.That(Value("ntp.legal.mode"),               Is.EqualTo("NTS,NTS,NTS,NTSSSH,NTSSSH"));
                 Assert.That(Value("ntske.legal.sshPorts"),         Is.EqualTo("22,22,22,2222,2222"));
                 Assert.That(Value("ntske.legal.sshHostCAs.5"),     Is.EqualTo(AHostCA));
                 Assert.That(Value("ntske.legal.sshHostKeyPins.5"), Is.EqualTo(""),  "the new server took the last one's host key");

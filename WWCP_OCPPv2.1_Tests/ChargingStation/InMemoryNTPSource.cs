@@ -117,9 +117,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                  "Limited", "ErrorsInARow", "LastCheck", "LastOffset", "LegalTimeAuthority", "LegalTimeTolerance", "LegalTimeMaxAge" ];
 
         public IEnumerable<String>  ClientVariables
-            => [ "Enabled", "ServerURL", "ServerPort", "Mode", "Priority", "NTSKEServerPort", "CertificatePins", "RootPins",
+            => [ "Enabled", "ServerURL", "ServerPort", "Mode", "Versions", "Priority", "NTSKEServerPort", "CertificatePins", "RootPins",
                  "OnPinMismatch", "TrustOnFirstUse", "MinRefresh", "MaxRefresh", "AEADAlgorithm",
-                 "Problem", "CertificateFingerprint", "LastKeyExchange", "Cookies" ];
+                 "Problem", "CertificateFingerprint", "LastKeyExchange", "Cookies", "NegotiatedVersion" ];
 
         public IEnumerable<String>  Groups
             => GroupIds;
@@ -167,7 +167,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                    ["Enabled"]                 = "true",
                    ["ServerURL"]               = Hostname,
                    ["ServerPort"]              = "123",
-                   ["Mode"]                    = "NTSv4",
+                   ["Mode"]                    = "NTS",
+                   ["Versions"]                = "v4",
                    ["Priority"]                = "0",
                    ["NTSKEServerPort"]         = "4460",
                    ["CertificatePins"]         = "",
@@ -180,7 +181,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                    ["Problem"]                 = "false",
                    ["CertificateFingerprint"]  = "",
                    ["LastKeyExchange"]         = "2026-10-30T11:45:00.000Z",
-                   ["Cookies"]                 = "8"
+                   ["Cookies"]                 = "8",
+                   ["NegotiatedVersion"]       = "v4"
                };
 
         #endregion

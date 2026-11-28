@@ -83,7 +83,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <para>
     /// A key exchange over SSH - section 7 of the white paper "NTS Key
     /// Establishment over SSH" - has keys of its own: "ntp.&lt;group&gt;.mode"
-    /// is a list per server that takes NTSv4SSH as well, read as one value
+    /// is a list per server that takes NTSSSH as well, read as one value
     /// where every server has it; "ntske.&lt;group&gt;.sshPorts",
     /// "sshUserNames" and "sshConnection" are lists per server,
     /// "ntske.&lt;group&gt;.sshHostKeyPins.n" and "sshHostCAs.n" the n-th
@@ -114,7 +114,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("ntp.enabled",              "Enabled",          false,  ""),
             ("ntp.servers",              "ServerURL",        true,   ""),
             ("ntp.ports",                "ServerPort",       true,   "123"),
-            ("ntp.mode",                 "Mode",             true,   "NTSv4"),
+            ("ntp.mode",                 "Mode",             true,   "NTS"),
+            ("ntp.versions",             "Versions",         true,   "v4"),
+            ("ntp.negotiatedVersion",    "NegotiatedVersion",true,   ""),
             ("ntp.priority",             "Priority",         true,   "0"),
             ("ntp.minInterval",          "MinInterval",      false,  ""),
             ("ntp.maxInterval",          "MaxInterval",      false,  ""),
@@ -174,7 +176,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// The modes a server's key exchange goes in, as 2.1 writes them.
         /// </summary>
-        private static readonly String[] modes16 = [ "NTSv4", "NTSv4SSH" ];
+        private static readonly String[] modes16 = [ "NTS", "NTSSSH" ];
 
         private static readonly Regex key16 = new (@"^(ntp|ntske)\.([a-z][a-z0-9-]*)\.([A-Za-z]+)(?:\.([1-9][0-9]*))?$",
                                                    RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -267,11 +269,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // 1.6 wrote it before a key exchange went over SSH.
             else if (variable == "Mode")
             {
-                var modes = clients.Select(client => ClientValue(client, variable) ?? "NTSv4").ToArray();
+                var modes = clients.Select(client => ClientValue(client, variable) ?? "NTS").ToArray();
                 value     = modes.Distinct().Count() > 1
                                 ? String.Join(",", modes)
-                                : modes.FirstOrDefault() ?? "NTSv4";
+                                : modes.FirstOrDefault() ?? "NTS";
             }
+
+            // The versions of a server are a list of their own, so within its
+            // entry they are separated by spaces: "v5 v4, v4".
+            else if (variable == "Versions")
+                value = String.Join(",", clients.Select(client => VersionsOf16(ClientValue(client, variable))));
 
             else if (perServer)
                 value = String.Join(",", clients.Select(client => ClientValue(client, variable) ?? ""));
@@ -286,7 +293,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             return value is null
                        ? null
-                       : new OCPP16.ConfigurationKey(name, OCPP16.AccessRights.ReadWrite, value);
+                       : new OCPP16.ConfigurationKey(name,
+                                                     variable == "NegotiatedVersion" ? OCPP16.AccessRights.ReadOnly : OCPP16.AccessRights.ReadWrite,
+                                                     value);
 
         }
 
@@ -324,6 +333,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             {
                 return null;
             }
+
+            // What each server's last key exchange agreed to: read-only, as in 2.1.
+            if (variable == "NegotiatedVersion")
+                return OCPP16.ConfigurationStatus.Rejected;
 
             var clients  = ClientsOf(group).ToArray();
             var entries  = new List<OCPP21.SetVariableData>();
@@ -403,6 +416,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     values = [.. values.Select(value => value.ToLowerInvariant() == "shared" ? "Shared" : "Dedicated")];
 
                 }
+
+                // A server's versions, separated by spaces, as the Device Model's
+                // SequenceList writes them: separated by commas.
+                if (variable == "Versions")
+                    values = [.. values.Select(value => String.Join(",", value.Split(' ', StringSplitOptions.RemoveEmptyEntries)))];
 
                 // Written for the servers it applies to in their mode, and
                 // refused where that is none of them.
@@ -518,10 +536,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // the shared connection or one of its own, with the CAs
                     // whose host certificates for its own name it believes -
                     // but no host key the last one is pinned to.
-                    if (ClientValue(Clients[^1], "Mode") == "NTSv4SSH")
+                    if (ClientValue(Clients[^1], "Mode") == "NTSSSH")
                     {
 
-                        Entries.Add(ClientEntry(id, "Mode", "NTSv4SSH"));
+                        Entries.Add(ClientEntry(id, "Mode", "NTSSSH"));
 
                         if (ClientValue(Clients[^1], "SSHConnection") == "Shared")
                             Entries.Add(ClientEntry(id, "SSHConnection", "Shared"));
@@ -674,11 +692,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// none of a connection of its own - section 7 of the white paper "NTS
         /// Key Establishment over SSH".
         /// </summary>
+        /// <summary>
+        /// A server's Versions as its entry of "ntp.&lt;group&gt;.versions"
+        /// writes it: "v5,v4" of 2.1 as "v5 v4".
+        /// </summary>
+        private static String VersionsOf16(String? Versions)
+
+            => String.Join(" ", (Versions ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
         private Boolean AppliesTo(String  Client,
                                   String  Variable)
         {
 
-            var overSSH  = ClientValue(Client, "Mode")                 == "NTSv4SSH";
+            var overSSH  = ClientValue(Client, "Mode")                 == "NTSSSH";
             var shared   = overSSH &&
                            ClientValue(Client, "SSHConnection")        == "Shared";
 

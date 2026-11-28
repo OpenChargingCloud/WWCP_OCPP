@@ -348,25 +348,25 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
-        #region AServerIsSwitchedToNTSv4SSHWithItsHostKeyInOneRequest()
+        #region AServerIsSwitchedToNTSSSHWithItsHostKeyInOneRequest()
 
         /// <summary>
-        /// Mode NTSv4SSH - section 7 of the white paper "NTS Key Establishment
+        /// Mode NTSSSH - section 7 of the white paper "NTS Key Establishment
         /// over SSH" - with its SSH port and host key in one request, whatever
         /// their order in it: the server's key exchange goes over SSH, and what
         /// only TLS had - its port of NTS-KE, the root it was pinned to, what a
         /// mismatch came to, what it learned on first use - goes with it.
         /// </summary>
         [Test]
-        public async Task AServerIsSwitchedToNTSv4SSHWithItsHostKeyInOneRequest()
+        public async Task AServerIsSwitchedToNTSSSHWithItsHostKeyInOneRequest()
         {
 
             var results = await Set(OCPP21.DataConsistencyModel.ACID,
                                     Client("ptb-a",    "SSHHostKeyPins",  APin + "="),
                                     Client("ptb-a",    "SSHPort",         "2222"),
                                     Client("ptb-a",    "OnPinMismatch",   "Record"),
-                                    Client("ptb-a",    "Mode",            "NTSv4SSH"),
-                                    Client("legal-3",  "Mode",            "NTSv4SSH"));
+                                    Client("ptb-a",    "Mode",            "NTSSSH"),
+                                    Client("legal-3",  "Mode",            "NTSSSH"));
 
             var servers = (JArray) OnDisk("legal")!["servers"]!;
             var ptbA    = (JObject) servers.Single(server => server["id"]?.Value<String>() == "ptb-a");
@@ -376,7 +376,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 Assert.That(StatusesOf(results),                                   Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
 
-                Assert.That(model.ClientValue("ptb-a",   "Mode"),                  Is.EqualTo("NTSv4SSH"));
+                Assert.That(model.ClientValue("ptb-a",   "Mode"),                  Is.EqualTo("NTSSSH"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHPort"),               Is.EqualTo("2222"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHUserName"),           Is.EqualTo("ntske"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHHostKeyPins"),        Is.EqualTo(APin), "the padding of the copy was kept");
@@ -406,7 +406,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         #region WhatOnlyTheOtherModeHasIsRefused()
 
         /// <summary>
-        /// A variable of SSH outside NTSv4SSH, and one of TLS in it - a pin of a
+        /// A variable of SSH outside NTSSSH, and one of TLS in it - a pin of a
         /// certificate, a root, a port of NTS-KE, a host key learned on first use
         /// - are refused, saying why, and change nothing; so is a host key that
         /// is no SHA-256 fingerprint.
@@ -417,7 +417,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             var ofSSH    = await Set(null, Client("legal-2", "SSHPort", "2222"));
 
-            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSv4SSH"));
+            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"));
 
             var pins     = await Set(null, Client("legal-2", "CertificatePins", new String('a', 64)));
             var port     = await Set(null, Client("legal-2", "NTSKEServerPort", "4461"));
@@ -428,10 +428,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
 
                 Assert.That(ofSSH.  Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(ofSSH.  Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("applies in the mode NTSv4SSH only"));
+                Assert.That(ofSSH.  Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("applies in the mode NTSSSH only"));
 
                 Assert.That(pins.   Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(pins.   Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("does not apply in the mode NTSv4SSH"));
+                Assert.That(pins.   Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("does not apply in the mode NTSSSH"));
                 Assert.That(port.   Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
                 Assert.That(learn.  Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("not learned on first use"));
                 Assert.That(notAPin.Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("no SHA-256 fingerprint of an SSH key"));
@@ -446,23 +446,23 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
-        #region AServerSwitchedBackToNTSv4LeavesSSHBehind()
+        #region AServerSwitchedBackToNTSLeavesSSHBehind()
 
         /// <summary>
-        /// Mode NTSv4 again: its key exchange goes over TLS, and its SSH entry
+        /// Mode NTS again: its key exchange goes over TLS, and its SSH entry
         /// is gone from the file.
         /// </summary>
         [Test]
-        public async Task AServerSwitchedBackToNTSv4LeavesSSHBehind()
+        public async Task AServerSwitchedBackToNTSLeavesSSHBehind()
         {
 
-            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSv4SSH"), Client("legal-2", "SSHHostKeyPins", APin));
+            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"), Client("legal-2", "SSHHostKeyPins", APin));
 
-            var back = await Set(null, Client("legal-2", "Mode", "NTSv4"));
+            var back = await Set(null, Client("legal-2", "Mode", "NTS"));
 
             Assert.Multiple(() => {
                 Assert.That(back.Single().AttributeStatus,                         Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
-                Assert.That(model.ClientValue("legal-2", "Mode"),                  Is.EqualTo("NTSv4"));
+                Assert.That(model.ClientValue("legal-2", "Mode"),                  Is.EqualTo("NTS"));
                 Assert.That(model.ClientValue("legal-2", "SSHHostKeyPins"),        Is.EqualTo(""));
                 Assert.That(((JArray) OnDisk("legal")!["servers"]!)[1]["ssh"],     Is.Null, "its SSH entry is still in the file");
             });
@@ -474,7 +474,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         #region AServerIsSwitchedToASharedConnection()
 
         /// <summary>
-        /// Mode NTSv4SSH with SSHConnection, in either order: the key
+        /// Mode NTSSSH with SSHConnection, in either order: the key
         /// exchange is one more channel of the SSH connection shared with the
         /// server's host (section 8.3 of the white paper "NTS Key Establishment
         /// over SSH") - no port, login or host key of its own, and the key read
@@ -496,7 +496,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             var results = await Set(OCPP21.DataConsistencyModel.ACID,
                                     Client("ptb-a",  "SSHConnection",         "Shared"),
-                                    Client("ptb-a",  "Mode",                  "NTSv4SSH"));
+                                    Client("ptb-a",  "Mode",                  "NTSSSH"));
 
             var ptbA    = (JObject) ((JArray) OnDisk("legal")!["servers"]!).Single(server => server["id"]?.Value<String>() == "ptb-a");
 
@@ -505,7 +505,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(StatusesOf(results),                                   Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted),
                             String.Join(" | ", results.Select(result => result.AttributeStatusInfo?.AdditionalInfo)));
 
-                Assert.That(model.ClientValue("ptb-a",   "Mode"),                  Is.EqualTo("NTSv4SSH"));
+                Assert.That(model.ClientValue("ptb-a",   "Mode"),                  Is.EqualTo("NTSSSH"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHConnection"),         Is.EqualTo("Shared"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHClientPublicKey"),    Is.EqualTo("ssh-ed25519 AAAAOCPP ocpp@station"));
                 Assert.That(model.ClientValue("ptb-a",   "SSHHostKeyPins"),        Is.EqualTo(""));
@@ -526,8 +526,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// Switched to the shared connection, a server loses the host keys of a
         /// connection of its own; an SSH port, a login, host keys or what a
         /// mismatch comes to are refused then, saying why, and an empty list is
-        /// not. SSHConnection outside NTSv4SSH is refused; false again, a
-        /// connection of its own is set up in the same request; Mode NTSv4
+        /// not. SSHConnection outside NTSSSH is refused; false again, a
+        /// connection of its own is set up in the same request; Mode NTS
         /// leaves both behind.
         /// </summary>
         [Test]
@@ -536,7 +536,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             var outside  = await Set(null, Client("legal-2", "SSHConnection", "Shared"));
 
-            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSv4SSH"), Client("legal-2", "SSHHostKeyPins", APin), Client("legal-2", "SSHPort", "2222"));
+            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"), Client("legal-2", "SSHHostKeyPins", APin), Client("legal-2", "SSHPort", "2222"));
 
             var shared   = await Set(null, Client("legal-2", "SSHConnection", "Shared"));
             var pinsLeft = model.ClientValue("legal-2", "SSHHostKeyPins");
@@ -556,12 +556,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "SSHConnection", "Shared"));
 
-            var back     = await Set(null, Client("legal-2", "Mode", "NTSv4"));
+            var back     = await Set(null, Client("legal-2", "Mode", "NTS"));
 
             Assert.Multiple(() => {
 
                 Assert.That(outside. Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(outside. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("applies in the mode NTSv4SSH only"));
+                Assert.That(outside. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("applies in the mode NTSSSH only"));
 
                 Assert.That(shared.  Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
                 Assert.That(pinsLeft,                                              Is.EqualTo(""), "the host keys of a connection of its own were kept");
@@ -579,7 +579,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(JToken.DeepEquals(ownSSH, JObject.Parse($$"""{ "port": 2224, "hostKeyPins": [ "{{APin}}" ] }""")), Is.True, ownSSH?.ToString());
 
                 Assert.That(back.    Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
-                Assert.That(model.ClientValue("legal-2", "Mode"),                  Is.EqualTo("NTSv4"));
+                Assert.That(model.ClientValue("legal-2", "Mode"),                  Is.EqualTo("NTS"));
                 Assert.That(model.ClientValue("legal-2", "SSHConnection"),         Is.EqualTo("Dedicated"));
 
             });
@@ -594,7 +594,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// SSHClientPublicKey: the key this node signs in with at its time
         /// servers' SSH servers, made at the first read and the same for every
         /// server and every read after - what a CSMS enters at the NTS-KE
-        /// server before it switches a server to NTSv4SSH.
+        /// server before it switches a server to NTSSSH.
         /// </summary>
         [Test]
         public void TheKeyTheStationSignsInWithIsReadByEveryServer()

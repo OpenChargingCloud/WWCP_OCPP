@@ -100,7 +100,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static readonly String[] writableClientVariables = [
             "Enabled", "ServerURL", "ServerPort", "NTSKEServerPort", "Priority", "CertificatePins", "RootPins", "OnPinMismatch", "TrustOnFirstUse",
             "RootCAs", "AEADAlgorithm", "MinRefresh", "MaxRefresh", "DelayAsymmetry", "DelayVarAsymmetry", "NTSKEServerURL", "SignedResponses",
-            "Mode", "SSHPort", "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection"
+            "Mode", "Versions", "SSHPort", "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection"
         ];
 
         private static readonly String[] writableClockVariables = [
@@ -1349,6 +1349,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public Decimal?      DelayVarAsymmetry { get; private set; }
             public String?       NTSKEHostname    { get; private set; }
             public Boolean       SignedResponses  { get; private set; }
+            public List<String>  Versions         { get; private set; } = [];
             public Boolean       OverSSH          { get; private set; }
             public IPPort?       SSHPort          { get; private set; }
             public String?       SSHUser          { get; private set; }
@@ -1398,6 +1399,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                  NTSKEHostname    = JSON["ntsKEHostname"]?.Value<String>() is { Length: > 0 } keyExchange ? keyExchange.TrimEnd('.') : null,
                                  // And whether its responses are to be signed.
                                  SignedResponses  = JSON["signedResponses"]?.Value<Boolean>() == true,
+                                 // And the versions of NTP it is asked in, "v5"
+                                 // and "v4", where its entry names them.
+                                 Versions         = JSON["versions"] is JArray versions ? [.. versions.Values<String>().OfType<String>()] : [],
                                  // And its key exchange over SSH, where its entry
                                  // has it go so: left out, the next change of
                                  // anything would have it go over TLS.
@@ -1454,6 +1458,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        DelayVarAsymmetry = DelayVarAsymmetry,
                        NTSKEHostname    = NTSKEHostname,
                        SignedResponses  = SignedResponses,
+                       Versions         = [.. Versions],
                        OverSSH          = OverSSH,
                        SSHPort          = SSHPort,
                        SSHUser          = SSHUser,
@@ -1513,13 +1518,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 {
                     Problem = variable == "trustonfirstuse"
                                   ? $"{Where}: an SSH host key is not learned on first use: pin it in SSHHostKeyPins, or name its CA in SSHHostCAs."
-                                  : $"{Where} does not apply in the mode NTSv4SSH, whose key exchange goes over SSH.";
+                                  : $"{Where} does not apply in the mode NTSSSH, whose key exchange goes over SSH.";
                     return false;
                 }
 
                 if (!OverSSH && variable is "sshport" or "sshusername" or "sshhostkeypins" or "sshhostcas" or "sshconnection")
                 {
-                    Problem = $"{Where} applies in the mode NTSv4SSH only: set Mode to NTSv4SSH in the same request.";
+                    Problem = $"{Where} applies in the mode NTSSSH only: set Mode to NTSSSH in the same request.";
                     return false;
                 }
 
@@ -1546,7 +1551,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             return false;
                         if (OverSSH && port.HasValue)
                         {
-                            Problem = $"{Where}: in the mode NTSv4SSH the server's SSH port is SSHPort, and an NTS-KE port over TLS does not apply.";
+                            Problem = $"{Where}: in the mode NTSSSH the server's SSH port is SSHPort, and an NTS-KE port over TLS does not apply.";
                             return false;
                         }
                         Rename(host, port);
@@ -1556,7 +1561,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // the other way had goes: a port of NTS-KE and pins of
                     // certificates over SSH, a host key and an SSH port over TLS.
                     case "mode":
-                        var overSSH = String.Equals(Value, "NTSv4SSH", StringComparison.OrdinalIgnoreCase);
+                        var overSSH = String.Equals(Value, "NTSSSH", StringComparison.OrdinalIgnoreCase);
                         if (overSSH && !OverSSH)
                         {
                             OverSSH          = true;
@@ -1736,6 +1741,23 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         SignedResponses = String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase);
                         break;
 
+                    // The versions of NTP it is asked in, the preferred one first,
+                    // as the SequenceList writes them: "v5,v4". Each once - which
+                    // the node refuses otherwise - and as the node writes them, in
+                    // lower case. Whether a server asked for signed responses may
+                    // be asked in NTPv5 is the node's to say: it is not.
+                    case "versions":
+                        var named = Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).
+                                          Select(version => version.ToLowerInvariant()).
+                                          ToList();
+                        if (named.Count != named.Distinct().Count())
+                        {
+                            Problem = $"{Where}: '{Value}' names a version twice.";
+                            return false;
+                        }
+                        Versions = named;
+                        break;
+
                     case "ntskeserverurl":
                         if (Value.Length == 0)
                         {
@@ -1810,6 +1832,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (DelayVarAsymmetry is Decimal asymmetry)                    json["delayVarAsymmetry"] = asymmetry;
                 if (NTSKEHostname is not null)                                 json["ntsKEHostname"]     = NTSKEHostname;
                 if (SignedResponses)                                           json["signedResponses"]   = true;
+                // NTPv4 alone, the default, is written as nothing.
+                if (Versions.Count > 0 && !(Versions.Count == 1 && Versions[0] == "v4")) json["versions"] = new JArray(Versions);
 
                 if (OverSSH && SSHShared)
                     json["ssh"] = new JObject(new JProperty("connection", "shared"));

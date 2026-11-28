@@ -71,7 +71,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
             Assert.Multiple(() => {
                 Assert.That(results.Select(result => result.AttributeStatus),  Is.All.EqualTo(GetVariableStatus.Accepted));
-                Assert.That(results.Select(result => result.AttributeValue),   Is.EqualTo(new[] { "legal,local", "ptb1,ptb2,ptb3,ptb4", "2", "60", "PTB", "ptbtime1.ptb.de", "NTSv4", "lc2.local" }));
+                Assert.That(results.Select(result => result.AttributeValue),   Is.EqualTo(new[] { "legal,local", "ptb1,ptb2,ptb3,ptb4", "2", "60", "PTB", "ptbtime1.ptb.de", "NTS", "lc2.local" }));
             });
 
         }
@@ -216,7 +216,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.That(local.Count,                                                                    Is.EqualTo(13));
                 Assert.That(local.Any(reportData => reportData.Variable.Name.StartsWith("LegalTime")),      Is.False);
                 Assert.That(clients.Select(reportData => reportData.Component.Instance).Distinct(),         Is.EquivalentTo(new[] { "ptb1", "ptb2", "ptb3", "ptb4", "lc1", "lc2" }));
-                Assert.That(clients.Count,                                                                  Is.EqualTo(6 * 17));
+                Assert.That(clients.Count,                                                                  Is.EqualTo(6 * 19));
 
                 Assert.That(ntp.Select(reportData => reportData.VariableAttributes.Single().Mutability),    Is.All.EqualTo(MutabilityTypes.ReadOnly));
 
@@ -226,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.That(maxDeviation.VariableCharacteristics?.MaxLimit,                                 Is.EqualTo(3600m));
 
                 Assert.That(mode.VariableCharacteristics?.DataType,                                         Is.EqualTo(DataTypes.OptionList));
-                Assert.That(mode.VariableCharacteristics?.ValuesList,                                       Is.EqualTo(new[] { "NTPv4", "NTSv4", "NTPv4TLS", "NTSv4SSH" }));
+                Assert.That(mode.VariableCharacteristics?.ValuesList,                                       Is.EqualTo(new[] { "NTP", "NTS", "NTSSSH", "NTPTLS", "NTPSSH" }));
 
                 Assert.That(config.Status,                                                                  Is.Not.EqualTo(GenericDeviceModelStatus.Rejected));
                 Assert.That(configReport.Any(reportData => reportData.Component.Name.StartsWith("NTP")),    Is.False);
@@ -440,7 +440,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         {
 
             var source = new InMemoryNTPSource();
-            source.Supported["Mode"] = [ "ntpv4tls", "Sundial", "NTSv4" ];
+            source.Supported["Mode"]     = [ "ntptls", "Sundial", "NTS" ];
+            source.Supported["Versions"] = [ "V4" ];
 
             static IEnumerable<String>? ValuesListOf(NTPClientController  Controller,
                                                      String               Variable)
@@ -451,10 +452,47 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             var paper     = new NTPClientController(new InMemoryNTPSource(), "legal", "ptb1");
 
             Assert.Multiple(() => {
-                Assert.That(ValuesListOf(narrowed, "Mode"),           Is.EqualTo(new[] { "NTSv4", "NTPv4TLS" }));
+                Assert.That(ValuesListOf(narrowed, "Mode"),           Is.EqualTo(new[] { "NTS", "NTPTLS" }));
                 Assert.That(ValuesListOf(narrowed, "AEADAlgorithm"),  Is.EqualTo(new[] { "AES-SIV-CMAC-256", "AES-128-GCM-SIV" }));
                 Assert.That(ValuesListOf(narrowed, "OnPinMismatch"),  Is.EqualTo(new[] { "Refuse", "Record", "Accept" }));
-                Assert.That(ValuesListOf(paper,    "Mode"),           Is.EqualTo(new[] { "NTPv4", "NTSv4", "NTPv4TLS", "NTSv4SSH" }));
+                Assert.That(ValuesListOf(paper,    "Mode"),           Is.EqualTo(new[] { "NTP", "NTS", "NTSSSH", "NTPTLS", "NTPSSH" }));
+                Assert.That(ValuesListOf(narrowed, "Versions"),       Is.EqualTo(new[] { "v4" }));
+                Assert.That(ValuesListOf(paper,    "Versions"),       Is.EqualTo(new[] { "v5", "v4" }));
+            });
+
+        }
+
+        #endregion
+
+        #region TryCheck_VersionsIsASequenceOfThePapersVersions_Test()
+
+        /// <summary>
+        /// Versions is a SequenceList of v5 and v4, the preferred one first: by
+        /// the paper alone both orders pass, and a version it does not have is
+        /// refused. Checked with a source that speaks NTPv4 alone, v5 is refused
+        /// as one it does not support (STS 3.2.4).
+        /// </summary>
+        [Test]
+        public void TryCheck_VersionsIsASequenceOfThePapersVersions_Test()
+        {
+
+            var source = new InMemoryNTPSource();
+            source.Supported["Versions"] = [ "v4" ];
+
+            var both      = NTPClientController.TryCheck(        "ptb1", "Versions", "v5,v4", out var bothRefusal);
+            var reversed  = NTPClientController.TryCheck(        "ptb1", "Versions", "v4, v5", out var reversedRefusal);
+            var v3        = NTPClientController.TryCheck(        "ptb1", "Versions", "v4,v3", out var v3Refusal);
+            var v4Only    = NTPClientController.TryCheck(source, "ptb1", "Versions", "v4",    out var v4OnlyRefusal);
+            var v5There   = NTPClientController.TryCheck(source, "ptb1", "Versions", "v5,v4", out var v5ThereRefusal);
+
+            Assert.Multiple(() => {
+                Assert.That(both,                               Is.True,  bothRefusal?.AdditionalInfo);
+                Assert.That(reversed,                           Is.True,  reversedRefusal?.AdditionalInfo);
+                Assert.That(v3,                                 Is.False);
+                Assert.That(v3Refusal?.AdditionalInfo,          Is.EqualTo("'NTPClientController[ptb1].Versions' is a list of v5, v4, and \"v3\" is none of them!"));
+                Assert.That(v4Only,                             Is.True,  v4OnlyRefusal?.AdditionalInfo);
+                Assert.That(v5There,                            Is.False);
+                Assert.That(v5ThereRefusal?.AdditionalInfo,     Is.EqualTo("'NTPClientController[ptb1].Versions' takes v4 here: \"v5\" is not supported!"));
             });
 
         }
@@ -474,20 +512,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         {
 
             var source = new InMemoryNTPSource();
-            source.Supported["Mode"] = [ "NTSv4" ];
+            source.Supported["Mode"] = [ "NTS" ];
 
-            var ntp       = NTPClientController.TryCheck(source, "ptb1", "Mode", "NTPv4",  out var ntpRefusal);
-            var nts       = NTPClientController.TryCheck(source, "ptb1", "Mode", "ntsv4",  out var ntsRefusal);
+            var ntp       = NTPClientController.TryCheck(source, "ptb1", "Mode", "NTP",  out var ntpRefusal);
+            var nts       = NTPClientController.TryCheck(source, "ptb1", "Mode", "nts",    out var ntsRefusal);
             var stranger  = NTPClientController.TryCheck(source, "ptb1", "Mode", "Sundial", out var strangerRefusal);
-            var byPaper   = NTPClientController.TryCheck(        "ptb1", "Mode", "NTPv4",  out var byPaperRefusal);
+            var byPaper   = NTPClientController.TryCheck(        "ptb1", "Mode", "NTP",  out var byPaperRefusal);
 
             Assert.Multiple(() => {
                 Assert.That(ntp,                                Is.False);
                 Assert.That(ntpRefusal?.ReasonCode,             Is.EqualTo("InvalidValue"));
-                Assert.That(ntpRefusal?.AdditionalInfo,         Is.EqualTo("'NTPClientController[ptb1].Mode' takes NTSv4 here: \"NTPv4\" is not supported!"));
+                Assert.That(ntpRefusal?.AdditionalInfo,         Is.EqualTo("'NTPClientController[ptb1].Mode' takes NTS here: \"NTP\" is not supported!"));
                 Assert.That(nts,                                Is.True,  ntsRefusal?.AdditionalInfo);
                 Assert.That(stranger,                           Is.False);
-                Assert.That(strangerRefusal?.AdditionalInfo,    Is.EqualTo("'NTPClientController[ptb1].Mode' is NTSv4, not \"Sundial\"!"));
+                Assert.That(strangerRefusal?.AdditionalInfo,    Is.EqualTo("'NTPClientController[ptb1].Mode' is NTS, not \"Sundial\"!"));
                 Assert.That(byPaper,                            Is.True,  byPaperRefusal?.AdditionalInfo);
             });
 

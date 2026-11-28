@@ -333,7 +333,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
             var chargingStation  = ChargingStation();
             var interval         = "60";
-            var mode             = "NTSv4";
+            var mode             = "NTS";
 
             chargingStation.AddComponent(
                 new ComponentConfig(
@@ -356,7 +356,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                                                    await Task.Delay(50, ct);
 
-                                                   if (newValue != "NTSv4" && newValue != "NTPv4TLS")
+                                                   if (newValue != "NTS" && newValue != "NTPTLS")
                                                        return ValueSetterResponse.Rejected(mode, "InvalidValue", $"'{newValue}' is not allowed here!");
 
                                                    mode = newValue;
@@ -373,8 +373,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                      Destination:    SourceRouting.To(chargingStation.Id),
                                      VariableData:   [
                                                          new SetVariableData(new Component("TestCtrlr"), new Variable("Interval"), "120"),
-                                                         new SetVariableData(new Component("TestCtrlr"), new Variable("Mode"),     "NTPv4"),
-                                                         new SetVariableData(new Component("TestCtrlr"), new Variable("Mode"),     "NTPv4TLS")
+                                                         new SetVariableData(new Component("TestCtrlr"), new Variable("Mode"),     "NTP"),
+                                                         new SetVariableData(new Component("TestCtrlr"), new Variable("Mode"),     "NTPTLS")
                                                      ]
                                  );
 
@@ -385,10 +385,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.That(response.SetVariableResults.ElementAt(1).AttributeStatus,                      Is.EqualTo(SetVariableStatus.Rejected));
                 Assert.That(response.SetVariableResults.ElementAt(1).AttributeStatusInfo?.ReasonCode,      Is.EqualTo("InvalidValue"));
-                Assert.That(response.SetVariableResults.ElementAt(1).AttributeStatusInfo?.AdditionalInfo,  Is.EqualTo("'NTPv4' is not allowed here!"));
+                Assert.That(response.SetVariableResults.ElementAt(1).AttributeStatusInfo?.AdditionalInfo,  Is.EqualTo("'NTP' is not allowed here!"));
 
                 Assert.That(response.SetVariableResults.ElementAt(2).AttributeStatus,                      Is.EqualTo(SetVariableStatus.Accepted));
-                Assert.That(mode,                                                                           Is.EqualTo("NTPv4TLS"));
+                Assert.That(mode,                                                                           Is.EqualTo("NTPTLS"));
 
             });
 

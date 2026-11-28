@@ -105,9 +105,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("Enabled",                 server       => BooleanOf  (server["enabled"])),
             ("ServerURL",               server       => HostOf     (server["hostname"])),
             ("ServerPort",              server       => IntegerOf  (server["ntpPort"])),
-            // NTSv4SSH where its key exchange goes over SSH (section 7 of the
+            // NTSSSH where its key exchange goes over SSH (section 7 of the
             // white paper "NTS Key Establishment over SSH").
-            ("Mode",                    server       => IsOverSSH(server) ? "NTSv4SSH" : "NTSv4"),
+            ("Mode",                    server       => IsOverSSH(server) ? "NTSSSH" : "NTS"),
+            // The versions of NTP it is asked in, as its entry names them, "v4"
+            // where it names none: the default of the node and of the paper.
+            ("Versions",                server       => server["versions"] is JArray versions && versions.Count > 0
+                                                            ? String.Join(",", versions.Values<String>())
+                                                            : "v4"),
             ("Priority",                server       => IntegerOf  (server["priority"])),
             ("NTSKEServerPort",         server       => IntegerOf  (server["ntsKEPort"])),
             // "" where the server is its own key exchange server.
@@ -121,7 +126,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // One more channel of the SSH connection the node shares with its host.
             ("SSHConnection",           server       => IsShared(server["ssh"]) ? "Shared" : "Dedicated"),
             // The node's own key, whichever mode, or OCPP's on the connection
-            // of OCPP: a CSMS reads it before it switches a server to NTSv4SSH
+            // of OCPP: a CSMS reads it before it switches a server to NTSSSH
             // - see ClientValue.
             ("SSHClientPublicKey",      server       => ""),
             ("SSHHostKeyFingerprint",   server       => TextOf     (server["sshHostKey"])),
@@ -140,7 +145,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("Problem",                 server       => ProblemOf  (IsOverSSH(server) ? server["hostKeyJudgement"] : server["judgement"])),
             ("CertificateFingerprint",  server       => TextOf     (server["certificate"])),
             ("LastKeyExchange",         server       => DateTimeOf (server["lastExchange"])),
-            ("Cookies",                 server       => IntegerOf  (server["cookies"]))
+            ("Cookies",                 server       => IntegerOf  (server["cookies"])),
+            // What its last key exchange agreed to, "" before one.
+            ("NegotiatedVersion",       server       => TextOf     (server["ntpVersion"]))
         ];
 
         private static readonly (String Name, Func<WWCPNode, String?, String?> Value)[] clockVariables = [
@@ -213,12 +220,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => ClientVariables;
 
         // The node asks its time servers by NTS only, its key exchange over TLS
-        // or over SSH, so a CSMS is offered no other mode: neither NTPv4 nor
-        // NTPv4TLS.
+        // or over SSH, so a CSMS is offered no other mode: neither NTP nor
+        // NTPTLS. Of Versions it is offered both, NTPv5 of the draft its time
+        // library speaks and NTPv4 (STS 3.2.4: "The valuesList shall list only
+        // what the charging station supports").
         IEnumerable<String>? protocols.OCPPv2_1.INTPControllerSource. SupportedClientValues(String Variable)
-            => String.Equals(Variable, "Mode", StringComparison.OrdinalIgnoreCase)
-                   ? [ "NTSv4", "NTSv4SSH" ]
-                   : null;
+            => String.Equals(Variable, "Mode",     StringComparison.OrdinalIgnoreCase) ? [ "NTS", "NTSSSH" ]
+             : String.Equals(Variable, "Versions", StringComparison.OrdinalIgnoreCase) ? [ "v5", "v4" ]
+             : null;
 
         IEnumerable<String> protocols.OCPPv2_1.IClockControllerSource.Variables
             => ClockVariables;
