@@ -234,10 +234,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                CancellationToken  CancellationToken)
         {
 
+            // OpenSSH lowercases the host of a jump (ssh -J ... root@CP001 asks for
+            // "cp001"): the station is found without regard to case, and named as it
+            // signed in, in the log, the permission asked and the tunnel.
             if (!OpensSSHTunnels                                          ||
                 sshTunnelServer is null                                   ||
-                !NetworkingNode_Id.TryParse(Host, out var station)        ||
-                StationConnectionOf(station) is not (WebSocketServerConnection connection, Boolean overOCPP16))
+                !NetworkingNode_Id.TryParse(Host, out var askedFor)       ||
+                StationConnectionOf(askedFor) is not (WebSocketServerConnection connection, NetworkingNode_Id station, Boolean overOCPP16))
             {
                 return base.SSHDestinationFor(Session, Host, Port, CancellationToken);
             }
@@ -259,22 +262,34 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region (private) StationConnectionOf(Station)
 
         /// <summary>
-        /// The WebSocket the given station speaks OCPP over with this node, and whether
-        /// that is OCPP 1.6 - or null, where it has none.
+        /// The WebSocket the given station speaks OCPP over with this node, the
+        /// station's id as it signed in with, and whether that is OCPP 1.6 - or null,
+        /// where it has none. Ids are compared without regard to case.
         /// </summary>
-        private (WebSocketServerConnection Connection, Boolean OverOCPP16)? StationConnectionOf(NetworkingNode_Id Station)
+        private (WebSocketServerConnection Connection, NetworkingNode_Id Station, Boolean OverOCPP16)? StationConnectionOf(NetworkingNode_Id Station)
         {
 
-            static WebSocketServerConnection? Of(WWCPWebSocketServer? Server, NetworkingNode_Id Station)
+            static (WebSocketServerConnection, NetworkingNode_Id)? Of(WWCPWebSocketServer? Server, NetworkingNode_Id Station)
+            {
 
-                => Server?.WebSocketConnections.FirstOrDefault(connection => connection.TryGetCustomDataAs<NetworkingNode_Id>(WebSocketKeys.NetworkingNodeId, out var id) &&
-                                                                             id == Station);
+                foreach (var connection in Server?.WebSocketConnections ?? [])
+                {
+                    if (connection.TryGetCustomDataAs<NetworkingNode_Id>(WebSocketKeys.NetworkingNodeId, out var id) &&
+                        id == Station)
+                    {
+                        return (connection, id);
+                    }
+                }
 
-            if (Of(ocppWebSocketServer,   Station) is WebSocketServerConnection over21)
-                return (over21, false);
+                return null;
 
-            if (Of(ocppWebSocketServer16, Station) is WebSocketServerConnection over16)
-                return (over16, true);
+            }
+
+            if (Of(ocppWebSocketServer,   Station) is (WebSocketServerConnection over21, NetworkingNode_Id id21))
+                return (over21, id21, false);
+
+            if (Of(ocppWebSocketServer16, Station) is (WebSocketServerConnection over16, NetworkingNode_Id id16))
+                return (over16, id16, true);
 
             return null;
 
