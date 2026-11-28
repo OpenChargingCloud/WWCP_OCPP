@@ -33,10 +33,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 {
 
     /// <summary>
-    /// More information about why a SyncNetworkTime or TestTimeServer was
-    /// rejected - the StatusInfo of OCPP 2.x, which responses of OCPP 1.6 do
-    /// not have otherwise (Secure Time Synchronization, section 3.3.5). Of its
-    /// own name, so that it meets no StatusInfo where both versions are used.
+    /// More information about why a SyncNetworkTime, a TestTimeServer or an
+    /// OpenSSHTunnel was rejected - the StatusInfo of OCPP 2.x, which responses
+    /// of OCPP 1.6 do not have otherwise (Secure Time Synchronization, section
+    /// 3.3.5). Of its own name, so that it meets no StatusInfo where both
+    /// versions are used.
     /// </summary>
     public class NetworkTimeStatusInfo : ACustomData,
                               ICBORSerializable<NetworkTimeStatusInfo>,

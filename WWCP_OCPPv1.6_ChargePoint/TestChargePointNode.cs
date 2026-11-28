@@ -48,6 +48,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
     public partial class TestChargePointNode : AChargePointNode,
                                        IChargePointNode,
                                        IQueryDNSNode,
+                                       IOpenSSHTunnelNode,
                                        IFileTransferNode
     {
 
@@ -613,6 +614,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// "Disabled", since nothing here resolves names that could be asked.
         /// </summary>
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
+
+        /// <summary>
+        /// What answers an OpenSSHTunnel request: whatever connects this charge
+        /// point to the URL of the request and serves its SSH there. Without one,
+        /// an OpenSSHTunnel is answered Rejected with "NotSupported", since
+        /// nothing here would connect.
+        /// </summary>
+        public OnOpenSSHTunnelDelegate? OpenSSHTunnelProcessor { get; set; }
 
         #region File transfers: the four requests are answered once somebody answers them
 
@@ -2024,6 +2033,32 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                            request,
                            "Disabled",
                            "This charge point has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnOpenSSHTunnel
+
+            OCPP.IN.OnOpenSSHTunnel += async (timestamp,
+                                              sender,
+                                              connection,
+                                              request,
+                                              cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming OpenSSHTunnel request.");
+
+                if (OpenSSHTunnelProcessor is OnOpenSSHTunnelDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return new OpenSSHTunnelResponse(
+                           Request:      request,
+                           Status:       GenericStatus.Rejected,
+                           StatusInfo:   new NetworkTimeStatusInfo(
+                                             ReasonCode:      "NotSupported",
+                                             AdditionalInfo:  "This charge point opens no SSH tunnels."
+                                         )
                        );
 
             };

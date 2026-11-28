@@ -52,6 +52,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     public partial class TestChargingStationNode : AChargingStationNode,
                                                    IChargingStationNode,
                                                    IQueryDNSNode,
+                                                   IOpenSSHTunnelNode,
                                                    IFileTransferNode
     {
 
@@ -129,6 +130,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// "Disabled", since nothing here resolves names that could be asked.
         /// </summary>
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
+
+        /// <summary>
+        /// What answers an OpenSSHTunnel request: whatever connects this station
+        /// to the URL of the request and serves its SSH there. Without one, an
+        /// OpenSSHTunnel is answered Rejected with "NotSupported", since nothing
+        /// here would connect.
+        /// </summary>
+        public OnOpenSSHTunnelDelegate? OpenSSHTunnelProcessor { get; set; }
 
         /// <summary>
         /// What answers a GetLog request: whoever moves the files of the WWCP
@@ -3408,6 +3417,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            request,
                            "Disabled",
                            "This charging station has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnOpenSSHTunnel
+
+            OCPP.IN.OnOpenSSHTunnel += async (timestamp,
+                                              sender,
+                                              connection,
+                                              request,
+                                              ct) => {
+
+                DebugX.Log($"Charging station '{Id}': Incoming OpenSSHTunnel!");
+
+                if (OpenSSHTunnelProcessor is OnOpenSSHTunnelDelegate processor)
+                    return await processor(timestamp, sender, connection, request, ct);
+
+                return new OpenSSHTunnelResponse(
+                           Request:      request,
+                           Status:       GenericStatus.Rejected,
+                           StatusInfo:   new StatusInfo(
+                                             ReasonCode:      "NotSupported",
+                                             AdditionalInfo:  "This charging station opens no SSH tunnels."
+                                         )
                        );
 
             };

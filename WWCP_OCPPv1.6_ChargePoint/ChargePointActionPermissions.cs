@@ -99,6 +99,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                    ActionPermission.Needs  ("SyncNetworkTime",         "nts:run"),
                    ActionPermission.Needs  ("TestTimeServer",          "nts:run"),
 
+                   // A connection to the charge point's SSH server, through the central system.
+                   ActionPermission.Needs  ("OpenSSHTunnel",           "ssh:run"),
+
                    ActionPermission.Needs  ("RemoteStartTransaction",  "session:run"),
                    ActionPermission.Needs  ("RemoteStopTransaction",   "session:run"),
                    ActionPermission.Needs  ("UnlockConnector",         "unlock:run"),

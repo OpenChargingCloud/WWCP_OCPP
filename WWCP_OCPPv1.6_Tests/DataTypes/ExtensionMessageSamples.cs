@@ -82,7 +82,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
             { "NotifyNetworkTimeResultResponse",      $$"""{ "customData": {{Custom}} }""" },
 
             { "TimeTravelRequest",                    $$"""{ "timestamp": "2026-10-09T12:00:00Z", "customData": {{Custom}} }""" },
-            { "TimeTravelResponse",                   $$"""{ "status": "Accepted", "customData": {{Custom}} }""" }
+            { "TimeTravelResponse",                   $$"""{ "status": "Accepted", "customData": {{Custom}} }""" },
+
+            // SSH over WebSocket: a tunnel to the SSH server of a charge point
+            { "OpenSSHTunnelRequest",                 $$"""{ "tunnelId": "ssh-4711", "url": "wss://csms.example.org/sshTunnels/ssh-4711", "validUntil": "2026-11-28T12:00:00Z", "customData": {{Custom}} }""" },
+            { "OpenSSHTunnelResponse",                $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "NotSupported", "additionalInfo": "No SSH here." }, "customData": {{Custom}} }""" }
 
         };
 

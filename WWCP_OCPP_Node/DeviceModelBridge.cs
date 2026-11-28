@@ -201,6 +201,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (Node is OCPPv2_1.IQueryDNSNode queryDNSNode)
                     queryDNSNode.QueryDNSProcessor = (timestamp, sender, connection, request, cancellationToken) => QueryDNS(request, cancellationToken);
 
+                // OpenSSHTunnel, answered with the node's SSH server - see
+                // DeviceModelBridge.SSHTunnels.cs.
+                ServeSSHTunnels(Node);
+
             }
         }
 
@@ -245,6 +249,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // DeviceModelBridge.QueryDNS.cs.
                 if (ChargePoint is OCPPv1_6.IQueryDNSNode queryDNSNode)
                     queryDNSNode.QueryDNSProcessor = (timestamp, sender, connection, request, cancellationToken) => QueryDNS(request, cancellationToken);
+
+                // OpenSSHTunnel, answered with the node's SSH server - see
+                // DeviceModelBridge.SSHTunnels.cs.
+                ServeSSHTunnels(ChargePoint);
 
             }
         }

@@ -1865,6 +1865,72 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         #endregion
 
+        #region OpenSSHTunnel               (Destination, TunnelId, URL, ValidUntil, ...)
+
+        /// <summary>
+        /// Ask the charge point to connect, before the given time, to the given URL with
+        /// "SSH over WebSocket" and to serve SSH on that connection.
+        /// </summary>
+        /// <param name="Destination">The destination networking node identification or source routing path.</param>
+        /// <param name="TunnelId">The name of this one tunnel, which is also part of its URL: 1 to 64 characters of A-Z, a-z, 0-9, '_' and '-'.</param>
+        /// <param name="URL">Where the charge point connects to, with the scheme ws or wss.</param>
+        /// <param name="ValidUntil">The time before which the charge point connects.</param>
+        ///
+        /// <param name="SignKeys">An optional enumeration of keys to sign this request.</param>
+        /// <param name="SignInfos">An optional enumeration of key algorithm information to sign this request.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="SerializationFormat">The optional serialization format for this request.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<OpenSSHTunnelResponse>
+
+            OpenSSHTunnel(this ICentralSystemNode  CentralSystem,
+                          SourceRouting            Destination,
+                          String                   TunnelId,
+                          URL                      URL,
+                          DateTimeOffset           ValidUntil,
+
+                          IEnumerable<KeyPair>?    SignKeys              = null,
+                          IEnumerable<SignInfo>?   SignInfos             = null,
+                          IEnumerable<Signature>?  Signatures            = null,
+
+                          Request_Id?              RequestId             = null,
+                          DateTime?                RequestTimestamp      = null,
+                          TimeSpan?                RequestTimeout        = null,
+                          EventTracking_Id?        EventTrackingId       = null,
+                          SerializationFormats?    SerializationFormat   = null,
+                          CancellationToken        CancellationToken     = default)
+
+
+                => CentralSystem.OCPP.OUT.OpenSSHTunnel(
+                       new OpenSSHTunnelRequest(
+                           Destination,
+                           TunnelId,
+                           URL,
+                           ValidUntil,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CentralSystem.NextRequestId,
+                           RequestTimestamp ?? CentralSystem.Now,
+                           RequestTimeout   ?? CentralSystem.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CentralSystem.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region AttachCable                 (Destination, ConnectorId, ResistorValue, ...)
 
         /// <summary>

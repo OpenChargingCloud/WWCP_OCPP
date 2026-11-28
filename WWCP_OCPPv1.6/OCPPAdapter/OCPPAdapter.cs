@@ -549,6 +549,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<TimeTravelRequest>?                                   CustomTimeTravelRequestSerializer                            { get; set; }
         public CustomJObjectSerializerDelegate<TimeTravelResponse>?                                  CustomTimeTravelResponseSerializer                           { get; set; }
 
+        // SSH over WebSocket: a tunnel to the SSH server of a charge point
+        public CustomJObjectSerializerDelegate<OpenSSHTunnelRequest>?                                CustomOpenSSHTunnelRequestSerializer                         { get; set; }
+        public CustomJObjectSerializerDelegate<OpenSSHTunnelResponse>?                               CustomOpenSSHTunnelResponseSerializer                        { get; set; }
+
         // NTS: synchronization and server tests on demand
         public CustomJObjectSerializerDelegate<SyncNetworkTimeRequest>?                              CustomSyncNetworkTimeRequestSerializer                       { get; set; }
         public CustomJObjectSerializerDelegate<SyncNetworkTimeResponse>?                             CustomSyncNetworkTimeResponseSerializer                      { get; set; }
@@ -989,6 +993,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<QueryDNSResponse>?                                          CustomQueryDNSResponseParser                             { get; set; }
         public CustomJObjectParserDelegate<TimeTravelRequest>?                                         CustomTimeTravelRequestParser                            { get; set; }
         public CustomJObjectParserDelegate<TimeTravelResponse>?                                        CustomTimeTravelResponseParser                           { get; set; }
+
+        // SSH over WebSocket: a tunnel to the SSH server of a charge point
+        public CustomJObjectParserDelegate<OpenSSHTunnelRequest>?                                      CustomOpenSSHTunnelRequestParser                         { get; set; }
+        public CustomJObjectParserDelegate<OpenSSHTunnelResponse>?                                     CustomOpenSSHTunnelResponseParser                        { get; set; }
 
         // NTS: synchronization and server tests on demand
         public CustomJObjectParserDelegate<SyncNetworkTimeRequest>?                                    CustomSyncNetworkTimeRequestParser                       { get; set; }
