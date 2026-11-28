@@ -149,7 +149,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("CertificateFingerprint",  server       => TextOf     (server["certificate"])),
             ("LastKeyExchange",         server       => DateTimeOf (server["lastExchange"])),
             ("Cookies",                 server       => IntegerOf  (server["cookies"])),
-            // What its last key exchange agreed to, "" before one.
+            // What its last key exchange agreed to, "" before one - and without
+            // NTS the version of its last answer.
             ("NegotiatedVersion",       server       => TextOf     (server["ntpVersion"]))
         ];
 

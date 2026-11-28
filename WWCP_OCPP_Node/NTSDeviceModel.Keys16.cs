@@ -412,7 +412,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
             else if (perServer)
             {
 
-                if (!TryList(Value, clients.Length, DefaultOf(variable), out var values, EmptyIsUnset: variable is "AEADAlgorithm" or "NTSKEServerURL"))
+                // The user name a list begins with where it names none is the one
+                // of each server's mode - "ntske" in NTSSSH, "ntp" in NTPSSH (section
+                // 10.7 of the white paper "NTS Key Establishment over SSH") - and an
+                // empty one is what the Device Model writes for it.
+                if (!TryList(Value, clients.Length, variable == "SSHUserName" ? "" : DefaultOf(variable), out var values, EmptyIsUnset: variable is "AEADAlgorithm" or "NTSKEServerURL"))
                     return OCPP16.ConfigurationStatus.Rejected;
 
                 if (variable == "SSHConnection")
@@ -562,7 +566,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     foreach (var variable in new[] { "ServerPort", "NTSKEServerPort", "Priority", "RootCAs", "OnPinMismatch", "TrustOnFirstUse", "SSHPort", "SSHUserName", "SSHHostCAs" })
                         if (AppliesTo(Clients[^1], variable) &&
                             ClientValue(Clients[^1], variable) is String last && last.Length > 0 &&
-                            (variable is not ("SSHPort" or "SSHUserName") || last != DefaultOf(variable)))
+                            (variable is not ("SSHPort" or "SSHUserName") || last != DefaultOf(variable, lastMode)))
                         {
                             Entries.Add(ClientEntry(id, variable, last));
                         }
@@ -772,6 +776,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static String DefaultOf(String Variable)
 
             => groupKeys16.FirstOrDefault(entry => entry.Variable == Variable).Default ?? "";
+
+        /// <summary>
+        /// The default of a variable for a server in the given mode: the user
+        /// name of NTPSSH is "ntp", not the "ntske" of NTSSSH.
+        /// </summary>
+        private static String DefaultOf(String Variable, String Mode)
+
+            => Variable == "SSHUserName" && Mode == TimeServerModes.NTPSSH
+                   ? TimeServerModes.DefaultNTPOverSSHUser
+                   : DefaultOf(Variable);
 
         private static OCPP21.SetVariableData GroupEntry(String  Group,
                                                          String  Variable,

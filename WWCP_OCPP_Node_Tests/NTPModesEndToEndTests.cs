@@ -227,8 +227,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                                        ("Versions",       "v5,v4"),
                                        ("Mode",           "NTPSSH"));
 
+            var unasked    = model.ClientValue("time", "NegotiatedVersion");
             var first      = await node!.SyncTimeAsync(node.NTSGroupOf("local")!);
             var afterFirst = server.Metrics;
+            var spokeFirst = model.ClientValue("time", "NegotiatedVersion");
             var second     = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
             var afterBoth  = server.Metrics;
 
@@ -243,6 +245,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(model.ClientValue("time", "Versions"),                     Is.EqualTo("v5,v4"));
                 Assert.That(afterFirst.NTPv5RequestsReceived,                          Is.Zero,  "NTPv5 before the server said it speaks it");
                 Assert.That(afterBoth. NTPv5ResponsesSent,                             Is.GreaterThan(0));
+
+                // The version of its last answer, as without NTS no key exchange agrees on one.
+                Assert.That(unasked,                                                   Is.Empty.Or.Null, "a version before an answer");
+                Assert.That(spokeFirst,                                                Is.EqualTo("v4"), "NTPv4 offering NTPv5");
+                Assert.That(model.ClientValue("time", "NegotiatedVersion"),            Is.EqualTo("v5"), "NTPv5 after the echo");
 
             });
 
@@ -289,6 +296,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(after.Value<Boolean>("ok"),                                Is.True,  after.ToString());
                 Assert.That(model.ClientValue("time", "Mode"),                         Is.EqualTo("NTP"));
                 Assert.That(model.ClientValue("time", "Versions"),                     Is.EqualTo("v5"));
+                Assert.That(model.ClientValue("time", "NegotiatedVersion"),            Is.EqualTo("v5"));
 
                 Assert.That(metrics.NTPv5ResponsesSent,                                Is.GreaterThan(0));
                 Assert.That(metrics.NTPv5AuthenticatedResponsesSent,                   Is.Zero);
@@ -521,6 +529,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
             var keyPorts   = await keys.ChangeAsync("ntske.local.ports",            "4460",             "CS-16");
 
             var after      = await node!.SyncTimeAsync(node.NTSGroupOf("local")!);
+            var negotiated = keys.Get("ntp.local.negotiatedVersion")?.Value;
+
+            // A list of user names that names none: the user of each server's
+            // mode, "ntp" in NTPSSH - not the "ntske" of NTSSSH.
+            var users      = await keys.ChangeAsync("ntske.local.sshUserNames",     "",                 "CS-16");
+            var again      = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
 
             Assert.Multiple(() => {
 
@@ -533,6 +547,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(keys.Get("ntp.local.versions")?.Value,                     Is.EqualTo("v5 v4"));
                 Assert.That(keys.Get("ntske.local.sshUserNames")?.Value,               Is.EqualTo("ntp"));
                 Assert.That(server.Metrics.NTPOverSSHRequestsReceived,                 Is.GreaterThan(0));
+                Assert.That(negotiated,                                                Is.EqualTo("v4"), "NTPv4 offering NTPv5, before the echo");
+
+                Assert.That(users,                                                     Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(model.ClientValue("time", "SSHUserName"),                  Is.EqualTo("ntp"), "the user of NTPSSH");
+                Assert.That(again.Value<Boolean>("ok"),                                Is.True,  again.ToString());
 
             });
 
