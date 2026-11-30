@@ -371,7 +371,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         /// <param name="Anew">Put on anew, the sessions of the one before ending: after the OCPP nodes were rebuilt.</param>
         /// <returns>Why it could not be put on, or null.</returns>
-        private String? ServeTheOCPPSubsystem(Boolean Anew = false)
+        internal String? ServeTheOCPPSubsystem(Boolean Anew = false)
         {
 
             lock (ocppSubsystemLock)

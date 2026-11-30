@@ -38,9 +38,15 @@ using cloud.charging.open.protocols.OCPP.SSH;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 using cloud.charging.open.protocols.OCPP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
+using cloud.charging.open.protocols.WWCP.Node.Serving;
+using cloud.charging.open.protocols.WWCP.Node.Configuration;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.WebSockets;
+using cloud.charging.open.protocols.WWCP.SSH;
 
 using OCPPWebSockets = cloud.charging.open.protocols.OCPP.WebSockets;
 using OCPPVersion    = cloud.charging.open.protocols.WWCP.Node.Connections.OCPPVersion;
+using CommonOCPPNode = cloud.charging.open.protocols.OCPP.NetworkingNode.AOCPPNetworkingNode;
 
 #endregion
 
@@ -73,7 +79,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// connection the other end makes, let in under the name its URL ends with
     /// by the credentials it names - and from then on the line up of this
     /// node, not a charging station of it. See
-    /// <see cref="ServeTheBackEndsThatConnect"/> and <see cref="StationSignIns"/>.
+    /// <see cref="OCPPStationServer"/> and <see cref="StationSignIns"/>.
     ///
     /// <b>And over SSH, where somebody switches it on.</b> The charging
     /// stations may speak OCPP over the SSH server of this node as well,
@@ -113,55 +119,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private WebSocketServerConfiguration                    ocppServerAsBuilt   = new WebSocketServerConfiguration().Effective();
 
         /// <summary>
-        /// The server of the station port: the one that listens, of the node of
-        /// OCPP 2.1, which hands a WebSocket of OCPP 1.6 to the server of the
-        /// node of OCPP 1.6 - see <see cref="ocppWebSocketServer16"/>.
+        /// The station port: a message server of OCPP with a networking node
+        /// per version - or null where this node was built without one.
         /// </summary>
-        protected OCPPWebSockets.OCPPWebSocketServer?        ocppWebSocketServer;
-
-        /// <summary>
-        /// The server of the node of OCPP 1.6 behind the station port: it has
-        /// no port of its own, and is handed the WebSockets that ask for OCPP
-        /// 1.6 by the server that listens - or null, where OCPP 1.6 is not
-        /// offered or this node does not speak it.
-        /// </summary>
-        protected OCPPWebSockets.OCPPWebSocketServer?        ocppWebSocketServer16;
-
-        /// <summary>
-        /// Whether this server is speaking TLS, decided once when it started.
-        /// </summary>
-        /// <remarks>
-        /// Once, and not per connection, although the certificate is chosen per
-        /// connection: a port either encrypts or it does not, and a certificate
-        /// uploaded while the server runs must not turn half the charging
-        /// stations on a site into TLS clients and leave the other half plain.
-        /// So a first certificate is a restart, and every one after it is not.
-        /// </remarks>
-        protected Boolean                                    ocppServerTLS;
-
-        protected Boolean                                    ocppServerStarted;
-
-        /// <summary>
-        /// What makes this controller look at the chains it accepts without
-        /// being asked.
-        /// </summary>
-        /// <remarks>
-        /// The whole value of naming a replacement weeks early is somebody
-        /// being told weeks early. Checking only when a page is opened would
-        /// mean the warning arrives when somebody was already looking - which
-        /// is the one moment it is not needed. What the station port presents
-        /// is looked at by the node - see ListenerCertificates.
-        ///
-        /// On this controller's own <see cref="TimeProvider"/> rather than a
-        /// bare timer, so that a test which moves the clock moves this too.
-        /// </remarks>
-        private ITimer?                                    certificateCheckTimer;
-
-        /// <summary>
-        /// How often the chains are looked at. Daily: what is being watched for
-        /// moves at the speed of a calendar.
-        /// </summary>
-        public static readonly TimeSpan CertificateCheckEvery = TimeSpan.FromHours(24);
+        private OCPPStationServer?                              stationServer;
 
         /// <summary>
         /// The listener of the node's certificate store the station port is:
@@ -199,29 +160,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                    };
 
         /// <summary>
-        /// The server of OCPP-over-SSH: built with the station server, and
-        /// handed to the node's SSH server while it is served.
-        /// </summary>
-        protected OCPPSshServer?                             ocppSshServer;
-
-        /// <summary>
-        /// The server of OCPP 1.6 over SSH, beside the one of OCPP 2.1 on the
-        /// same subsystem: a station is handed to the one of the version its
-        /// HELLO chose - or null, where OCPP 1.6 is not offered over SSH.
-        /// </summary>
-        protected OCPPSshServer?                             ocppSshServer16;
-
-        /// <summary>
-        /// The charging stations, as logins of the node's SSH server.
-        /// </summary>
-        private LoginSSHSignIns?                         stationSSHSignIns;
-
-        /// <summary>
-        /// Whether OCPP-over-SSH is served right now.
-        /// </summary>
-        protected volatile Boolean                           ocppOverSSHServed;
-
-        /// <summary>
         /// What OCPP-over-SSH is called in what the SSH server says: who, the
         /// SSH page, the log.
         /// </summary>
@@ -229,7 +167,74 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (protected) What the station port is now
+
+        /// <summary>
+        /// The server of the station port that listens, of the node of OCPP 2.1,
+        /// which hands a WebSocket of OCPP 1.6 to <see cref="ocppWebSocketServer16"/>
+        /// - or null where there is none.
+        /// </summary>
+        protected OCPPWebSockets.OCPPWebSocketServer?  ocppWebSocketServer
+            => stationServer?.ServerOf(StationPortVersion21) as OCPPWebSockets.OCPPWebSocketServer;
+
+        /// <summary>
+        /// The server of the node of OCPP 1.6 behind the station port: it has
+        /// no port of its own, and is handed the WebSockets that ask for OCPP
+        /// 1.6 by the server that listens - or null, where OCPP 1.6 is not
+        /// offered or this node does not speak it.
+        /// </summary>
+        protected OCPPWebSockets.OCPPWebSocketServer?  ocppWebSocketServer16
+            => stationServer?.ServerOf(StationPortVersion16) as OCPPWebSockets.OCPPWebSocketServer;
+
+        /// <summary>
+        /// Whether the station port speaks TLS, decided once when it started.
+        /// </summary>
+        /// <remarks>
+        /// Once, and not per connection, although the certificate is chosen per
+        /// connection: a port either encrypts or it does not, and a certificate
+        /// uploaded while the server runs must not turn half the charging
+        /// stations on a site into TLS clients and leave the other half plain.
+        /// So a first certificate is a restart, and every one after it is not.
+        /// </remarks>
+        protected Boolean  ocppServerTLS
+            => stationServer?.TLS == true;
+
+        /// <summary>
+        /// Whether the station port listens.
+        /// </summary>
+        protected Boolean  ocppServerStarted
+            => stationServer?.Running == true;
+
+        /// <summary>
+        /// The server of OCPP-over-SSH of the node of OCPP 2.1.
+        /// </summary>
+        protected OCPPSshServer?  ocppSshServer
+            => stationServer?.SshServerOf(StationPortVersion21) as OCPPSshServer;
+
+        /// <summary>
+        /// The server of OCPP 1.6 over SSH, beside the one of OCPP 2.1 on the
+        /// same subsystem: a station is handed to the one of the version its
+        /// HELLO chose - or null, where there is none.
+        /// </summary>
+        protected OCPPSshServer?  ocppSshServer16
+            => stationServer?.SshServerOf(StationPortVersion16) as OCPPSshServer;
+
+        /// <summary>
+        /// Whether OCPP-over-SSH is served right now.
+        /// </summary>
+        protected Boolean  ocppOverSSHServed
+            => stationServer?.OverSSHServed == true;
+
+        #endregion
+
         #region Properties
+
+        /// <summary>
+        /// The station port: a message server of OCPP, or null where this node
+        /// was built without one.
+        /// </summary>
+        public OCPPStationServer?       StationPort
+            => stationServer;
 
         /// <summary>
         /// What the station port presents to the charging stations, out of the
@@ -238,23 +243,27 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// certificate it showed where nothing is valid, rather than lock every
         /// station out.
         /// </summary>
-        public ListenerCertificate      StationCertificate    { get; private set; } = default!;
+        public ListenerCertificate      StationCertificate
+            => stationServer?.ServerCertificate!;
 
         /// <summary>
         /// Which chains a charging station's own certificate may lead to.
         /// </summary>
-        public ClientTrustStore         ClientTrust           { get; private set; } = default!;
+        public ClientTrustStore         ClientTrust
+            => stationServer?.ClientTrust!;
 
         /// <summary>
         /// Which charging stations may sign in, and with what.
         /// </summary>
-        public WebSocketLogins          WebSocketLogins       { get; private set; } = default!;
+        public WebSocketLogins          WebSocketLogins
+            => stationServer?.Logins!;
 
         /// <summary>
         /// Who comes in at the station port: the sign-in checks of its door,
         /// for a charging station and a back end that connects alike.
         /// </summary>
-        public WebSocketSignIns         StationSignIns        { get; private set; } = default!;
+        public WebSocketSignIns         StationSignIns
+            => stationServer?.SignIns!;
 
         /// <summary>
         /// The server itself, or null when this controller was built without
@@ -354,7 +363,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// server key of it.
         /// </summary>
         public Boolean OCPPServerHasCertificate
-            => StationCertificate.Choose() is not null;
+            => StationCertificate?.Choose() is not null;
 
         /// <summary>
         /// Where the charging stations are told to connect.
@@ -406,8 +415,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region (protected) BuildOCPPServer(Configuration)
 
         /// <summary>
-        /// The stores this server reads from, and the server itself. Nothing
-        /// listens yet.
+        /// The station port - its stores, its door, a server per version of
+        /// OCPP - and commissioning over SSH. Nothing listens yet.
         /// </summary>
         /// <remarks>
         /// Everything lives beside the configuration file rather than beside
@@ -420,22 +429,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                        CommissioningConfiguration?    Commissioning   = null)
         {
 
-            var directory = Path.GetDirectoryName(ConfigFile.Path) ?? ".";
-
             // Every kind builds its server once its OCPP nodes exist, which is
             // what the OCPP log needs of them.
             WatchOCPPMessages();
 
             ocppServerSettings  = (Configuration ?? new WebSocketServerConfiguration()).Effective();
             ocppServerAsBuilt   = ocppServerSettings;
-
-            #region What it presents, out of the node's store
-
-            // A station that cannot be given a new certificate without first
-            // connecting is better served by one that ran out than by none.
-            ListenerCertificates.KeepServingLast(StationListener);
-
-            StationCertificate = ListenerCertificates.For(StationListener, "the charging station port");
 
             // Every switch, from wherever it was asked for - the node's page,
             // its JSON API, the command line, OCPP - told to the kind of node:
@@ -445,129 +444,42 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     ServerKeySwitched(before, after);
             };
 
-            #endregion
+            #region The station port: its stores, its door, a server per version
 
-            #region The two stores, each saying what it finds
-
-            ClientTrust        = new ClientTrustStore(
-                                     Path.Combine(directory, ClientTrustStore.DefaultDirectoryName),
-                                     TimeProvider,
-                                     NodeNoun,
-                                     "charging station"
-                                 );
-
-            ClientTrust.OnNotice += (level, message) => Log.Log(level, message, "ocpp", "tls", "trust");
-
-            // Their owner's alone, as the node keeps its accounts and its own
-            // certificates: a chain added by somebody else lets their charging
-            // stations in. What an older controller left open is taken back
-            // here, once somebody listens to what cannot be done.
-            ClientTrust.KeepToItsOwner();
-
-            WebSocketLogins      = new WebSocketLogins(
-                                     Path.Combine(directory, WebSocketLogins.DefaultFileName),
-                                     TimeProvider,
-                                     NodeNoun
-                                 );
-
-            WebSocketLogins.OnNotice += (level, message) => Log.Log(level, message, "ocpp", "station", "auth");
+            // Kept by the node, and started by the kind - not with the node.
+            stationServer = AddInboundServer(
+                                new OCPPStationServer(
+                                    this,
+                                    StationProtocol(ocppServerSettings),
+                                    new MessageServerSetup(
+                                        Configuration:          ToMessageServerConfiguration(Configuration ?? new WebSocketServerConfiguration()),
+                                        DefaultTCPPort:         WebSocketServerConfiguration.DefaultTCPPort,
+                                        Listener:               StationListener,
+                                        LoginNoun:              "charging station",
+                                        Words:                  StationWords,
+                                        LogTags:                [ "ocpp", "station" ],
+                                        SectionName:            WebSocketServerConfiguration.SectionName,
+                                        SubDirectory:           null,
+                                        DefaultSubprotocols:    WebSocketServerConfiguration.DefaultSubprotocols,
+                                        DefaultMaxConnections:  WebSocketServerConfiguration.DefaultMaxConnections,
+                                        DefaultPingEvery:       WebSocketServerConfiguration.DefaultPingEvery,
+                                        ServiceType:            StationPortServiceType,
+                                        ServiceTypeOverSSH:     StationPortOverSSHServiceType,
+                                        Port:                   StationServerPort
+                                    )
+                                ),
+                                StartsWithTheNode: false
+                            );
 
             // A target names peers: asked of the connections, which are built
             // beside these logins and change while this node runs.
             WebSocketLogins.KnownPeerIds = () => Connections?.Peers.Select(peer => peer.Id) ?? [];
 
-            // A file that is there but unreadable is not papered over with an
-            // empty list: that would turn every charging station on the site
-            // away while looking like nothing was wrong.
-            if (!WebSocketLogins.TryLoad(out var loginsError))
-                throw new InvalidOperationException($"{loginsError} Repair or remove it and start again.");
-
-            WebSocketLogins.OnChanged += () => {
-
-                foreach (var server in StationServers)
-                    StationSignIns.ApplyLogins(server);
-
-                // Over SSH, a station whose key was taken away or that was
-                // switched off is signed out now rather than at the next
-                // round of the node's own rechecks.
-                RecheckSSHSessions();
-
-                // And a back end whose login went, or was switched off, is let
-                // go of, and what can not sign in any more is said.
-                FollowInboundConnections();
-
-            };
-
             #endregion
 
-            #region The door of the station port, by the two stores
-
-            // What the port allows, whether it speaks TLS and what is logged
-            // are asked at every sign-in, as the stores are: a change of them
-            // is in effect at the next one. The version of OCPP is the one of
-            // the server a WebSocket came to: the server of OCPP 1.6 is handed
-            // those that ask for it.
-            StationSignIns     = new WebSocketSignIns(
-                                     Logins:               WebSocketLogins,
-                                     ClientTrust:          ClientTrust,
-                                     SignInBrake:          SignInBrake,
-                                     Log:                  Log,
-                                     Authentications:      () => ocppServerSettings.ClientAuthentication ?? WebSocketServerConfiguration.DefaultClientAuthentication,
-                                     OverTLS:              () => ocppServerTLS,
-                                     ChecksRevocation:     () => ocppServerSettings.CheckCertificateRevocation == true,
-                                     SaysSignIns:          () => ocppServerSettings.Logging?.Authentication != false,
-                                     InboundConnectionOf:  (server, name) => InboundConnectionOf(
-                                                                                 ReferenceEquals(server, ocppWebSocketServer16)
-                                                                                     ? OCPPVersion.OCPP1_6
-                                                                                     : OCPPVersion.OCPP2_1,
-                                                                                 name
-                                                                             ),
-                                     LetInAsInbound:       LetInAsInbound,
-                                     LetInOthers:          LetInAsStation,
-                                     Words:                StationWords
-                                 );
-
-            #endregion
-
-            var settings        = ocppServerSettings;
-            var subprotocols    = settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols;
-
-            #region The servers: one port, and a node per version of OCPP behind it
-
-            BuildStationServers(settings);
-
-            #endregion
-
-            #region OCPP-over-SSH, on the node's SSH server
-
-            // Built here, as the WebSocket server is, with what it is
-            // configured as at the start; served or not while running.
-            // One subsystem for every version, as one port: a station is handed
-            // by the version its HELLO chose to the node that speaks it - on
-            // every kind of node alike, served where the file says so.
-            {
-
-                AttachOCPPOverSSH(settings);
-
-                stationSSHSignIns = new LoginSSHSignIns(
-                                        WebSocketLogins,
-                                        OCPPSshServer.OCPPSubsystem,
-                                        () => ocppOverSSHServed,
-                                        TimeProvider,
-                                        () => SSHSubsystems.Select(subsystem => subsystem.Name),
-                                        SSHSubsystemOfLogin
-                                    );
-
-                stationSSHSignIns.OnNotice += (level, message) => {
-                    if (ocppServerSettings.Logging?.Authentication != false)
-                        Log.Log(level, message, "ocpp", "station", "auth", "ssh");
-                };
-
-                AddSSHSignIns(stationSSHSignIns);
-
-            }
-
-            #endregion
+            // The SSH tunnels of the stations, handed on by the server that
+            // listens - see OCPPServingNode.SSHTunnels.cs.
+            BuildSSHTunnelServer(ocppServerSettings);
 
             #region Commissioning over SSH, on the same subsystem
 
@@ -591,185 +503,173 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // kind's, read here as the commissioning section is.
             ReadForwarding();
 
-            Log.Info(
-                settings.Enabled == true
-                    ? $"The charging station server will listen on {settings.Address}:{settings.TCPPort}, " +
-                      $"speaking {String.Join(" and ", subprotocols)}, " +
-                      $"letting clients authenticate by {AuthenticationText(settings)}."
-                    : "The charging station server is switched off; no charging station can connect. " +
-                      "Switch it on under Configuration to let them in.",
-                "ocpp", "station"
-            );
+        }
+
+        #endregion
+
+
+        #region (private) StationProtocol(Settings) / AttachStationServer(Version, Settings) / AttachStationSshServer(Version)
+
+        /// <summary>
+        /// The version of OCPP the node of OCPP 2.1 serves, as the station port
+        /// labels it - and with it OCPP 2.0.1 and OCPP 2.1 as CBOR.
+        /// </summary>
+        internal const String StationPortVersion21 = "2.1";
+
+        /// <summary>
+        /// The version of OCPP the node of OCPP 1.6 serves, as JSON and as CBOR.
+        /// </summary>
+        internal const String StationPortVersion16 = "1.6";
+
+        /// <summary>
+        /// OCPP, as the station port serves it: a networking node per version,
+        /// the one of OCPP 2.1 first, which listens and hands a WebSocket of
+        /// OCPP 1.6 to the one of OCPP 1.6 - where the port offers OCPP 1.6, over
+        /// a WebSocket or over SSH, and this node speaks it.
+        /// </summary>
+        private MessageServerProtocol StationProtocol(WebSocketServerConfiguration Settings)
+        {
+
+            var subprotocols     = Settings.Subprotocols      ?? WebSocketServerConfiguration.DefaultSubprotocols;
+            var sshSubprotocols  = Settings.SSH?.Subprotocols ?? subprotocols;
+            var offers16         = subprotocols.Any(IsOCPP16) || sshSubprotocols.Any(IsOCPP16);
+
+            if (offers16 && Node16 is null)
+                Log.Warning(
+                    $"The station port is to offer {String.Join(" and ", subprotocols.Concat(sshSubprotocols).Where(IsOCPP16).Distinct())}, and this {NodeNoun} does not speak OCPP 1.6: " +
+                     "a charging station asking for it is turned away.",
+                    "ocpp", "station"
+                );
+
+            return new MessageServerProtocol(
+
+                       Name:                   OCPPOverSSHLabel,
+                       Use:                    ConnectionUse.OCPP,
+                       Versions:               offers16 && Node16 is not null
+                                                   ? [ StationPortVersion21, StationPortVersion16 ]
+                                                   : [ StationPortVersion21 ],
+
+                       // In the order the section names them, which is the order
+                       // they are offered in.
+                       SubprotocolsOf:         version => (ocppServerAsBuilt.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols).
+                                                              Where(subprotocol => IsOCPP16(subprotocol) == (version == StationPortVersion16)),
+
+                       // OCPP connects by its own connecting - see OCPPStationServer.
+                       Offer:                  connection => [],
+                       SshSubsystem:           OCPPSshServer.OCPPSubsystem,
+                       NetworkingNode:         () => Node21,
+                       AttachWebSocketServer:  AttachStationServer,
+                       AttachSshServer:        AttachStationSshServer,
+                       NetworkingNodeOf:       version => version == StationPortVersion16 && Node16 is { } node16
+                                                              ? (AWWCPNetworkingNode) node16
+                                                              : Node21
+
+                   );
+
+        }
+
+        /// <summary>
+        /// The OCPP node of the given version of the station port.
+        /// </summary>
+        private CommonOCPPNode StationNodeOf(String Version)
+
+            => Version == StationPortVersion16 && Node16 is { } node16
+                   ? (CommonOCPPNode) node16
+                   : Node21;
+
+        /// <summary>
+        /// A server of the station port, attached to the node of its version:
+        /// the one of OCPP 2.1 listens, the one of OCPP 1.6 is handed the
+        /// WebSockets that ask for it. Nothing listens yet.
+        /// </summary>
+        /// <remarks>
+        /// Who comes in is decided at the door of the port - see StationSignIns -
+        /// for a charging station and a back end alike: the built-in check is
+        /// off, because a station on security profile 3 authenticates with its
+        /// certificate and has no password to send. A client is asked for a
+        /// certificate, not made to send one: whether none is acceptable is
+        /// decided in the validator, which knows which profiles are allowed.
+        /// </remarks>
+        private WWCPWebSocketServer AttachStationServer(String                          Version,
+                                                        MessageWebSocketServerSettings  Settings)
+        {
+
+            var server = StationNodeOf(Version).AttachWebSocketServer(
+
+                             HTTPServiceName:             Settings.HTTPServiceName,
+                             IPAddress:                   Settings.Address,
+                             TCPPort:                     Settings.TCPPort,
+                             Description:                 I18NString.Create(Version == StationPortVersion16
+                                                                                ? $"The charging stations of OCPP 1.6 of this {NodeNoun}"
+                                                                                : $"The charging stations of this {NodeNoun}"),
+
+                             RequireAuthentication:       false,
+                             SecWebSocketProtocols:       Settings.SecWebSocketProtocols,
+                             DisableWebSocketPings:       false,
+                             WebSocketPingEvery:          Settings.PingEvery,
+
+                             ClientCertificateValidator:  Settings.ClientCertificateValidator,
+                             AllowedTLSProtocols:         Settings.MinimumTLSVersion,
+                             ClientCertificateRequired:   Settings.ClientCertificateRequired,
+                             CheckCertificateRevocation:  Settings.CheckCertificateRevocation,
+
+                             MaxClientConnections:        Settings.MaxConnections,
+
+                             AutoStart:                   false
+
+                         );
+
+            WireOCPPServerLogging(server);
+            FollowStationsSeen(server);
+
+            return server;
+
+        }
+
+        /// <summary>
+        /// A server of OCPP-over-SSH of the station port, attached to the node of
+        /// its version; served or not while running. One subsystem for every
+        /// version, as one port: a station is handed by the version its HELLO
+        /// chose to the node that speaks it.
+        /// </summary>
+        private WWCPSshServer AttachStationSshServer(String Version)
+        {
+
+            var settings         = ocppServerAsBuilt;
+            var sshSubprotocols  = settings.SSH?.Subprotocols ?? settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols;
+
+            var server = StationNodeOf(Version).AttachOCPPSshSubsystem(
+                             Subsystem:       OCPPSshServer.OCPPSubsystem,
+                             Subprotocols:    sshSubprotocols.Where(subprotocol => IsOCPP16(subprotocol) == (Version == StationPortVersion16)).ToArray(),
+                             MaxMessageSize:  settings.SSH?.MaxMessageSize ?? WebSocketServerSSH.DefaultMaxMessageSize,
+                             PingEvery:       settings.SSH?.PingEvery      ?? WebSocketServerSSH.DefaultPingEvery
+                         );
+
+            WireOCPPOverSSHLogging(server);
+            FollowStationsSeen(server);
+
+            return server;
 
         }
 
         #endregion
 
-        #region (private) BuildStationServers(Settings) / AttachOCPPOverSSH(Settings)
+        #region (internal static) ToMessageServerConfiguration(Configuration)
 
         /// <summary>
-        /// The servers of the station port, attached to the nodes this node
-        /// has now: the one of OCPP 2.1 that listens, and the one of OCPP 1.6
-        /// it hands WebSockets to. Nothing listens yet.
+        /// The section of the station port as every server others connect to
+        /// reads it: the same fields, written the same way.
         /// </summary>
-        private void BuildStationServers(WebSocketServerConfiguration settings)
-        {
+        /// <param name="Configuration">The section, as OCPP reads it.</param>
+        internal static MessageServerConfiguration ToMessageServerConfiguration(WebSocketServerConfiguration Configuration)
 
-            var subprotocols    = settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols;
-            var subprotocols16  = subprotocols.Where( IsOCPP16).ToArray();
-            var subprotocols21  = subprotocols.Where(subprotocol => !IsOCPP16(subprotocol)).ToArray();
-
-            // Each WebSocket is handed by the subprotocol it asks for to the
-            // node that speaks it: the server of OCPP 2.1 listens, and hands
-            // one of OCPP 1.6 to the server of the node of OCPP 1.6. Who comes
-            // in is decided by each as by the other - see StationSignIns -
-            // and the TLS of the port is the listening server's, before a
-            // subprotocol is asked for.
-            ocppWebSocketServer = Node21.AttachWebSocketServer(
-
-                                      HTTPServiceName:              $"OpenChargingCloud {Kind.Product} v{Version}",
-                                      IPAddress:                    settings.Address,
-                                      TCPPort:                      settings.TCPPort,
-                                      Description:                  I18NString.Create($"The charging stations of this {NodeNoun}"),
-
-                                      // Off, because this server does the
-                                      // deciding itself: a station on security
-                                      // profile 3 authenticates with its
-                                      // certificate and has no password to send,
-                                      // and the check built in here cannot tell
-                                      // the two apart. See StationSignIns.
-                                      RequireAuthentication:        false,
-                                      SecWebSocketProtocols:        subprotocols21,
-                                      DisableWebSocketPings:        false,
-                                      WebSocketPingEvery:           settings.PingEvery,
-
-                                      ClientCertificateValidator:   StationSignIns.ValidateCertificate,
-                                      AllowedTLSProtocols:          settings.MinimumTLSVersion,
-
-                                      // "Ask for one", not "insist on one": a
-                                      // station on profile 2 sends none, and
-                                      // whether that is acceptable is decided
-                                      // in the validator, which knows which
-                                      // profiles are allowed.
-                                      //
-                                      // Hermod asks for one whenever a validator
-                                      // is set, which it always is here, so this
-                                      // says out loud what is happening rather
-                                      // than deciding it.
-                                      ClientCertificateRequired:    true,
-                                      CheckCertificateRevocation:   settings.CheckCertificateRevocation,
-
-                                      MaxClientConnections:         settings.MaxConnections,
-
-                                      AutoStart:                    false
-
-                                  );
-
-            // Behind the door of the station port: a station's certificate let
-            // in by its key pin names nobody, who asks for a WebSocket is
-            // decided there, and the logins with a password are put in. The
-            // same for a back end that connects: it signs in with a WebSocket
-            // login as well.
-            StationSignIns.Guard(ocppWebSocketServer);
-
-            // A WebSocket server of WWCP takes HTTP/3 unless told otherwise:
-            // here what the file says from the start, and whether the port is
-            // encrypted, which HTTP/3 needs, once it starts.
-            ocppWebSocketServer.AcceptHTTP3 = settings.TakesHTTP3;
-
-            WireOCPPServerLogging(ocppWebSocketServer);
-            FollowStationsSeen(ocppWebSocketServer);
-
-            #region OCPP 1.6, handed on by the server that listens
-
-            if (subprotocols16.Length > 0)
-            {
-
-                if (Node16 is { } node16)
-                {
-
-                    // Never started: it has no port of its own.
-                    ocppWebSocketServer16 = node16.AttachWebSocketServer(
-
-                                                HTTPServiceName:              $"OpenChargingCloud {Kind.Product} v{Version}",
-                                                IPAddress:                    settings.Address,
-                                                TCPPort:                      settings.TCPPort,
-                                                Description:                  I18NString.Create($"The charging stations of OCPP 1.6 of this {NodeNoun}"),
-
-                                                RequireAuthentication:        false,
-                                                SecWebSocketProtocols:        subprotocols16,
-                                                DisableWebSocketPings:        false,
-                                                WebSocketPingEvery:           settings.PingEvery,
-
-                                                MaxClientConnections:         settings.MaxConnections,
-
-                                                AutoStart:                    false
-
-                                            );
-
-                    StationSignIns.Guard(ocppWebSocketServer16);
-
-                    WireOCPPServerLogging(ocppWebSocketServer16);
-                    FollowStationsSeen(ocppWebSocketServer16);
-
-                    ocppWebSocketServer.RouteBySubprotocol(ocppWebSocketServer16);
-
-                }
-
-                else
-                    Log.Warning(
-                        $"The station port is to offer {String.Join(" and ", subprotocols16)}, and this {NodeNoun} does not speak OCPP 1.6: " +
-                         "a charging station asking for it is turned away.",
-                        "ocpp", "station"
-                    );
-
-            }
-
-            #endregion
-
-            // The SSH tunnels of the stations, handed on by the server that
-            // listens - see OCPPServingNode.SSHTunnels.cs.
-            BuildSSHTunnelServer(settings);
-
-        }
-
-        /// <summary>
-        /// The servers of OCPP-over-SSH, attached to the nodes this node has
-        /// now; served or not while running.
-        /// </summary>
-        private void AttachOCPPOverSSH(WebSocketServerConfiguration settings)
-        {
-
-            var subprotocols       = settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols;
-            var sshSubprotocols    = settings.SSH?.Subprotocols ?? subprotocols;
-            var sshSubprotocols16  = sshSubprotocols.Where( IsOCPP16).ToArray();
-
-            ocppSshServer = Node21.AttachOCPPSshSubsystem(
-                                Subsystem:       OCPPSshServer.OCPPSubsystem,
-                                Subprotocols:    sshSubprotocols.Where(subprotocol => !IsOCPP16(subprotocol)).ToArray(),
-                                MaxMessageSize:  settings.SSH?.MaxMessageSize ?? WebSocketServerSSH.DefaultMaxMessageSize,
-                                PingEvery:       settings.SSH?.PingEvery      ?? WebSocketServerSSH.DefaultPingEvery
-                            );
-
-            WireOCPPOverSSHLogging(ocppSshServer);
-            FollowStationsSeen(ocppSshServer);
-
-            if (sshSubprotocols16.Length > 0 && Node16 is { } sshNode16)
-            {
-
-                ocppSshServer16 = sshNode16.AttachOCPPSshSubsystem(
-                                      Subsystem:       OCPPSshServer.OCPPSubsystem,
-                                      Subprotocols:    sshSubprotocols16,
-                                      MaxMessageSize:  settings.SSH?.MaxMessageSize ?? WebSocketServerSSH.DefaultMaxMessageSize,
-                                      PingEvery:       settings.SSH?.PingEvery      ?? WebSocketServerSSH.DefaultPingEvery
-                                  );
-
-                WireOCPPOverSSHLogging(ocppSshServer16);
-                FollowStationsSeen(ocppSshServer16);
-
-            }
-
-        }
+            => MessageServerConfiguration.TryParse(Configuration.ToJSON(),
+                                                   WebSocketServerConfiguration.SectionName,
+                                                   out var configuration,
+                                                   out var error,
+                                                   WebSocketServerConfiguration.KnownSubprotocols)
+                   ? configuration
+                   : throw new InvalidOperationException($"The section '{WebSocketServerConfiguration.SectionName}' as OCPP read it is not one of a server others connect to: {error}");
 
         #endregion
 
@@ -796,57 +696,22 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                     OCPPv2_1.NetworkingNode.AOCPPNetworkingNode   Old21)
         {
 
-            // Over SSH: the stations' servers and the tools', on the new
-            // nodes, and the subsystem anew where it is served.
-            if (ocppSshServer is not null)
-                AttachOCPPOverSSH(ocppServerAsBuilt);
-
             AttachCommissioning();
 
-            if (ocppSubsystem is not null && ServeTheOCPPSubsystem(Anew: true) is String problem)
-                Log.Critical($"OCPP-over-SSH could not be served by the rebuilt OCPP nodes: {problem}", "ocpp", "ssh");
-
-            if (ocppWebSocketServer is not { } server21)
-                return;
-
-            var server16    = ocppWebSocketServer16;
-            var wasStarted  = ocppServerStarted;
-
-            await StopOCPPServer();
-
-            if (server16 is not null)
-                server21.StopRouting(server16);
-
-            Old21.DetachWebSocketServer(server21);
-
-            if (server16 is not null)
-                Old16?.DetachWebSocketServer(server16);
-
-            foreach (var server in new[] { server16, server21 })
+            // The servers of the station port, detached from the nodes they
+            // were attached to - which unwire them - and attached to the new.
+            if (stationServer is not null)
             {
 
-                if (server is null)
-                    continue;
+                await stationServer.ReplaceNetworkingNodes($"the OCPP nodes of this {NodeNoun} were built anew");
 
-                try
-                {
-                    await server.DisposeAsync();
-                }
-                catch (Exception e)
-                {
-                    Log.Warning($"A server of the station port could not be let go of on the node it was attached to: {e.GetBaseException().Message}",
-                                "ocpp", "station");
-                }
+                // The SSH tunnels, handed on by the new server that listens.
+                BuildSSHTunnelServer(ocppServerAsBuilt);
 
             }
 
-            ocppWebSocketServer    = null;
-            ocppWebSocketServer16  = null;
-
-            BuildStationServers(ocppServerAsBuilt);
-
-            if (wasStarted)
-                await StartOCPPServer();
+            if (ocppSubsystem is not null && ServeTheOCPPSubsystem(Anew: true) is String problem)
+                Log.Critical($"OCPP-over-SSH could not be served by the rebuilt OCPP nodes: {problem}", "ocpp", "ssh");
 
         }
 
@@ -856,198 +721,32 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// Start listening for charging stations, when this controller is
-        /// meant to.
+        /// meant to - see <see cref="InboundServer"/> for what that is: the TLS
+        /// of the port decided, the chain it presents tried, HTTP/3 where asked
+        /// and encrypted, OCPP-over-SSH, DNS-SD, the back ends that connect,
+        /// and the accepted chains looked at, now and every day after.
         /// </summary>
         protected async Task StartOCPPServer()
         {
 
-            if (ocppWebSocketServer is null || ocppServerStarted)
+            if (stationServer is null || ocppServerStarted || !OCPPServerEnabled)
                 return;
 
-            if (!OCPPServerEnabled)
-                return;
-
-            var settings   = ocppServerSettings;
-            var wantsTLS   = WantsTLS(settings);
-
-            #region Encrypted or not, decided here - until a change of the ways in opens the port anew
-
-            ocppServerTLS = wantsTLS && OCPPServerHasCertificate;
-
-            if (ocppServerTLS)
-            {
-
-                // Chosen at every handshake, read once until the store changes.
-                ocppWebSocketServer.ServerCertificateChainSelector = (server, client) => StationCertificate.Current;
-
-                #region Can the chain that would be presented actually be presented?
-
-                // Asked now rather than found out per connection. .NET builds
-                // the chain of the server's own certificate before it can
-                // present it, and refuses when it cannot reach a root this
-                // machine has - a private authority whose root was never
-                // installed, most often. What a charging station then sees is a
-                // TLS handshake reset with nothing said, and this port would
-                // turn every single one of them away while reporting itself as
-                // running and encrypted.
-                try
-                {
-
-                    var chain = StationCertificate.Current;
-
-                    if (chain is null)
-                        Log.Critical(
-                            "The charging station port is meant to be encrypted, but no certificate could be chosen for it. " +
-                            "No charging station will be able to connect.",
-                            "ocpp", "station", "tls"
-                        );
-
-                    else if (!chain.TryCreateContext(out _, out var why))
-                        Log.Critical(
-                            $"The charging station port is encrypted, but the certificate it would present cannot be served: {why} " +
-                             "Until this is put right every charging station is turned away during the TLS handshake, " +
-                             "which looks to them like the port simply dropping the connection.",
-                            "ocpp", "station", "tls"
-                        );
-
-                }
-                catch (Exception e)
-                {
-                    Log.Critical(
-                        $"The certificate for the charging station port could not be examined: {e.Message} " +
-                         "Charging stations may be turned away during the TLS handshake.",
-                        "ocpp", "station", "tls"
-                    );
-                }
-
-                #endregion
-
-            }
-
-            else
-            {
-
-                ocppWebSocketServer.ServerCertificateChainSelector = null;
-
-                if (wantsTLS)
-                    Log.Warning(
-                        "HTTP authentication over TLS or a TLS client certificate (security profile 2 or 3) is configured, but there is no server " +
-                        "certificate - so the charging station port is unencrypted and only HTTP authentication without TLS (security profile 1) " +
-                        "can be used on it. Make a TLS server identity for the listener " +
-                        $"'{StationListener}' on the Server identities page, or a server key of it for the stations to pin; the port " +
-                        "encrypts from the next start.",
-                        "ocpp", "station", "tls"
-                    );
-
-                else if (OCPPServerHasCertificate)
-                    Log.Notice(
-                        "Only HTTP authentication without TLS (security profile 1) is allowed, so the charging station port is unencrypted and the server certificate is not presented.",
-                        "ocpp", "station", "tls"
-                    );
-
-            }
-
-            #endregion
-
-            // A TCP port and nothing else, unless the file asks for HTTP/3:
-            // it opens a UDP port of the same number, which nobody is given
-            // who did not ask. And never without TLS.
-            TakeHTTP3OrNot(settings);
-
-            // The socket layer's own words for a port somebody else has name
-            // neither the port nor what it was for, and both are known here.
-            try
-            {
-                await ocppWebSocketServer.Start();
-            }
-            catch (SocketException problem)
-            {
-                throw new PortUnavailableException(
-                          settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort,
-                          problem,
-                          StationServerPort
-                      );
-            }
-
-            ocppServerStarted = true;
-
-            Log.Notice(
-                $"The charging stations connect to {OCPPServerURL} " +
-                $"({(ocppServerTLS ? "TLS" : "unencrypted")}, {AuthenticationText(settings)}, " +
-                $"{WebSocketLogins.EnabledCount} station login(s), {ClientTrust.EnabledCount} accepted chain(s))" +
-                (OCPPServerKeyPin     is KeyPin keyPin  ? $", key pin {keyPin}"           : "") +
-                (OCPPServerNextKeyPin is KeyPin nextPin ? $", next key pin {nextPin}"     : "") +
-                (ocppWebSocketServer.AcceptHTTP3        ? $" - over HTTP/3 as well, on UDP port {settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort}" : "") +
-                ".",
-                "ocpp", "station"
-            );
-
-            if (settings.SSH?.Enabled == true)
-                ServeOCPPOverSSH();
-
-            // Announced by DNS-SD where the node answers for its name by
-            // Multicast DNS (mDNS-Concept.md, B.6 and Q8).
-            AnnounceTheStationPort(settings);
-
-            ServeTheBackEndsThatConnect();
-
-            #region What is about to run out, now and every day after this
-
-            CheckCertificates();
-
-            certificateCheckTimer?.Dispose();
-            certificateCheckTimer = TimeProvider.CreateTimer(
-                                        _ => CheckCertificates(),
-                                        null,
-                                        CertificateCheckEvery,
-                                        CertificateCheckEvery
-                                    );
-
-            #endregion
-
-            #region The two ways to have a port nobody can come through
-
-            if (!ocppServerTLS && WebSocketLogins.EnabledCount == 0)
-                Log.Warning(
-                    "No charging station has a login here, so none can sign in. Add them under Configuration.",
-                    "ocpp", "station", "auth"
-                );
-
-            if ((settings.ClientAuthentication ?? WebSocketServerConfiguration.DefaultClientAuthentication).Contains(WebSocketClientAuthentication.TLSClientCertificate) &&
-                ClientTrust.EnabledCount == 0 &&
-                !WebSocketLogins.Logins.Any(login => login.HasKeyPin))
-                Log.Warning(
-                    "A TLS client certificate (security profile 3) is allowed, but no certificate authority has been named to accept charging stations from, " +
-                    "and no station has a key pin - so no station can connect with a certificate. An empty list is 'nobody', not 'everybody'.",
-                    "ocpp", "station", "tls"
-                );
-
-            #endregion
+            await stationServer.StartNow();
 
         }
 
         /// <summary>
-        /// Take WebSockets over HTTP/3 as well where the settings ask for it
-        /// and the port is encrypted, and none otherwise; said where it was
-        /// asked for and cannot be.
+        /// Stop listening for charging stations: whoever is in is let go of,
+        /// over a WebSocket and over SSH.
         /// </summary>
-        private void TakeHTTP3OrNot(WebSocketServerConfiguration Settings)
+        protected async Task StopOCPPServer()
         {
 
-            if (ocppWebSocketServer is null)
+            if (stationServer is null || !ocppServerStarted)
                 return;
 
-            ocppWebSocketServer.AcceptHTTP3 = Settings.TakesHTTP3 && ocppServerTLS;
-
-            if (Settings.TakesHTTP3 && !ocppServerTLS)
-                Log.Warning(
-                    $"The charging station port takes no WebSockets over HTTP/3, although the configuration says it shall: {NoHTTP3WithoutTLS}",
-                    "ocpp", "station", "tls"
-                );
-
-            // A back end whose one-time password is bound to its TLS session
-            // signs in over HTTP/3 only: what is said of its connection follows.
-            FollowInboundConnections();
+            await stationServer.StopNow();
 
         }
 
@@ -1076,81 +775,125 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => ocppServerStarted &&
                ocppServerTLS != (WantsTLS(Settings) && OCPPServerHasCertificate);
 
-        /// <summary>
-        /// Close the station port and open it again, encrypted or not as the
-        /// settings now say. Whoever was connected connects again.
-        /// </summary>
-        private async Task OpenTheStationPortAnew()
-        {
-
-            var encrypted = !ocppServerTLS;
-
-            Log.Notice($"The charging station port is opened anew, {(encrypted ? "encrypted" : "unencrypted")}, as the ways in now ask: " +
-                       $"the stations connected connect again, over {(encrypted ? "wss" : "ws")}://.",
-                       "ocpp", "station", "config");
-
-            await StopOCPPServer(). ConfigureAwait(false);
-            await StartOCPPServer().ConfigureAwait(false);
-
-        }
-
-        /// <summary>
-        /// Stop listening for charging stations.
-        /// </summary>
-        protected async Task StopOCPPServer()
-        {
-
-            if (ocppWebSocketServer is null || !ocppServerStarted)
-                return;
-
-            ocppServerStarted = false;
-
-            certificateCheckTimer?.Dispose();
-            certificateCheckTimer = null;
-
-            WithdrawService(StationPortServiceType, StationPortInstance);
-
-            StopServingOCPPOverSSH("the station server stopped");
-
-            StopServingTheBackEndsThatConnect($"The station server of this {NodeNoun} stopped.");
-
-            await ocppWebSocketServer.Shutdown($"The {NodeNoun} is shutting down.");
-
-            // Its WebSockets came in on the port that stopped: they end with it.
-            if (ocppWebSocketServer16 is not null)
-                await ocppWebSocketServer16.Shutdown($"The {NodeNoun} is shutting down.");
-
-            Log.Info("The charging station server has stopped listening.", "ocpp", "station");
-
-        }
-
         #endregion
 
-        #region (private) ServeTheBackEndsThatConnect() / StopServingTheBackEndsThatConnect(Why)
+        #region What the station port asks of this node - see OCPPStationServer
 
         /// <summary>
-        /// Let in, over the station port, the back ends that connect to this
-        /// controller: the connections the other end makes, where this
-        /// controller reports to a CSMS at all.
+        /// Whether a back end that connects is let in at the station port: where
+        /// this node reports to one at all.
         /// </summary>
-        /// <remarks>
-        /// The port is the charging stations' and stays theirs: who signs in
-        /// there is decided in <see cref="StationSignIns"/>, which asks first
-        /// whether somebody comes under the name of such a connection. Nothing
-        /// of it is the server's to know.
-        /// </remarks>
-        private void ServeTheBackEndsThatConnect()
+        internal Boolean LetsBackEndsConnectHere
+            => LetsBackEndsConnect;
+
+        /// <summary>
+        /// What is said of the connections of this node and the transport they
+        /// came over, once a change of the port may have changed it.
+        /// </summary>
+        internal void FollowTheBackEnds()
+            => FollowInboundConnections();
+
+        /// <summary>
+        /// The SSH subsystem a WebSocket login of the station port may open.
+        /// </summary>
+        internal String SSHSubsystemOfStationLogin(User_Id Login)
+            => SSHSubsystemOfLogin(Login);
+
+        /// <summary>
+        /// What the kind does once the accepted chains were looked at.
+        /// </summary>
+        internal void StationCertificatesChecked()
+            => CertificatesChecked();
+
+        /// <summary>
+        /// What the DNS-SD announcement of the station port says beside whether
+        /// it is wss:// and its path: the subprotocols, and this node's id.
+        /// </summary>
+        internal IEnumerable<String> StationPortServiceText(MessageServerConfiguration Settings)
+            => [ $"subprotocols={String.Join(",", Settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols)}",
+                 $"id={Node21.Id}" ];
+
+        /// <summary>
+        /// Say in the log what the station port will do once the node starts.
+        /// </summary>
+        internal void SayWhatTheStationPortWillDo()
         {
 
-            if (ocppWebSocketServer is null || !ocppServerStarted || !LetsBackEndsConnect)
-                return;
+            var settings = ocppServerSettings;
 
-            ServeInbound(OCPPVersion.OCPP2_1, ocppWebSocketServer);
+            Log.Info(
+                settings.Enabled == true
+                    ? $"The charging station server will listen on {settings.Address}:{settings.TCPPort}, " +
+                      $"speaking {String.Join(" and ", settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols)}, " +
+                      $"letting clients authenticate by {AuthenticationText(settings)}."
+                    : "The charging station server is switched off; no charging station can connect. " +
+                      "Switch it on under Configuration to let them in.",
+                "ocpp", "station"
+            );
 
-            if (ocppWebSocketServer16 is not null)
-                ServeInbound(OCPPVersion.OCPP1_6, ocppWebSocketServer16);
+        }
 
-            ServeTheBackEndsThatConnectOverSSH();
+        /// <summary>
+        /// Say in the log where the charging stations connect, now that the
+        /// station port listens.
+        /// </summary>
+        internal void SayTheStationsConnect()
+        {
+
+            var settings = ocppServerSettings;
+
+            Log.Notice(
+                $"The charging stations connect to {OCPPServerURL} " +
+                $"({(ocppServerTLS ? "TLS" : "unencrypted")}, {AuthenticationText(settings)}, " +
+                $"{WebSocketLogins.EnabledCount} station login(s), {ClientTrust.EnabledCount} accepted chain(s))" +
+                (OCPPServerKeyPin     is KeyPin keyPin  ? $", key pin {keyPin}"           : "") +
+                (OCPPServerNextKeyPin is KeyPin nextPin ? $", next key pin {nextPin}"     : "") +
+                (ocppWebSocketServer?.AcceptHTTP3 == true ? $" - over HTTP/3 as well, on UDP port {settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort}" : "") +
+                ".",
+                "ocpp", "station"
+            );
+
+        }
+
+        /// <summary>
+        /// Say in the log where the charging stations connect over SSH, now that
+        /// OCPP-over-SSH is served - or that they cannot, the SSH server being
+        /// off: a door painted on a wall.
+        /// </summary>
+        internal void SayTheStationsConnectOverSSH()
+        {
+
+            var stations = WebSocketLogins.Logins.Count(login => login.Enabled && login.HasSSHKey);
+            var withTotp = WebSocketLogins.Logins.Count(login => login.Enabled && login.HasTOTP);
+
+            if (!SSHEnabled)
+                Log.Warning(
+                    $"OCPP-over-SSH is switched on, but the SSH server of this {NodeNoun} is off - so no charging station can reach it " +
+                    "over SSH. Switch SSH on under Configuration.",
+                    "ocpp", "station", "ssh"
+                );
+
+            else
+                Log.Notice(
+                    $"The charging stations may connect over SSH as well: {OCPPServerSSHURL}, subsystem {OCPPSshServer.OCPPSubsystem}, " +
+                    $"host key {SSHHostKey ?? "not known yet"} ({stations} station(s) with an SSH key, {withTotp} with a TOTP secret).",
+                    "ocpp", "station", "ssh"
+                );
+
+        }
+
+        /// <summary>
+        /// Say in the log that the station port has stopped listening.
+        /// </summary>
+        internal void SayTheStationPortStopped()
+            => Log.Info("The charging station server has stopped listening.", "ocpp", "station");
+
+        /// <summary>
+        /// Say in the log how many of the connections of this node the other end
+        /// makes, over the port of the charging stations.
+        /// </summary>
+        internal void SayTheBackEndsThatConnect()
+        {
 
             var written = Connections.Connections.Count(connection => connection.Inbound);
 
@@ -1158,40 +901,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 Log.Notice($"{written} connection{(written == 1 ? "" : "s")} of this {NodeNoun} {(written == 1 ? "is" : "are")} made by the other end: " +
                            $"a CSMS connects to {OCPPServerURL}/<its name>, the port of the charging stations.",
                            "ocpp", "csms");
-
-        }
-
-        /// <summary>
-        /// Let no back end in any more, and let go of those that are.
-        /// </summary>
-        private void StopServingTheBackEndsThatConnect(String Why)
-        {
-            StopServingInbound       (OCPPVersion.OCPP2_1, Why);
-            StopServingInbound       (OCPPVersion.OCPP1_6, Why);
-            StopServingInboundOverSSH(OCPPVersion.OCPP2_1, Why);
-            StopServingInboundOverSSH(OCPPVersion.OCPP1_6, Why);
-        }
-
-        /// <summary>
-        /// Let in over the OCPP subsystem of the node's SSH server the back
-        /// ends that connect to this node over SSH: where OCPP-over-SSH is served,
-        /// the station server runs, and this node reports to a CSMS at all.
-        /// </summary>
-        /// <remarks>
-        /// Who signs in is the SSH server's to decide, by the WebSocket login
-        /// of the name an ssh:// connection the other end makes comes under -
-        /// with its password, its one-time password or its SSH key.
-        /// </remarks>
-        private void ServeTheBackEndsThatConnectOverSSH()
-        {
-
-            if (ocppSshServer is null || !ocppOverSSHServed || !ocppServerStarted || !LetsBackEndsConnect)
-                return;
-
-            ServeInbound(OCPPVersion.OCPP2_1, ocppSshServer);
-
-            if (ocppSshServer16 is not null)
-                ServeInbound(OCPPVersion.OCPP1_6, ocppSshServer16);
 
         }
 
@@ -1255,16 +964,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
-        #region (private) ServeOCPPOverSSH() / StopServingOCPPOverSSH(Why)
+        #region DNS-SD of the station port
 
-        /// <summary>
-        /// Serve OCPP-over-SSH from now on: the subsystem on the node's SSH
-        /// server, and the stations with an SSH key let in to it.
-        /// </summary>
-        /// <remarks>
-        /// Said out loud where it cannot work: OCPP-over-SSH switched on with
-        /// the node's SSH server off is a door painted on a wall.
-        /// </remarks>
         /// <summary>
         /// The DNS-SD service type of the station port: OCPP over a WebSocket
         /// (mDNS-Concept.md, Q8), "tls=1" in its TXT strings where it is wss://.
@@ -1283,139 +984,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public String StationPortInstance
             => InstanceLabel(Node21.Id.ToString());
 
-        /// <summary>
-        /// Announce the station port by DNS-SD: its port, whether it is wss://,
-        /// the path a station connects to, the subprotocols, and this node's id.
-        /// Published while the node answers for its name by Multicast DNS.
-        /// </summary>
-        private void AnnounceTheStationPort(WebSocketServerConfiguration Settings)
-
-            => AnnounceService(new MulticastDNSService(
-                                   StationPortServiceType,
-                                   StationPortInstance,
-                                   Settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort,
-                                   [ $"tls={(ocppServerTLS ? 1 : 0)}",
-                                      "path=/",
-                                     $"subprotocols={String.Join(",", Settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols)}",
-                                     $"id={Node21.Id}" ]));
-
-        private void ServeOCPPOverSSH()
-        {
-
-            if (ocppSshServer is null || ocppOverSSHServed)
-                return;
-
-            // Before the subsystem is there, so that a station asking for it
-            // the moment it is finds itself let in.
-            ocppOverSSHServed = true;
-
-            // The one subsystem, which commissioning may serve already - see
-            // OCPPServingNode.Commissioning.cs.
-            if (ServeTheOCPPSubsystem() is String problem)
-            {
-
-                ocppOverSSHServed = false;
-
-                Log.Critical($"OCPP-over-SSH could not be served: {problem}", "ocpp", "station", "ssh");
-                return;
-
-            }
-
-            // The back ends that connect over SSH, where the station server runs
-            // already - otherwise when it starts.
-            ServeTheBackEndsThatConnectOverSSH();
-
-            if (SSHPort is IPPort announcedSSHPort)
-                AnnounceService(new MulticastDNSService(StationPortOverSSHServiceType,
-                                                        StationPortInstance,
-                                                        announcedSSHPort,
-                                                        [ $"id={Node21.Id}", $"subsystem={OCPPSshServer.OCPPSubsystem}" ]));
-
-            var stations = WebSocketLogins.Logins.Count(login => login.Enabled && login.HasSSHKey);
-            var withTotp = WebSocketLogins.Logins.Count(login => login.Enabled && login.HasTOTP);
-
-            if (!SSHEnabled)
-                Log.Warning(
-                    $"OCPP-over-SSH is switched on, but the SSH server of this {NodeNoun} is off - so no charging station can reach it " +
-                    "over SSH. Switch SSH on under Configuration.",
-                    "ocpp", "station", "ssh"
-                );
-
-            else
-                Log.Notice(
-                    $"The charging stations may connect over SSH as well: {OCPPServerSSHURL}, subsystem {OCPPSshServer.OCPPSubsystem}, " +
-                    $"host key {SSHHostKey ?? "not known yet"} ({stations} station(s) with an SSH key, {withTotp} with a TOTP secret).",
-                    "ocpp", "station", "ssh"
-                );
-
-        }
-
-        /// <summary>
-        /// Serve OCPP-over-SSH no longer: every station connected over it
-        /// ends, and the subsystem goes where it serves no commissioning tool
-        /// either.
-        /// </summary>
-        /// <param name="Why">Why, for the log.</param>
-        private void StopServingOCPPOverSSH(String Why)
-        {
-
-            if (!ocppOverSSHServed)
-                return;
-
-            ocppOverSSHServed = false;
-
-            WithdrawService(StationPortOverSSHServiceType, StationPortInstance);
-
-            StopServingInboundOverSSH(OCPPVersion.OCPP2_1, Why);
-            StopServingInboundOverSSH(OCPPVersion.OCPP1_6, Why);
-
-            ServeTheOCPPSubsystem();
-
-            Log.Info($"OCPP-over-SSH is no longer served: {Why}.", "ocpp", "station", "ssh");
-
-        }
-
         #endregion
 
-        #region (private) CheckCertificates()
-
-        /// <summary>
-        /// Look at every accepted chain, and say what is about to run out.
-        /// </summary>
-        /// <remarks>
-        /// An expired trust anchor stops this controller believing the
-        /// charging stations, which takes a site down as surely as its own
-        /// certificate running out would - which the node looks at, see
-        /// ListenerCertificates.
-        ///
-        /// Whatever goes wrong in here is caught: this runs on a timer, and a
-        /// timer callback that throws takes the process with it. A controller
-        /// that stopped charging cars because it could not read a certificate
-        /// file would be the worst possible answer to "your certificate expires
-        /// next month".
-        /// </remarks>
-        private void CheckCertificates()
-        {
-
-            try
-            {
-                ClientTrust.CheckExpiry();
-            }
-            catch (Exception e)
-            {
-                Log.Exception(e, "The certificates of the charging station server could not be checked.", "ocpp", "tls");
-            }
-
-            try
-            {
-                CertificatesChecked();
-            }
-            catch (Exception e)
-            {
-                Log.Exception(e, $"What this {NodeNoun} does once the certificates are checked failed.", "ocpp", "tls");
-            }
-
-        }
+        #region (protected virtual) CertificatesChecked()
 
         /// <summary>
         /// What a kind of node does once the certificates of the charging
@@ -1476,11 +1047,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// charging station and a back end alike; the name decides
         /// afterwards which of the two it is, and this is the station.
         /// </remarks>
-        private String? LetInAsStation(WebSocketServerConnection  Connection,
-                                       String                     Login,
-                                       String                     How,
-                                       String                     Detail,
-                                       X509Certificate2?          ByCertificate)
+        internal String? LetInAsStation(WebSocketServerConnection  Connection,
+                                        String                     Login,
+                                        String                     How,
+                                        String                     Detail,
+                                        X509Certificate2?          ByCertificate)
         {
 
             // The name of a connection that carries another protocol is that
@@ -1945,14 +1516,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
-        #region (private) TakeEffectAfter(Answered, SwitchedOnOrOff, SSHOnOrOff, HTTP3OnOrOff)
+        #region (private) TakeEffectAfter(Answered, SwitchedOnOrOff)
 
         /// <summary>
-        /// Switch the server, OCPP-over-SSH and HTTP/3 on or off, and open the
-        /// port anew where its encryption changed, as the settings say by
-        /// then, once the given task is done: what a change that came
-        /// over a connection of this server waits for, so that its answer is
-        /// out before the connection may go.
+        /// Let the station port follow what the settings say by then - switched
+        /// on or off, opened anew where its encryption changed, OCPP-over-SSH
+        /// and HTTP/3 on or off - once the given task is done: what a change
+        /// that came over a connection of this server waits for, so that its
+        /// answer is out before the connection may go.
         /// </summary>
         /// <remarks>
         /// By the settings at that time rather than those of the change: a
@@ -1961,12 +1532,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </remarks>
         /// <param name="Answered">What it waits for.</param>
         /// <param name="SwitchedOnOrOff">Whether the change switched the server on or off.</param>
-        /// <param name="SSHOnOrOff">Whether it switched OCPP-over-SSH on or off.</param>
-        /// <param name="HTTP3OnOrOff">Whether it switched HTTP/3 on or off.</param>
         private async Task TakeEffectAfter(Task     Answered,
-                                           Boolean  SwitchedOnOrOff,
-                                           Boolean  SSHOnOrOff,
-                                           Boolean  HTTP3OnOrOff)
+                                           Boolean  SwitchedOnOrOff)
         {
 
             try
@@ -1978,39 +1545,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 try
                 {
-
-                    var settings = ocppServerSettings;
-
-                    if (SwitchedOnOrOff && ocppWebSocketServer is not null)
-                    {
-
-                        if (settings.Enabled == true)
-                            await StartOCPPServer().ConfigureAwait(false);
-
-                        else
-                            await StopOCPPServer(). ConfigureAwait(false);
-
-                    }
-
-                    // Opened anew, it serves OCPP-over-SSH and HTTP/3 as the
-                    // settings say as well.
-                    else if (EncryptsOtherwiseThan(settings))
-                        await OpenTheStationPortAnew().ConfigureAwait(false);
-
-                    else if (SSHOnOrOff && ocppServerStarted)
-                    {
-
-                        if (settings.SSH?.Enabled == true)
-                            ServeOCPPOverSSH();
-
-                        else
-                            StopServingOCPPOverSSH("it was switched off");
-
-                    }
-
-                    if (HTTP3OnOrOff && ocppServerStarted)
-                        TakeHTTP3OrNot(settings);
-
+                    await ApplyToTheStationPort(SwitchedOnOrOff).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -2024,6 +1559,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
             }
 
         }
+
+        /// <summary>
+        /// Let the station port follow what its section says now - see
+        /// InboundServer.ApplySettings -, where it runs or the change switched it
+        /// on or off: a port the kind has not started yet is not started by a
+        /// change of something else.
+        /// </summary>
+        private Task ApplyToTheStationPort(Boolean SwitchedOnOrOff)
+
+            => stationServer is not null && (SwitchedOnOrOff || ocppServerStarted)
+                   ? stationServer.ApplySettings()
+                   : Task.CompletedTask;
 
         #endregion
 
@@ -2117,21 +1664,26 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 }
 
                 var before    = ocppServerSettings;
-                var reopened  = false;
 
                 ocppServerSettings = before.Merge(update).Effective();
+
+                // The station port reads the same section: what it mentions
+                // and nothing else, what waits for the next start kept as the
+                // port was opened.
+                stationServer?.UpdateSettings(ToMessageServerConfiguration(update));
+
+                var switchedOnOrOff = before.Enabled != ocppServerSettings.Enabled;
 
                 #region What takes effect once the request that asked for it is answered
 
                 if (TakesEffectAfter is not null)
                 {
 
-                    var switchedOnOrOff  = before.Enabled      != ocppServerSettings.Enabled;
                     var sshOnOrOff       = before.SSH?.Enabled != ocppServerSettings.SSH?.Enabled;
                     var http3OnOrOff     = before.TakesHTTP3   != ocppServerSettings.TakesHTTP3;
 
                     if (switchedOnOrOff || sshOnOrOff || http3OnOrOff || EncryptsOtherwiseThan(ocppServerSettings))
-                        _ = TakeEffectAfter(TakesEffectAfter, switchedOnOrOff, sshOnOrOff, http3OnOrOff);
+                        _ = TakeEffectAfter(TakesEffectAfter, switchedOnOrOff);
 
                 }
 
@@ -2139,52 +1691,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 #region What takes effect at once
 
-                else if (ocppWebSocketServer is not null &&
-                    before.Enabled != ocppServerSettings.Enabled)
-                {
-
-                    if (ocppServerSettings.Enabled == true)
-                        StartOCPPServer().GetAwaiter().GetResult();
-
-                    else
-                        StopOCPPServer(). GetAwaiter().GetResult();
-
-                }
-
-                // A way in over TLS allowed where the port was unencrypted, or
-                // only security profile 1 left where it spoke TLS: the port is
-                // opened anew, and with it OCPP-over-SSH and HTTP/3 as they
-                // are now.
-                else if (EncryptsOtherwiseThan(ocppServerSettings))
-                {
-                    OpenTheStationPortAnew().GetAwaiter().GetResult();
-                    reopened = true;
-                }
-
-                // OCPP-over-SSH on and off while the station server runs: the
-                // subsystem comes and goes, and its sessions end with it.
-                else if (ocppServerStarted &&
-                         before.SSH?.Enabled != ocppServerSettings.SSH?.Enabled)
-                {
-
-                    if (ocppServerSettings.SSH?.Enabled == true)
-                        ServeOCPPOverSSH();
-
-                    else
-                        StopServingOCPPOverSSH("it was switched off");
-
-                }
-
-                // HTTP/3 on and off while the station server runs: the UDP
-                // port opens and closes, and what is on it goes with it.
-                if (TakesEffectAfter is null &&
-                    !reopened                &&
-                    ocppServerStarted        &&
-                    before.Enabled    == ocppServerSettings.Enabled &&
-                    before.TakesHTTP3 != ocppServerSettings.TakesHTTP3)
-                {
-                    TakeHTTP3OrNot(ocppServerSettings);
-                }
+                // Switched on or off; or, while it runs, opened anew where a way
+                // in over TLS was allowed where the port was unencrypted or only
+                // security profile 1 is left where it spoke TLS; OCPP-over-SSH
+                // and HTTP/3 on and off.
+                else
+                    ApplyToTheStationPort(switchedOnOrOff).GetAwaiter().GetResult();
 
                 #endregion
 
