@@ -289,6 +289,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
 
         #endregion
 
+        #region CentralSystem_OpenSSHTunnelRequest_InABinaryFormat_IsRejected()
+
+        /// <summary>
+        /// OpenSSHTunnel goes as JSON only: asked to send it in a binary format, the
+        /// CSMS answers Rejected itself - with a response, not with none.
+        /// </summary>
+        [TestCase(SerializationFormats.BinaryCompact)]
+        [TestCase(SerializationFormats.JSON_UTF8_Binary)]
+        public async Task CentralSystem_OpenSSHTunnelRequest_InABinaryFormat_IsRejected(SerializationFormats Format)
+        {
+
+            Assert.That(testCSMS1,  Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var response = await testCSMS1!.OpenSSHTunnel(
+                                     Destination:          SourceRouting.To(chargingStation1!.Id),
+                                     TunnelId:             "ssh-4713",
+                                     URL:                  URL.Parse("wss://csms.example.org/sshTunnels/ssh-4713"),
+                                     ValidUntil:           Timestamp.Now + TimeSpan.FromMinutes(5),
+                                     SerializationFormat:  Format
+                                 );
+
+            Assert.That(response,         Is.Not.Null, "No response at all.");
+            Assert.That(response.Status,  Is.EqualTo(GenericStatus.Rejected));
+
+        }
+
+        #endregion
+
     }
 
 }
