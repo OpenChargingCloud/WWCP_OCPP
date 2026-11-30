@@ -244,7 +244,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                  [CommissioningToolKey]        = true
                              };
 
-            return SshHelloVerdict.Accept(verdict.WelcomeProperties, customData);
+            // Whom the tool is of, and what a second session of it meets, as
+            // the server said: a tool is judged as every connection of the
+            // node's SSH server is, by the pair of its login and the node it
+            // connects as.
+            return SshHelloVerdict.Accept(verdict.WelcomeProperties,
+                                          customData,
+                                          verdict.Identity,
+                                          verdict.DuplicatePolicy);
 
         }
 
