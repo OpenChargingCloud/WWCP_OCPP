@@ -60,7 +60,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <summary>
         /// What the node keeps for the central system while it is out of reach.
         /// </summary>
-        OfflineQueue OfflineQueue { get; }
+        cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue OfflineQueue { get; }
 
         /// <summary>
         /// Send a security event, kept until the central system took it - or

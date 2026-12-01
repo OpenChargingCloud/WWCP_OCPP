@@ -27,10 +27,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
-using QueuedMessage       = cloud.charging.open.protocols.OCPP.QueuedMessage;
-using OfflineQueue        = cloud.charging.open.protocols.OCPP.OfflineQueue;
 using ResultCode          = cloud.charging.open.protocols.OCPP.ResultCode;
-using Outboxes            = cloud.charging.open.protocols.OCPP.Outboxes;
 using CertificateSources  = cloud.charging.open.protocols.OCPP.CertificateSources;
 
 using cloud.charging.open.protocols.WWCP;
@@ -107,7 +104,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                                              ];
 
         private readonly List<INewInstancesSource>  newInstancesSources  = [];
-        private          Outboxes?                  queues;
+        private          PeerQueues?                queues;
         private          DateTimeOffset             nextMonitorsCheck;
 
         /// <summary>
@@ -135,7 +132,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// The security events and monitor events of this node not yet taken by the CSMS: in memory,
         /// unless a queue kept in a file is given.
         /// </summary>
-        public OfflineQueue        OfflineQueue                 { get; set; } = new();
+        public MessageQueue        OfflineQueue                 { get; set; } = new();
 
         /// <summary>
         /// How often the node reads the variables its monitors watch by itself, beside whenever it is
@@ -352,7 +349,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
             if (TechInfo is not null)
                 payload["techInfo"] = TechInfo.Length > MaxTechInfoLength ? TechInfo[..MaxTechInfoLength] : TechInfo;
 
-            Queues.QueueFor(Destination ?? Queues.CSMS).Enqueue(securityEventKind, payload, Evidence: true);
+            Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(securityEventKind, payload, Class: QueuedMessageClass.Evidence);
 
             return FlushOfflineQueueAsync(Destination);
 
@@ -374,9 +371,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
             if (events.Length == 0)
                 return Task.CompletedTask;
 
-            Queues.QueueFor(Destination ?? Queues.CSMS).Enqueue(notifyEventKind,
+            Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(notifyEventKind,
                                  new JObject(new JProperty("eventData", new JArray(events.Select(eventData => eventData.ToJSON())))),
-                                 Evidence: false);
+                                 Class: QueuedMessageClass.Ordinary);
 
             return FlushOfflineQueueAsync(Destination);
 
@@ -393,7 +390,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// <param name="Destination">Whom to tell; the CSMS where null.</param>
         public Task<Int32> FlushOfflineQueueAsync(NetworkingNode_Id? Destination = null)
 
-            => Queues.FlushAsync(Destination ?? Queues.CSMS);
+            => Queues.FlushAsync(Destination ?? Queues.Primary);
 
         #endregion
 
@@ -450,11 +447,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// <summary>
         /// A queue for each destination this node tells things to: the one of its CSMS is <see cref="OfflineQueue"/>.
         /// </summary>
-        private Outboxes Queues
+        private PeerQueues Queues
 
             => LazyInitializer.EnsureInitialized(
                    ref queues,
-                   () => new Outboxes(
+                   () => new PeerQueues(
                              DefaultNextHopNetworkingNodeId,
                              () => OfflineQueue,
                              TrySendAsync,

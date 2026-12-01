@@ -23,10 +23,7 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
 
-using QueuedMessage = cloud.charging.open.protocols.OCPP.QueuedMessage;
-using OfflineQueue  = cloud.charging.open.protocols.OCPP.OfflineQueue;
 using ResultCode    = cloud.charging.open.protocols.OCPP.ResultCode;
-using Outboxes      = cloud.charging.open.protocols.OCPP.Outboxes;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
@@ -69,7 +66,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// </summary>
         public  const String QueueOverflow     = "QueueOverflow";
 
-        private          Outboxes?      queues;
+        private          PeerQueues?    queues;
 
         #endregion
 
@@ -79,7 +76,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// The security events not yet taken by the central system: in memory,
         /// unless a queue kept in a file is given.
         /// </summary>
-        public OfflineQueue  OfflineQueue          { get; set; } = new();
+        public MessageQueue  OfflineQueue          { get; set; } = new();
 
         /// <summary>
         /// How long to wait before the queue is tried again after the central
@@ -102,8 +99,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// </remarks>
         public Boolean       HoldOfflineQueue
         {
-            get => Queues.IsHeld(Queues.CSMS);
-            set => Queues.Hold  (Queues.CSMS, value);
+            get => Queues.IsHeld(Queues.Primary);
+            set => Queues.Hold  (Queues.Primary, value);
         }
 
         #endregion
@@ -115,11 +112,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// A queue for each destination this node tells things to: the one of its
         /// central system is <see cref="OfflineQueue"/>.
         /// </summary>
-        private Outboxes Queues
+        private PeerQueues Queues
 
             => LazyInitializer.EnsureInitialized(
                    ref queues,
-                   () => new Outboxes(
+                   () => new PeerQueues(
                              DefaultNextHopNetworkingNodeId,
                              () => OfflineQueue,
                              TrySendAsync,
@@ -135,11 +132,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <summary>
         /// The queue of what waits for the given destination: <see cref="OfflineQueue"/>
         /// for the central system, and one of its own for any other back end - a successor,
-        /// during a migration - bounded by <see cref="Outboxes.OtherMaxMessages"/>
-        /// and <see cref="Outboxes.OtherMaxAge"/>.
+        /// during a migration - bounded by <see cref="PeerQueues.SecondaryMaxMessages"/>
+        /// and <see cref="PeerQueues.SecondaryMaxAge"/>.
         /// </summary>
         /// <param name="Destination">Where its messages go.</param>
-        public OfflineQueue OfflineQueueFor(NetworkingNode_Id Destination)
+        public MessageQueue OfflineQueueFor(NetworkingNode_Id Destination)
             => Queues.QueueFor(Destination);
 
         /// <summary>
@@ -276,7 +273,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (TechInfo is not null)
                 payload["techInfo"] = TechInfo.Length > MaxTechInfoLength ? TechInfo[..MaxTechInfoLength] : TechInfo;
 
-            Queues.QueueFor(Destination ?? Queues.CSMS).Enqueue(securityEventKind, payload, Evidence: true);
+            Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(securityEventKind, payload, Class: QueuedMessageClass.Evidence);
 
             return FlushOfflineQueueAsync(Destination);
 
@@ -296,7 +293,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <param name="Destination">Whom to tell; the central system where null.</param>
         public Task<Int32> FlushOfflineQueueAsync(NetworkingNode_Id? Destination = null)
 
-            => Queues.FlushAsync(Destination ?? Queues.CSMS);
+            => Queues.FlushAsync(Destination ?? Queues.Primary);
 
         #endregion
 

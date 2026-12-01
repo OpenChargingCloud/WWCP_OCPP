@@ -110,7 +110,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// What the node keeps for the CSMS while it is out of reach.
         /// </summary>
-        OfflineQueue OfflineQueue { get; }
+        cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue OfflineQueue { get; }
 
         /// <summary>
         /// Read every monitored variable - those the filter lets through, where

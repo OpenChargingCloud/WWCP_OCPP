@@ -393,7 +393,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// <summary>
         /// The security events waiting in a queue, with their techInfo.
         /// </summary>
-        private static (String Type, String? TechInfo)[] Security(OCPPC.OfflineQueue Queue)
+        private static (String Type, String? TechInfo)[] Security(cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue Queue)
 
             => [.. Queue.Pending.Where (message => message.Kind == "SecurityEventNotification").
                                  Select(message => (message.Payload.Value<String>("type")!, message.Payload.Value<String>("techInfo")))];
@@ -402,7 +402,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// The monitor events waiting in a queue: which variable, and what it
         /// reads now.
         /// </summary>
-        private static (String Variable, String Value)[] Events(OCPPC.OfflineQueue Queue)
+        private static (String Variable, String Value)[] Events(cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue Queue)
 
             => [.. Queue.Pending.Where     (message => message.Kind == "NotifyEvent").
                                  SelectMany(message => message.Payload["eventData"]!.Children<JObject>()).

@@ -271,7 +271,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
                 };
 
                 // Kept while nothing may be sent, in a file.
-                chargingStation1!.OfflineQueue      = new OfflineQueue(file);
+                chargingStation1!.OfflineQueue      = new MessageQueue(file);
                 chargingStation1. HoldOfflineQueue  = true;
 
                 await chargingStation1.QueueSecurityEventAsync(
@@ -289,12 +289,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
                 Assert.Multiple(() => {
                     Assert.That(line["kind"]?.Value<String>(),                  Is.EqualTo("SecurityEventNotification"));
                     Assert.That(line["payload"]?["type"]?.Value<String>(),      Is.EqualTo("KeptInAFile"));
+                    Assert.That(line["class"]?.Value<String>(),                 Is.EqualTo("evidence"));
                     Assert.That(line.Properties().Select(property => property.Name),
-                                Is.EquivalentTo(new[] { "id", "kind", "queued", "evidence", "payload" }));
+                                Is.EquivalentTo(new[] { "id", "kind", "queued", "class", "evidence", "payload" }));
                 });
 
                 // Another start: the queue is what its file says.
-                chargingStation1.OfflineQueue      = new OfflineQueue(file);
+                chargingStation1.OfflineQueue      = new MessageQueue(file);
 
                 Assert.That(chargingStation1.OfflineQueue.Pending,               Has.Count.EqualTo(1));
 
@@ -317,7 +318,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
             }
             finally
             {
-                chargingStation1!.OfflineQueue = new OfflineQueue();
+                chargingStation1!.OfflineQueue = new MessageQueue();
                 File.Delete(file);
                 File.Delete(file + ".new");
             }

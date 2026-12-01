@@ -30,7 +30,7 @@ using cloud.charging.open.protocols.OCPPv2_1.CS;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation;
 
-using OfflineQueue = cloud.charging.open.protocols.OCPP.OfflineQueue;
+using OfflineQueue = cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue;
 
 #endregion
 

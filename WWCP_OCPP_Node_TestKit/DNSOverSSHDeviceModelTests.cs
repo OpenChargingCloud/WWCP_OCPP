@@ -901,7 +901,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// <summary>
         /// The security events waiting in a queue, with their techInfo.
         /// </summary>
-        private static (String Type, String? TechInfo)[] Security(OCPPC.OfflineQueue Queue)
+        private static (String Type, String? TechInfo)[] Security(cloud.charging.open.protocols.WWCP.NetworkingNode.MessageQueue Queue)
 
             => [.. Queue.Pending.Where (message => message.Kind == "SecurityEventNotification").
                                  Select(message => (message.Payload.Value<String>("type")!, message.Payload.Value<String>("techInfo")))];
