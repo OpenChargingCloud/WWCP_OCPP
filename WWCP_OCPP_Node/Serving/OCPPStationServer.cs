@@ -163,6 +163,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => Station.SayTheStationPortStopped();
 
         /// <inheritdoc/>
+        protected override void SayUnencryptedByChoice()
+            => Station.SayTheStationPortUnencryptedByChoice();
+
+        /// <inheritdoc/>
+        protected override void SayNoLongerServedOverSSH(String Why)
+            => Station.SayOCPPOverSSHNoLongerServed(Why);
+
+        /// <inheritdoc/>
         protected override void TakeHTTP3(Boolean Accept)
         {
 

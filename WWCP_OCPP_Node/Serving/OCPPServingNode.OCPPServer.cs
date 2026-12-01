@@ -889,6 +889,21 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => Log.Info("The charging station server has stopped listening.", "ocpp", "station");
 
         /// <summary>
+        /// Say that the station port is unencrypted although it has a
+        /// certificate to present: security profile 1 alone is allowed.
+        /// </summary>
+        internal void SayTheStationPortUnencryptedByChoice()
+            => Log.Notice("Only HTTP authentication without TLS (security profile 1) is allowed, so the charging station port is unencrypted and the server certificate is not presented.",
+                          "ocpp", "station", "tls");
+
+        /// <summary>
+        /// Say that OCPP-over-SSH is no longer served.
+        /// </summary>
+        /// <param name="Why">Why, as the stations are told.</param>
+        internal void SayOCPPOverSSHNoLongerServed(String Why)
+            => Log.Info($"OCPP-over-SSH is no longer served: {Why}.", "ocpp", "station", "ssh");
+
+        /// <summary>
         /// Say in the log how many of the connections of this node the other end
         /// makes, over the port of the charging stations.
         /// </summary>
