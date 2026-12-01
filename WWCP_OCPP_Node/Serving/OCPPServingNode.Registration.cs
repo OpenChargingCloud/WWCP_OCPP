@@ -577,9 +577,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 // Never asked for: a connection coming up is no reason to
                 // send a BootNotification. Asked for before this connection
-                // was up, it is sent now.
+                // was up, it is sent now. Never asked for, nothing waits for
+                // an Accepted either: what waited for the primary goes now -
+                // a node that registers with nobody is never held.
                 case RegistrationState.NotAsked
                     when !RegistrationsOf(node).BootAsked:
+                    if (registration.Primary)
+                        SendWhatWaits(Connection);
                     return;
 
                 // Asked for, and not answered - or asked over a connection that
