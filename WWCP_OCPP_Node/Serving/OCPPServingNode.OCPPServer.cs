@@ -562,7 +562,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        AttachSshServer:        AttachStationSshServer,
                        NetworkingNodeOf:       version => version == StationPortVersion16 && Node16 is { } node16
                                                               ? (AWWCPNetworkingNode) node16
-                                                              : Node21
+                                                              : Node21,
+
+                       // What each action needs of a login, and the rights
+                       // profiles OCPP brings (Node-Connections-Concept.md, 3.4).
+                       Actions:                OCPPActionPermissions.All,
+                       Presets:                OCPPActionPermissions.Presets
 
                    );
 
@@ -621,6 +626,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             WireOCPPServerLogging(server);
             FollowStationsSeen(server);
+            AttachLoginGates(Version);
 
             return server;
 
@@ -647,6 +653,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             WireOCPPOverSSHLogging(server);
             FollowStationsSeen(server);
+            AttachLoginGates(Version);
 
             return server;
 

@@ -150,6 +150,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public Func<IMessageConnection, String, JObject?, String?>?  RequestGate  { get; set; }
 
         /// <summary>
+        /// Asked after the <see cref="RequestGate"/>, as it is: what the login
+        /// of the connection may ask of this node (Node-Connections-Concept.md,
+        /// section 3.4). Its own gate, so that the gate of a kind of node and
+        /// the rights of a login do not replace one another.
+        /// </summary>
+        public Func<IMessageConnection, String, JObject?, String?>?  LoginGate    { get; set; }
+
+        /// <summary>
         /// Asked for every request for this node, with the connection it came
         /// over: what that connection may carry, whoever signed the request -
         /// the permissions of its role, and the requests the rights profile of
@@ -522,27 +530,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         #region (private) RefusalOf(Connection, Action, Payload)
 
         /// <summary>
-        /// Why the <see cref="RequestGate"/> keeps a request from being
-        /// processed - or null, where there is no gate or it lets it through. A
-        /// gate that fails keeps it, rather than let through what it was there
-        /// to stop.
+        /// Why the <see cref="RequestGate"/> or the <see cref="LoginGate"/> keeps
+        /// a request from being processed - or null, where there is no gate or
+        /// both let it through. A gate that fails keeps it, rather than let
+        /// through what it was there to stop.
         /// </summary>
         private String? RefusalOf(IMessageConnection  Connection,
                                   String              Action,
                                   JObject?            Payload)
         {
 
-            if (RequestGate is not Func<IMessageConnection, String, JObject?, String?> gate)
-                return null;
+            foreach (var gate in new[] { RequestGate, LoginGate })
+            {
 
-            try
-            {
-                return gate(Connection, Action, Payload);
+                if (gate is null)
+                    continue;
+
+                try
+                {
+                    if (gate(Connection, Action, Payload) is String refusal)
+                        return refusal;
+                }
+                catch (Exception exception)
+                {
+                    return $"This node could not decide whether to process '{Action}': {exception.Message}";
+                }
+
             }
-            catch (Exception exception)
-            {
-                return $"This node could not decide whether to process '{Action}': {exception.Message}";
-            }
+
+            return null;
 
         }
 

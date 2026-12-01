@@ -27,7 +27,10 @@ using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPP.NetworkingNode;
 using cloud.charging.open.protocols.OCPP.WebSockets;
+using cloud.charging.open.protocols.OCPP.SSH;
+using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.KeyPins;
+using cloud.charging.open.protocols.WWCP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 
 using OCPPv1_6                    = cloud.charging.open.protocols.OCPPv1_6;
@@ -228,13 +231,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 AsRequestDecision21(await DecidedUp(Node, OCPPVersion.OCPP2_1, connection, request));
 
             Node.OCPP.FORWARD.OnAnyBinaryRequestFilter     += (timestamp, sender, connection, request, cancellationToken) =>
-                Task.FromResult(AsRequestDecision21(AsUp(Decided(Node, OCPPVersion.OCPP2_1, connection, request.Action, request.Destination, request.NetworkPath, IsAMessage: false))));
+                Task.FromResult(AsRequestDecision21(AsUp(Decided(Node, OCPPVersion.OCPP2_1, connection, request.Action, null, request.Destination, request.NetworkPath, IsAMessage: false))));
 
             Node.OCPP.FORWARD.OnAnyJSONSendMessageFilter   += (timestamp, sender, connection, message, cancellationToken) =>
-                Task.FromResult(AsMessageDecision21(Decided(Node, OCPPVersion.OCPP2_1, connection, message.Action, message.Destination, message.NetworkPath, IsAMessage: true)));
+                Task.FromResult(AsMessageDecision21(Decided(Node, OCPPVersion.OCPP2_1, connection, message.Action, message.Payload, message.Destination, message.NetworkPath, IsAMessage: true)));
 
             Node.OCPP.FORWARD.OnAnyBinarySendMessageFilter += (timestamp, sender, connection, message, cancellationToken) =>
-                Task.FromResult(AsMessageDecision21(Decided(Node, OCPPVersion.OCPP2_1, connection, message.Action, message.Destination, message.NetworkPath, IsAMessage: true)));
+                Task.FromResult(AsMessageDecision21(Decided(Node, OCPPVersion.OCPP2_1, connection, message.Action, null, message.Destination, message.NetworkPath, IsAMessage: true)));
 
         }
 
@@ -253,28 +256,106 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 AsRequestDecision16(await DecidedUp(Node, OCPPVersion.OCPP1_6, connection, request));
 
             Node.OCPP.FORWARD.OnAnyBinaryRequestFilter     += (timestamp, sender, connection, request, cancellationToken) =>
-                Task.FromResult(AsRequestDecision16(AsUp(Decided(Node, OCPPVersion.OCPP1_6, connection, request.Action, request.Destination, request.NetworkPath, IsAMessage: false))));
+                Task.FromResult(AsRequestDecision16(AsUp(Decided(Node, OCPPVersion.OCPP1_6, connection, request.Action, null, request.Destination, request.NetworkPath, IsAMessage: false))));
 
             Node.OCPP.FORWARD.OnAnyJSONSendMessageFilter   += (timestamp, sender, connection, message, cancellationToken) =>
-                Task.FromResult(AsMessageDecision16(Decided(Node, OCPPVersion.OCPP1_6, connection, message.Action, message.Destination, message.NetworkPath, IsAMessage: true)));
+                Task.FromResult(AsMessageDecision16(Decided(Node, OCPPVersion.OCPP1_6, connection, message.Action, message.Payload, message.Destination, message.NetworkPath, IsAMessage: true)));
 
             Node.OCPP.FORWARD.OnAnyBinarySendMessageFilter += (timestamp, sender, connection, message, cancellationToken) =>
-                Task.FromResult(AsMessageDecision16(Decided(Node, OCPPVersion.OCPP1_6, connection, message.Action, message.Destination, message.NetworkPath, IsAMessage: true)));
+                Task.FromResult(AsMessageDecision16(Decided(Node, OCPPVersion.OCPP1_6, connection, message.Action, null, message.Destination, message.NetworkPath, IsAMessage: true)));
+
+        }
+
+        #endregion
+
+        #region (private) AttachLoginGates(Version)
+
+        /// <summary>
+        /// Give the node of the given version of the station port the rights of the logins
+        /// (Node-Connections-Concept.md, section 3.4): what a login asks of this node is held to its
+        /// rights profile over OCPP - after the node's own gate -, and so is what this node sends it.
+        /// Every kind of node that has a station port, whatever gate it gives its node otherwise.
+        /// </summary>
+        /// <param name="Version">The version of the station port: StationPortVersion21 or StationPortVersion16.</param>
+        private void AttachLoginGates(String Version)
+        {
+
+            if (Version == StationPortVersion16)
+            {
+                if (Node16 is { } node16)
+                {
+                    node16.OCPP.IN. LoginGate = MayNotBeAsked;
+                    node16.OCPP.OUT.SendGate  = WhyNotSentTo;
+                }
+                return;
+            }
+
+            Node21.OCPP.IN. LoginGate = MayNotBeAsked;
+            Node21.OCPP.OUT.SendGate  = WhyNotSentTo;
+
+        }
+
+        #endregion
+
+        #region (protected) MayNotBeAsked(Connection, Action, Payload) / WhyNotSentTo(NextHop, Action, Payload)
+
+        /// <summary>
+        /// Why the login of the given connection may not ask the given action of this node - or null. A
+        /// connection without a login - the one this node made to its CSMS - may ask anything.
+        /// </summary>
+        protected String? MayNotBeAsked(IMessageConnection  Connection,
+                                        String              Action,
+                                        JObject?            Payload)
+
+            => WhyMayNotHandle(Connection, ConnectionUse.OCPP, Action, Payload, MessageDirection.In) is String why
+                   ? $"'{Action}' is not processed: {why}."
+                   : null;
+
+        /// <summary>
+        /// Why the given action may not be sent to the given node - the next hop of what this node sends -,
+        /// by the login of a connection of the station port it goes over: null where it may, where no such
+        /// connection has a login, and where it goes to everybody.
+        /// </summary>
+        /// <remarks>
+        /// A broadcast is not held to one login: it would fail for every station where one may not be
+        /// sent it. Over this node's own line up there is no login to ask.
+        /// </remarks>
+        protected String? WhyNotSentTo(NetworkingNode_Id  NextHop,
+                                       String             Action,
+                                       JObject?           Payload)
+        {
+
+            if (NextHop == NetworkingNode_Id.Broadcast || NextHop == NetworkingNode_Id.Zero)
+                return null;
+
+            IEnumerable<IMessageConnection> connections = [
+                .. StationServers.SelectMany(server => server.GetConnectionsFor(NextHop)),
+                .. new[] { ocppSshServer, ocppSshServer16 }.OfType<OCPPSshServer>().SelectMany(server => server.GetConnectionsFor(NextHop))
+            ];
+
+            foreach (var connection in connections)
+                if (WhyMayNotHandle(connection, ConnectionUse.OCPP, Action, Payload, MessageDirection.Out) is String why)
+                    return why;
+
+            return null;
 
         }
 
         #endregion
 
 
-        #region (protected) WhyNotForward(Node, Connection, Action, Destination, NetworkPath)
+        #region (protected) WhyNotForward(Node, Connection, Action, Payload, Destination, NetworkPath)
 
         /// <summary>
         /// What is wrong with forwarding what came over the given connection - a forged sender, another
-        /// station as the destination, or a line up on probation - or nothing.
+        /// station as the destination, a line up on probation, or a login that may not send it on - or
+        /// nothing.
         /// </summary>
+        /// <param name="Payload">What it carries, where it is JSON; null otherwise.</param>
         protected (Boolean Forged, String Why)? WhyNotForward(AWWCPNetworkingNode  Node,
                                                              IMessageConnection   Connection,
                                                              String               Action,
+                                                             JObject?             Payload,
                                                              SourceRouting        Destination,
                                                              NetworkPath          NetworkPath)
         {
@@ -291,7 +372,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // names, and never on probation, which is for a key this node
             // learned of a server it connected to.
             if (IsInbound(Connection))
-                return null;
+                return WhyMayNotSendOn(Connection, Action, Payload);
 
             var station = Connection.NetworkingNodeIdOf();
 
@@ -313,9 +394,22 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return (false, why);
             }
 
-            return null;
+            return WhyMayNotSendOn(Connection, Action, Payload);
 
         }
+
+        /// <summary>
+        /// Why the login of the given connection may not ask this node to send the given action on - by
+        /// its rights profile over OCPP, as what it asks of this node itself -, or null. Said in the log
+        /// by the node; refused, not dropped: the sender is the login's own.
+        /// </summary>
+        private (Boolean Forged, String Why)? WhyMayNotSendOn(IMessageConnection  Connection,
+                                                            String              Action,
+                                                            JObject?            Payload)
+
+            => WhyMayNotHandle(Connection, ConnectionUse.OCPP, Action, Payload, MessageDirection.In) is String why
+                   ? (false, $"'{Action}' is not sent on: {why}.")
+                   : null;
 
         /// <summary>
         /// What becomes of what came over the given connection: the gates first, and what passes them
@@ -328,6 +422,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                     OCPPVersion          Version,
                                                                                     IMessageConnection   Connection,
                                                                                     String               Action,
+                                                                                    JObject?             Payload,
                                                                                     SourceRouting        Destination,
                                                                                     NetworkPath          NetworkPath,
                                                                                     Boolean              IsAMessage)
@@ -335,7 +430,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             var refuse = IsAMessage ? ForwardingDecisions.DROP : ForwardingDecisions.REJECT;
 
-            if (WhyNotForward(Node, Connection, Action, Destination, NetworkPath) is { } refusal)
+            if (WhyNotForward(Node, Connection, Action, Payload, Destination, NetworkPath) is { } refusal)
                 return (refusal.Forged ? ForwardingDecisions.DROP : refuse, refusal.Why, null);
 
             return RouteByTarget(Node, Version, Connection, Action, Destination, NetworkPath) switch {
@@ -357,7 +452,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                  OCPP_JSONRequestMessage  Request)
         {
 
-            if (WhyNotForward(Node, Connection, Request.Action, Request.Destination, Request.NetworkPath) is { } refusal)
+            if (WhyNotForward(Node, Connection, Request.Action, Request.Payload, Request.Destination, Request.NetworkPath) is { } refusal)
                 return AsUp((refusal.Forged ? ForwardingDecisions.DROP : ForwardingDecisions.REJECT, refusal.Why, null));
 
             if (Forwards                                                                                       &&
@@ -369,7 +464,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return new (up.Result, up.Why, up.To, up.Answered, up.OnAnswer);
             }
 
-            return AsUp(Decided(Node, Version, Connection, Request.Action, Request.Destination, Request.NetworkPath, IsAMessage: false));
+            return AsUp(Decided(Node, Version, Connection, Request.Action, Request.Payload, Request.Destination, Request.NetworkPath, IsAMessage: false));
 
         }
 

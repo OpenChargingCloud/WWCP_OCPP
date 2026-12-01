@@ -136,6 +136,49 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public DateTimeOffset Now
             => parentNetworkingNode.Now;
 
+        /// <summary>
+        /// Asked before a request or a send message of this node goes out - JSON,
+        /// binary or CBOR -, with the node it goes to next, its action and its
+        /// JSON payload - none for another. A sentence, why it may not go to
+        /// that node, keeps it back: it is not sent, and the sender is told it
+        /// failed, and why. Null lets it go. What the login of the connection
+        /// to that node may be sent (Node-Connections-Concept.md, section 3.4).
+        /// A gate that fails keeps it back, rather than let out what it was
+        /// there to stop.
+        /// </summary>
+        public Func<cloud.charging.open.protocols.WWCP.NetworkingNode.NetworkingNode_Id, String, JObject?, String?>?  SendGate  { get; set; }
+
+        /// <summary>
+        /// What the send gate says of the given message: null where it goes out,
+        /// the failure the sender is told otherwise.
+        /// </summary>
+        internal SentMessageResult? KeptBack(cloud.charging.open.protocols.WWCP.NetworkingNode.NetworkingNode_Id  NextHop,
+                                             String                                               Action,
+                                             JObject?                                             Payload)
+        {
+
+            var gate = SendGate;
+
+            if (gate is null)
+                return null;
+
+            String? why;
+
+            try
+            {
+                why = gate(NextHop, Action, Payload);
+            }
+            catch (Exception e)
+            {
+                why = $"the send gate failed: {e.Message}";
+            }
+
+            return why is null
+                       ? null
+                       : SentMessageResult.TransmissionFailed(new UnauthorizedAccessException($"{Action} is not sent to '{NextHop}': {why}"));
+
+        }
+
         #endregion
 
         #region Events

@@ -1365,6 +1365,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                                Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
 
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(JSONRequestMessage.Destination.Next, JSONRequestMessage.Action, JSONRequestMessage.Payload) is SentMessageResult keptBack)
+            {
+                SentMessageResultDelegate?.Invoke(keptBack);
+                return keptBack;
+            }
+
             var sentMessageResult = SentMessageResult.UnknownClient();
 
             if (NetworkingNode.Routing.LookupNetworkingNode(JSONRequestMessage.Destination.Next, out var reachability))
@@ -1556,7 +1563,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                      NetworkPath.From(NetworkingNode.Id),
                                                      JSONRequestMessage.RequestId,
 
-                                                     ErrorCode: ResultCode.InternalError
+                                                     // Kept back by the send gate: a security error, and why.
+                                                     ErrorCode:          sentMessageResult.Exception is UnauthorizedAccessException
+                                                                             ? ResultCode.SecurityError
+                                                                             : ResultCode.InternalError,
+                                                     ErrorDescription:   sentMessageResult.Exception?.Message
 
                                                  )
 
@@ -1635,6 +1646,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                                    Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
 
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(JSONSendMessage.Destination.Next, JSONSendMessage.Action, JSONSendMessage.Payload) is SentMessageResult keptBack)
+            {
+                SentMessageResultDelegate?.Invoke(keptBack);
+                return keptBack;
+            }
+
             var sentMessageResult = SentMessageResult.UnknownClient();
 
             #region Broadcast
@@ -1685,6 +1703,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// <param name="CBORRequestMessage">A CBOR request message.</param>
         internal async Task<SentMessageResult> SendCBORRequest(OCPP_CBORRequestMessage CBORRequestMessage)
         {
+
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(CBORRequestMessage.Destination.Next, CBORRequestMessage.Action, null) is SentMessageResult keptBack)
+            {
+                return keptBack;
+            }
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
@@ -1772,6 +1796,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         internal async Task<SentMessageResult> SendCBORSendMessage(OCPP_CBORSendMessage CBORSendMessage)
         {
 
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(CBORSendMessage.Destination.Next, CBORSendMessage.Action, null) is SentMessageResult keptBack)
+            {
+                return keptBack;
+            }
+
             var sentMessageResult = SentMessageResult.UnknownClient();
 
             if (TransportFor(CBORSendMessage.Destination.Next, null) is IOCPPMessageTransport ocppTransport)
@@ -1789,6 +1819,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         internal async Task<SentMessageResult> SendBinaryRequest(OCPP_BinaryRequestMessage   BinaryRequestMessage,
                                                                  Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
+
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(BinaryRequestMessage.Destination.Next, BinaryRequestMessage.Action, null) is SentMessageResult keptBack)
+            {
+                SentMessageResultDelegate?.Invoke(keptBack);
+                return keptBack;
+            }
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
@@ -1947,7 +1984,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                      NetworkPath.From(NetworkingNode.Id),
                                                      BinaryRequestMessage.RequestId,
 
-                                                     ErrorCode: ResultCode.InternalError
+                                                     // Kept back by the send gate: a security error, and why.
+                                                     ErrorCode:          sentMessageResult.Exception is UnauthorizedAccessException
+                                                                             ? ResultCode.SecurityError
+                                                                             : ResultCode.InternalError,
+                                                     ErrorDescription:   sentMessageResult.Exception?.Message
 
                                                  )
 
@@ -2025,6 +2066,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         internal async Task<SentMessageResult> SendBinarySendMessage(OCPP_BinarySendMessage      BinarySendMessage,
                                                                      Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
+
+            // What the login of the connection to the next node may not be sent stays here.
+            if (OUT.KeptBack(BinarySendMessage.Destination.Next, BinarySendMessage.Action, null) is SentMessageResult keptBack)
+            {
+                SentMessageResultDelegate?.Invoke(keptBack);
+                return keptBack;
+            }
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
