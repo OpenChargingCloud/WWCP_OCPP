@@ -10,5 +10,5 @@ import { everyPageIn } from '@node/../test/pages.ts';
 
 
 everyPageIn(new URL('./', import.meta.url), {
-    withForms: [ 'commissioning.ts', 'ocppServer.ts' ]
+    withForms: [ 'commissioning.ts' ]
 });

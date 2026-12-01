@@ -189,7 +189,7 @@ describe('the charging station server\'s page', () => {
         await until(() => held.ssh.enabled && root.querySelector('#ssh-card .ok') !== null, 'OCPP-over-SSH was not switched on');
 
         assert.deepEqual(asked.find(one => one.method === 'PUT')?.body, { ssh: { enabled: true } }, 'more than the switch was sent');
-        assert.match(root.querySelector('#ssh-card')!.textContent!, /ssh:\/\/lc001\.example\.org:22/);
+        assert.match(root.querySelector('#ssh-stations-card')?.textContent ?? '', /ssh:\/\/lc001\.example\.org:22/);
         assert.equal(root.querySelector('#ssh-host-key')?.textContent, held.ssh.state.hostKey);
 
     });

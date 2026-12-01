@@ -33,6 +33,7 @@ using cloud.charging.open.protocols.OCPP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Certificates;
 using cloud.charging.open.protocols.WWCP.Node.Web;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
+using cloud.charging.open.protocols.WWCP.Node.Serving;
 
 #endregion
 
@@ -145,10 +146,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// GET /api/v1/configuration/ocpp-server: the server the charging
-        /// stations connect to.
+        /// stations connect to - as every message server is read.
         /// </summary>
         private Task<HTTPResponse> GetOCPPServer(HTTPRequest Request)
         {
+
+            if (Serving.StationPort is MessageServer stationPort)
+                return GetMessageServer(Request, stationPort, StationsResource);
 
             if (!TryAuthorize(Request, Permission.Read(StationsResource), false, out _, out var refused))
                 return Task.FromResult(refused);
@@ -160,7 +164,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         }
 
         /// <summary>
-        /// PUT /api/v1/configuration/ocpp-server: change it.
+        /// PUT /api/v1/configuration/ocpp-server: change it - as every message
+        /// server is changed.
         /// </summary>
         /// <remarks>
         /// Answers with the whole thing as it now stands - including
@@ -170,22 +175,29 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private Task<HTTPResponse> PutOCPPServer(HTTPRequest Request)
         {
 
-            if (!TryAuthorize(Request, Permission.Edit(StationsResource), true, out var user, out var refused))
+            if (Serving.StationPort is MessageServer stationPort)
+                return PutMessageServer(Request, stationPort, StationsResource, [ "ocpp", "station" ]);
+
+            if (!TryAuthorize(Request, Permission.Edit(StationsResource), true, out _, out var refused))
                 return Task.FromResult(refused);
 
-            if (!TryParseJSONObject(Request, out var json, out var errorResponse))
-                return Task.FromResult(errorResponse);
-
-            if (!Serving.TryUpdateOCPPServerConfiguration(json, out var error, out var notSaved))
-                return Task.FromResult(NotChanged(Request, HTTPStatusCode.BadRequest, error, notSaved));
-
-            Log.Info($"'{user.Id}' changed the charging station server.", "ocpp", "station", "config", "web");
-
-            return Task.FromResult(
-                       JSONResponse(Request, HTTPStatusCode.OK, Serving.OCPPServerConfigurationJSON())
-                   );
+            return Task.FromResult(NotChanged(Request, HTTPStatusCode.BadRequest, $"This {Serving.NodeNoun} has no charging station server.", false));
 
         }
+
+        #endregion
+
+        #region (protected override) MessageServerJSONOf(Server)
+
+        /// <summary>
+        /// The station port as OCPP says it - see OCPPServingNode.OCPPServerConfigurationJSON -;
+        /// any other message server as every node says it.
+        /// </summary>
+        protected override JObject MessageServerJSONOf(MessageServer Server)
+
+            => ReferenceEquals(Server, Serving.StationPort)
+                   ? Serving.OCPPServerConfigurationJSON()
+                   : base.MessageServerJSONOf(Server);
 
         #endregion
 

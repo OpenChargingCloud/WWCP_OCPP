@@ -40,6 +40,7 @@ using cloud.charging.open.protocols.OCPP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 using cloud.charging.open.protocols.WWCP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
+using cloud.charging.open.protocols.WWCP.Node.Web;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.SSH;
@@ -101,8 +102,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region Data
 
         /// <summary>
-        /// What the charging station server is configured as, with every field
-        /// filled in.
+        /// What the charging station server was built with, every field filled
+        /// in: what it is configured as until the station port exists.
         /// </summary>
         /// <remarks>
         /// Started at the defaults rather than left to the constructor: these
@@ -110,7 +111,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// constructor calls, and a controller read before that has happened
         /// should say "switched off" rather than throw.
         /// </remarks>
-        protected WebSocketServerConfiguration                    ocppServerSettings  = new WebSocketServerConfiguration().Effective();
+        private WebSocketServerConfiguration                    ocppServerBuilt     = new WebSocketServerConfiguration().Effective();
+
+        /// <summary>
+        /// The section of the station port as it was last read the way OCPP reads
+        /// it, and what it was read from - read anew once the port's section is
+        /// another one.
+        /// </summary>
+        private sealed record ReadSection(MessageServerConfiguration From, WebSocketServerConfiguration As);
+
+        private ReadSection?                                    ocppServerRead;
 
         /// <summary>
         /// What it was configured as when it was built, to tell a change that
@@ -198,6 +208,39 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </remarks>
         protected Boolean  ocppServerTLS
             => stationServer?.TLS == true;
+
+        /// <summary>
+        /// What the charging station server is configured as, with every field
+        /// filled in: the section of the station port as it is now - changed
+        /// through <see cref="WWCPNode.TryUpdateMessageServer"/>, from wherever
+        /// that was asked for -, read as OCPP reads it.
+        /// </summary>
+        /// <remarks>
+        /// One section, kept by the port: what the port takes, what it says
+        /// while it opens anew, and what OCPP asks of it are the same, before
+        /// the port is told to follow it as after.
+        /// </remarks>
+        protected WebSocketServerConfiguration  ocppServerSettings
+        {
+            get
+            {
+
+                if (stationServer?.Configured is not MessageServerConfiguration configured)
+                    return ocppServerBuilt;
+
+                if (ocppServerRead is ReadSection read && ReferenceEquals(read.From, configured))
+                    return read.As;
+
+                var settings = WebSocketServerConfiguration.TryParse(configured.ToJSON(), out var parsed, out _, NodeNoun)
+                                   ? parsed.Effective()
+                                   : ocppServerBuilt;
+
+                ocppServerRead = new ReadSection(configured, settings);
+
+                return settings;
+
+            }
+        }
 
         /// <summary>
         /// Whether the station port listens.
@@ -433,8 +476,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // what the OCPP log needs of them.
             WatchOCPPMessages();
 
-            ocppServerSettings  = (Configuration ?? new WebSocketServerConfiguration()).Effective();
-            ocppServerAsBuilt   = ocppServerSettings;
+            ocppServerBuilt     = (Configuration ?? new WebSocketServerConfiguration()).Effective();
+            ocppServerAsBuilt   = ocppServerBuilt;
 
             // Every switch, from wherever it was asked for - the node's page,
             // its JSON API, the command line, OCPP - told to the kind of node:
@@ -756,31 +799,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
             await stationServer.StopNow();
 
         }
-
-        /// <summary>
-        /// Whether the settings ask for TLS: a way in over TLS among those
-        /// allowed - security profile 2 or 3.
-        /// </summary>
-        private static Boolean WantsTLS(WebSocketServerConfiguration Settings)
-
-            => (Settings.ClientAuthentication ?? WebSocketServerConfiguration.DefaultClientAuthentication).Any(authentication => authentication.IsOverTLS());
-
-        /// <summary>
-        /// Whether the running station port is encrypted otherwise than the
-        /// settings now ask: TLS allowed where there was none, with a server
-        /// certificate to present, or only security profile 1 left where the
-        /// port speaks TLS.
-        /// </summary>
-        /// <remarks>
-        /// Whether the port speaks TLS is decided when it is opened. A port left
-        /// as it was after such a change takes no charging station at all: it
-        /// reads a TLS handshake as HTTP, or waits for one from a station that
-        /// dials ws://.
-        /// </remarks>
-        private Boolean EncryptsOtherwiseThan(WebSocketServerConfiguration Settings)
-
-            => ocppServerStarted &&
-               ocppServerTLS != (WantsTLS(Settings) && OCPPServerHasCertificate);
 
         #endregion
 
@@ -1412,96 +1430,40 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region OCPPServerConfigurationJSON()
 
         /// <summary>
-        /// The charging station server, as its Configuration page reads it.
+        /// The charging station server, as its Configuration page reads it: as
+        /// every message server says itself (NodeHTTPAPI.MessageServerJSON), and
+        /// what OCPP says of it beside - where the stations reach it over SSH,
+        /// how many are connected, and why HTTP/3 is not taken.
         /// </summary>
         public JObject OCPPServerConfigurationJSON()
         {
 
-            var settings = ocppServerSettings;
-            var waiting  = ocppServerAsBuilt.NeedsARestartFor(settings);
+            if (stationServer is null)
+                return new JObject(
+                           new JProperty("enabled",  false),
+                           new JProperty("file",     ConfigFile.Path)
+                       );
 
-            var json     = new JObject(
+            var settings  = ocppServerSettings;
+            var json      = NodeHTTPAPI.MessageServerJSON(stationServer);
+            var state     = (JObject) json["state"]!;
+            var sshState  = (JObject) json["ssh"]!["state"]!;
 
-                new JProperty("enabled",                     settings.Enabled              == true),
-                new JProperty("address",                     settings.Address?.ToString()),
-                new JProperty("port",                        (settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort).ToUInt16()),
-                new JProperty("clientAuthentication",        new JArray((settings.ClientAuthentication ?? []).Select(authentication => authentication.ToText()))),
-                new JProperty("subprotocols",                new JArray(settings.Subprotocols ?? [])),
-                new JProperty("reachableAs",                 new JArray(settings.ReachableAs  ?? [])),
-                new JProperty("minTLSVersion",               WebSocketServerConfiguration.TLSVersionText(settings.MinimumTLSVersion ?? WebSocketServerConfiguration.DefaultMinimumTLSVersion)),
-                new JProperty("checkCertificateRevocation",  settings.CheckCertificateRevocation == true),
-                new JProperty("maxConnections",              settings.MaxConnections ?? WebSocketServerConfiguration.DefaultMaxConnections),
-                new JProperty("pingEverySeconds",            (settings.PingEvery ?? WebSocketServerConfiguration.DefaultPingEvery).TotalSeconds),
-                new JProperty("http3",                       settings.TakesHTTP3),
+            sshState["url"]               = OCPPServerSSHURL is String sshURL ? sshURL : JValue.CreateNull();
+            sshState["connections"]       = (ocppSshServer?.  ConnectedNetworkingNodeIds.Count() ?? 0) +
+                                            (ocppSshServer16?.ConnectedNetworkingNodeIds.Count() ?? 0);
+            sshState["stationsWithAKey"]  = WebSocketLogins.Logins.Count(login => login.Enabled && login.HasSSHKey);
 
-                new JProperty("ssh",                         new JObject(
-                    new JProperty("enabled",                 settings.SSH?.Enabled == true),
-                    new JProperty("subprotocols",            settings.SSH?.Subprotocols is IReadOnlyList<String> sshSubprotocols
-                                                                 ? new JArray(sshSubprotocols)
-                                                                 : null),
-                    new JProperty("maxMessageSize",          settings.SSH?.MaxMessageSize ?? WebSocketServerSSH.DefaultMaxMessageSize),
-                    new JProperty("pingEverySeconds",        (settings.SSH?.PingEvery ?? WebSocketServerSSH.DefaultPingEvery).TotalSeconds),
-                    new JProperty("subsystem",               OCPPSshServer.OCPPSubsystem),
-                    new JProperty("state",                   new JObject(
-                        new JProperty("served",              ocppOverSSHServed),
-                        new JProperty("sshServer",           SSHEnabled),
-                        new JProperty("url",                 OCPPServerSSHURL),
-                        new JProperty("hostKey",             SSHHostKey),
-                        new JProperty("connections",         (ocppSshServer?.  ConnectedNetworkingNodeIds.Count() ?? 0) +
-                                                             (ocppSshServer16?.ConnectedNetworkingNodeIds.Count() ?? 0)),
-                        new JProperty("stationsWithAKey",    WebSocketLogins.Logins.Count(login => login.Enabled && login.HasSSHKey))
-                    ))
-                )),
+            // Over WebSockets, the stations of both versions; and while the port
+            // does not run, HTTP/3 is not missing.
+            state["connections"]          = StationServers.Sum(server => server.WebSocketConnections.Count());
+            state["http3Problem"]         = WhyNoHTTP3(settings) is String why ? why : JValue.CreateNull();
 
-                new JProperty("logging",                     new JObject(
-                    new JProperty("connections",             settings.Logging?.Connections    != false),
-                    new JProperty("authentication",          settings.Logging?.Authentication != false),
-                    new JProperty("messages",                settings.Logging?.Messages       == true),
-                    new JProperty("payloads",                settings.Logging?.Payloads       == true),
-                    new JProperty("payloadsUntil",           settings.Logging?.PayloadsUntil?.ToString("o")),
-                    new JProperty("payloadsNow",             settings.Logging?.PayloadsAt(TimeProvider.GetUtcNow()) == true),
-                    new JProperty("pings",                   settings.Logging?.Pings          == true)
-                )),
-
-                new JProperty("state",                       new JObject(
-                    new JProperty("running",                 ocppServerStarted),
-                    new JProperty("tls",                     ocppServerTLS),
-                    new JProperty("url",                     OCPPServerURL),
-                    new JProperty("http3Port",               ocppWebSocketServer?.HTTP3Port?.ToUInt16()),
-                    new JProperty("http3Problem",            WhyNoHTTP3(settings)),
-                    new JProperty("connections",             StationServers.Sum(server => server.WebSocketConnections.Count())),
-                    new JProperty("webSocketLogins",           WebSocketLogins.EnabledCount),
-                    new JProperty("trustedChains",           ClientTrust.EnabledCount),
-                    new JProperty("hasCertificate",          OCPPServerHasCertificate),
-
-                    // What a charging station pins to reach this port, and what
-                    // to hand it before a switch (EVQI Transport, key pins, 7.4).
-                    new JProperty("keyPin",                  OCPPServerKeyPin?.    ToHex()),
-                    new JProperty("nextKeyPin",              OCPPServerNextKeyPin?.ToHex()),
-
-                    // What a change to the socket is waiting for, said rather
-                    // than left to be discovered.
-                    new JProperty("waitingForARestart",      new JArray(waiting))
-                )),
-
-                new JProperty("limits",                      new JObject(
-                    new JProperty("subprotocols",            new JArray(WebSocketServerConfiguration.KnownSubprotocols)),
-                    new JProperty("clientAuthentication",    new JArray(WebSocketClientAuthentications.Names)),
-                    new JProperty("tlsVersions",             new JArray("1.2", "1.3")),
-                    new JProperty("maxConnections",          WebSocketServerConfiguration.MaxMaxConnections),
-                    new JProperty("maxReachableAs",          WebSocketServerConfiguration.MaxReachableAs),
-                    new JProperty("minMaxMessageSize",       WebSocketServerSSH.MinMaxMessageSize),
-                    new JProperty("maxMaxMessageSize",       WebSocketServerSSH.MaxMaxMessageSize),
-                    new JProperty("suggestedPayloadWindowSeconds", WebSocketServerLogging.SuggestedPayloadWindow.TotalSeconds)
-                )),
-
-                new JProperty("file",                        ConfigFile.Path)
-
-            );
+            json["file"]                  = ConfigFile.Path;
 
             // What a kind of node says of its server beside this - a CSMS how
             // many of the nodes below it it connects to.
-            OCPPServerStateJSON((JObject) json["state"]!);
+            OCPPServerStateJSON(state);
 
             return json;
 
@@ -1535,64 +1497,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <returns>What was forgotten beside, said as the end of a sentence (", and ..."), or nothing.</returns>
         protected internal virtual String StationLoginRemoved(User_Id Login)
             => "";
-
-        #endregion
-
-        #region (private) TakeEffectAfter(Answered, SwitchedOnOrOff)
-
-        /// <summary>
-        /// Let the station port follow what the settings say by then - switched
-        /// on or off, opened anew where its encryption changed, OCPP-over-SSH
-        /// and HTTP/3 on or off - once the given task is done: what a change
-        /// that came over a connection of this server waits for, so that its
-        /// answer is out before the connection may go.
-        /// </summary>
-        /// <remarks>
-        /// By the settings at that time rather than those of the change: a
-        /// second change in between is what holds, and each step does nothing
-        /// where it is done already.
-        /// </remarks>
-        /// <param name="Answered">What it waits for.</param>
-        /// <param name="SwitchedOnOrOff">Whether the change switched the server on or off.</param>
-        private async Task TakeEffectAfter(Task     Answered,
-                                           Boolean  SwitchedOnOrOff)
-        {
-
-            try
-            {
-
-                await Answered.ConfigureAwait(false);
-
-                await reconfigureLock.WaitAsync().ConfigureAwait(false);
-
-                try
-                {
-                    await ApplyToTheStationPort(SwitchedOnOrOff).ConfigureAwait(false);
-                }
-                finally
-                {
-                    reconfigureLock.Release();
-                }
-
-            }
-            catch (Exception e)
-            {
-                Log.Warning($"The charging station server could not be switched as it was reconfigured: {e.Message}", "ocpp", "station", "config");
-            }
-
-        }
-
-        /// <summary>
-        /// Let the station port follow what its section says now - see
-        /// InboundServer.ApplySettings -, where it runs or the change switched it
-        /// on or off: a port the kind has not started yet is not started by a
-        /// change of something else.
-        /// </summary>
-        private Task ApplyToTheStationPort(Boolean SwitchedOnOrOff)
-
-            => stationServer is not null && (SwitchedOnOrOff || ocppServerStarted)
-                   ? stationServer.ApplySettings()
-                   : Task.CompletedTask;
 
         #endregion
 
@@ -1634,12 +1538,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             => TryUpdateOCPPServerConfiguration(JSON, out Error, out _);
 
+
         /// <summary>
         /// Change the charging station server - and say whether a refusal was
-        /// the configuration file's rather than the change's.
+        /// the configuration file's rather than the change's: as every message
+        /// server is changed (WWCPNode.TryUpdateMessageServer), read as OCPP
+        /// reads its section, which refuses what it no longer knows.
         /// </summary>
         /// <param name="NotSaved">True where the configuration file could not be read or written: nothing about the change was wrong, and nothing was changed.</param>
-        /// <param name="TakesEffectAfter">What switching the server, HTTP/3 or OCPP-over-SSH on or off waits for - the response to the request that asked for it, which a connection dropped before would take with it; at once where null. Everything else is written and in effect when this returns.</param>
+        /// <param name="TakesEffectAfter">What the station port's following the change waits for - the response to the request that asked for it, which a connection dropped before would take with it; at once where null. Everything is written when this returns.</param>
         public Boolean TryUpdateOCPPServerConfiguration(JObject                           JSON,
                                                         [NotNullWhen(false)] out String?  Error,
                                                         out Boolean                       NotSaved,
@@ -1651,94 +1558,45 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (!WebSocketServerConfiguration.TryParse(JSON, out var update, out Error, NodeNoun))
                 return false;
 
-            #region What cannot be saved because it would be a port nobody can use
+            if (stationServer is null)
+            {
+                Error = $"This {NodeNoun} has no charging station server.";
+                return false;
+            }
 
-            if (update.ClientAuthentication is { Count: > 0 } authentications &&
+            var change = TryUpdateMessageServer(stationServer, update.ToJSON(), TakesEffectAfter).GetAwaiter().GetResult();
+
+            Error     = change.Error;
+            NotSaved  = change.NotSaved;
+
+            return change.Changed;
+
+        }
+
+        #endregion
+
+        #region (protected internal override) WhyMessageServerUpdateIsRefused(Server, Update)
+
+        /// <summary>
+        /// What of a change of the station port cannot be saved because it would
+        /// be a port nobody can use - said in OCPP's words, its security
+        /// profiles -; of any other server, what every node says.
+        /// </summary>
+        protected internal override String? WhyMessageServerUpdateIsRefused(InboundServer               Server,
+                                                                            MessageServerConfiguration  Update)
+        {
+
+            if (ReferenceEquals(Server, stationServer) &&
+                Update.ClientAuthentication is { Count: > 0 } authentications &&
                 authentications.All(authentication => authentication.IsOverTLS()) &&
                 !OCPPServerHasCertificate)
             {
-                Error = "HTTP authentication over TLS and a TLS client certificate (security profiles 2 and 3) both need TLS, and there is no server certificate yet. " +
-                        $"Make a TLS server identity for the listener '{StationListener}' on the Server identities page, or a server " +
-                        "key of it for the charging stations to pin, or allow HTTP authentication without TLS as well.";
-                return false;
+                return "HTTP authentication over TLS and a TLS client certificate (security profiles 2 and 3) both need TLS, and there is no server certificate yet. " +
+                       $"Make a TLS server identity for the listener '{StationListener}' on the Server identities page, or a server " +
+                       "key of it for the charging stations to pin, or allow HTTP authentication without TLS as well.";
             }
 
-            if (update.Logging?.Payloads == true &&
-                update.Logging.PayloadsUntil <= TimeProvider.GetUtcNow())
-            {
-                Error = $"The window for logging message contents ends at {update.Logging.PayloadsUntil:yyyy-MM-dd HH:mm}'Z', " +
-                        $"which by this {NodeNoun}'s clock has already passed - it is now {TimeProvider.GetUtcNow():yyyy-MM-dd HH:mm}'Z'.";
-                return false;
-            }
-
-            #endregion
-
-            reconfigureLock.Wait();
-
-            try
-            {
-
-                // Everything this refuses is the file's: read, merged, written.
-                if (!ConfigFile.TryMergeSection(WebSocketServerConfiguration.SectionName, update.ToJSON(), out Error))
-                {
-                    NotSaved = true;
-                    return false;
-                }
-
-                var before    = ocppServerSettings;
-
-                ocppServerSettings = before.Merge(update).Effective();
-
-                // The station port reads the same section: what it mentions
-                // and nothing else, what waits for the next start kept as the
-                // port was opened.
-                stationServer?.UpdateSettings(ToMessageServerConfiguration(update));
-
-                var switchedOnOrOff = before.Enabled != ocppServerSettings.Enabled;
-
-                #region What takes effect once the request that asked for it is answered
-
-                if (TakesEffectAfter is not null)
-                {
-
-                    var sshOnOrOff       = before.SSH?.Enabled != ocppServerSettings.SSH?.Enabled;
-                    var http3OnOrOff     = before.TakesHTTP3   != ocppServerSettings.TakesHTTP3;
-
-                    if (switchedOnOrOff || sshOnOrOff || http3OnOrOff || EncryptsOtherwiseThan(ocppServerSettings))
-                        _ = TakeEffectAfter(TakesEffectAfter, switchedOnOrOff);
-
-                }
-
-                #endregion
-
-                #region What takes effect at once
-
-                // Switched on or off; or, while it runs, opened anew where a way
-                // in over TLS was allowed where the port was unencrypted or only
-                // security profile 1 is left where it spoke TLS; OCPP-over-SSH
-                // and HTTP/3 on and off.
-                else
-                    ApplyToTheStationPort(switchedOnOrOff).GetAwaiter().GetResult();
-
-                #endregion
-
-                var waiting = ocppServerAsBuilt.NeedsARestartFor(ocppServerSettings);
-
-                Log.Notice(
-                    $"The charging station server was reconfigured: {ocppServerSettings}." +
-                    (waiting.Count > 0
-                         ? $" {String.Join(", ", waiting)} take effect at the next start."
-                         : ""),
-                    "ocpp", "station", "config"
-                );
-
-                return true;
-
-            }
-            finally
-            {
-                reconfigureLock.Release();
-            }
+            return base.WhyMessageServerUpdateIsRefused(Server, Update);
 
         }
 
