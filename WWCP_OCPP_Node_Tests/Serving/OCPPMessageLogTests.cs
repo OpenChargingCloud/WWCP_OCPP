@@ -61,6 +61,61 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         }
 
         [Test]
+        public void AnAnswerWrittenDownBeforeItsRequest_IsToldByItOnceItIs()
+        {
+
+            var log = new OCPPMessageLog();
+
+            // The peer answered before the request got written down - and the
+            // other way round, a request received answered before it was.
+            log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Response, "2.1", "CSMS", "1", null,                  Result("1"));
+            log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Request,  "2.1", "CSMS", "1", "GetLocalListVersion", Call("1", "GetLocalListVersion"));
+
+            log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Response, "2.1", "CSMS", "1", null,                  Result("1"));
+            log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Request,  "2.1", "CSMS", "1", "Heartbeat",           Call("1", "Heartbeat"));
+
+            var entries = log.Recent(10).ToArray();
+
+            Assert.That(entries.Select(entry => entry.Action), Is.EqualTo(new[] { "GetLocalListVersion", "GetLocalListVersion", "Heartbeat", "Heartbeat" }));
+            Assert.That(entries[0].ToJSON()["action"]?.Value<String>(), Is.EqualTo("GetLocalListVersion"));
+
+            // Neither request waits for an answer any more: the next answer
+            // with the same identification is told nothing.
+            var next = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
+
+            Assert.That(next.Action, Is.Null);
+
+        }
+
+        [Test]
+        public void AnAnswerLongBeforeARequest_IsNotToldByIt()
+        {
+
+            var clock = new SettableClock();
+            var log   = new OCPPMessageLog(TimeProvider: clock);
+
+            log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
+
+            clock.Now += TimeSpan.FromMinutes(1);
+
+            log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Request, "2.1", "CSMS", "1", "Heartbeat", Call("1", "Heartbeat"));
+
+            Assert.That(log.Recent(10).First().Action, Is.Null);
+
+            // And the request waits for its own answer.
+            var answer = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
+
+            Assert.That(answer.Action, Is.EqualTo("Heartbeat"));
+
+        }
+
+        private sealed class SettableClock : TimeProvider
+        {
+            public DateTimeOffset Now { get; set; } = new (2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+            public override DateTimeOffset GetUtcNow() => Now;
+        }
+
+        [Test]
         public void AnAnswerToAnotherNodesRequestIsNotToldByIt()
         {
 

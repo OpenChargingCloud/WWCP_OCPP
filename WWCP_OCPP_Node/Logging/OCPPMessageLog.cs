@@ -205,6 +205,23 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
         private readonly ConcurrentDictionary<(String Version, String Peer, String Id), String>  sentRequests      = new ();
         private readonly ConcurrentDictionary<(String Version, String Peer, String Id), String>  receivedRequests  = new ();
 
+        // The answers written down before the request they answer - a peer that
+        // answers fast is heard before the sender got to write its request
+        // down -, for that request to tell them its action once it is written
+        // down too: of those received, for the requests sent, and of those
+        // sent, for the requests received.
+        private readonly ConcurrentDictionary<(String Version, String Peer, String Id), EarlyAnswer>  earlyAnswersReceived  = new ();
+        private readonly ConcurrentDictionary<(String Version, String Peer, String Id), EarlyAnswer>  earlyAnswersSent      = new ();
+
+        private readonly record struct EarlyAnswer(UInt64 Id, DateTimeOffset Timestamp);
+
+        /// <summary>
+        /// How long an answer waits for the request it answers to be written
+        /// down: the one that was in flight while the answer came - not one
+        /// sent much later that happens to have the same identification.
+        /// </summary>
+        public static readonly TimeSpan EarlyAnswerWindow = TimeSpan.FromSeconds(10);
+
         #endregion
 
         #region Properties
@@ -329,32 +346,48 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
 
             var key = (OCPPVersion, Peer ?? "", MessageId);
 
-            switch (Kind)
-            {
-
-                case OCPPMessageKind.Request when Action is not null:
-                    Remember(Direction == OCPPMessageDirection.Out ? sentRequests : receivedRequests, key, Action);
-                    break;
-
-                // An answer received is to a request sent, and one sent to a
-                // request received. A CALLERROR answers a request as well.
-                case OCPPMessageKind.Response:
-                case OCPPMessageKind.RequestError:
-                    if (Action is null &&
-                        (Direction == OCPPMessageDirection.In ? sentRequests : receivedRequests).TryRemove(key, out var asked))
-                        Action = asked;
-                    break;
-
-            }
-
             OCPPMessageLogEntry entry;
 
+            // Under the lock, the request and its answer: whichever of the two
+            // is written down first, the other one finds it.
             lock (padlock)
             {
 
+                var now          = TimeProvider.GetUtcNow();
+                var answerFirst  = false;
+
+                switch (Kind)
+                {
+
+                    // A request sent is answered by one received, and one
+                    // received by one sent: an answer that is there already
+                    // is told this request's action, and is not waited for.
+                    case OCPPMessageKind.Request when Action is not null:
+                        if ((Direction == OCPPMessageDirection.Out ? earlyAnswersReceived : earlyAnswersSent).TryRemove(key, out var early) &&
+                            now - early.Timestamp <= EarlyAnswerWindow)
+                            TellTheAction(early.Id, Action);
+                        else
+                            Remember(Direction == OCPPMessageDirection.Out ? sentRequests : receivedRequests, key, Action);
+                        break;
+
+                    // An answer received is to a request sent, and one sent to a
+                    // request received. A CALLERROR answers a request as well.
+                    case OCPPMessageKind.Response:
+                    case OCPPMessageKind.RequestError:
+                        if (Action is null)
+                        {
+                            if ((Direction == OCPPMessageDirection.In ? sentRequests : receivedRequests).TryRemove(key, out var asked))
+                                Action = asked;
+                            else
+                                answerFirst = true;
+                        }
+                        break;
+
+                }
+
                 entry = new OCPPMessageLogEntry(
                             ++lastId,
-                            TimeProvider.GetUtcNow(),
+                            now,
                             Direction,
                             Kind,
                             OCPPVersion,
@@ -370,6 +403,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
 
                 if (count < Capacity)
                     count++;
+
+                if (answerFirst)
+                    Remember(Direction == OCPPMessageDirection.In ? earlyAnswersReceived : earlyAnswersSent, key, new EarlyAnswer(entry.Id, now));
 
             }
 
@@ -394,15 +430,41 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
         /// The action of a request, for its answer - forgetting all of them
         /// rather than growing without end when too many never got one.
         /// </summary>
-        private static void Remember(ConcurrentDictionary<(String, String, String), String>  Requests,
-                                     (String, String, String)                                 Key,
-                                     String                                                   Action)
+        private static void Remember<T>(ConcurrentDictionary<(String, String, String), T>  Requests,
+                                        (String, String, String)                            Key,
+                                        T                                                   Action)
         {
 
             if (Requests.Count >= MaxOpenRequests)
                 Requests.Clear();
 
             Requests[Key] = Action;
+
+        }
+
+        #endregion
+
+        #region (private) TellTheAction(Id, Action)
+
+        /// <summary>
+        /// Tell an answer that came before its request that request's action,
+        /// where the ring still has it. Called under the lock.
+        /// </summary>
+        private void TellTheAction(UInt64  Id,
+                                   String  Action)
+        {
+
+            var age = lastId - Id;
+
+            if (Id == 0 || Id > lastId || age >= (UInt64) count)
+                return;
+
+            // The newest entry is the one before 'next', the one 'age' older
+            // that many before it.
+            var index = (Int32) (((UInt64) next + (UInt64) Capacity - 1 - age) % (UInt64) Capacity);
+
+            if (ring[index] is OCPPMessageLogEntry answer && answer.Id == Id && answer.Action is null)
+                ring[index] = answer with { Action = Action };
 
         }
 
