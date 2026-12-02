@@ -76,6 +76,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public const String ExternalConstraints = "ChargingStationExternalConstraints";
 
+        /// <summary>
+        /// The vendor a DataTransfer is of - OCPP 2.1 and 1.6 alike name it
+        /// "vendorId" -, or null where it names none.
+        /// </summary>
+        private static String? VendorIdOf(JObject? Payload)
+            => Payload?["vendorId"] is JValue { Type: JTokenType.String } vendorId ? vendorId.Value as String : null;
+
         private static readonly String[] ofASession21   = [ "TxProfile", "TxDefaultProfile", "PriorityCharging" ];
         private static readonly String[] ofTheStation21 = [ "ChargingStationMaxProfile", "LocalGeneration" ];
         private static readonly String[] ofASession16   = [ "TxProfile", "TxDefaultProfile" ];
@@ -219,7 +226,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("SyncNetworkTime",                   "nts:run"),
             ActionPermission.Needs("TestTimeServer",                    "nts:run"),
             ActionPermission.Needs("OpenSSHTunnel",                     "ssh:run"),
-            ActionPermission.Needs("DataTransfer",                      "node:run"),
+            // A variant for every vendor: "DataTransfer:com.vendor" names
+            // the DataTransfer of that vendorId alone, "DataTransfer" every
+            // one (Node-Connections-Concept.md, section 3.6.5, point 4).
+            ActionPermission.Needs("DataTransfer",                      "node:run").QualifiedBy(VendorIdOf),
             ActionPermission.Needs("BinaryDataTransfer",                "node:run"),
             ActionPermission.Needs("SecureDataTransfer",                "node:run"),
             ActionPermission.Needs("MessageTransfer",                   "node:run"),
@@ -377,13 +387,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// "peer.successor": the back end taking over - what the station
         /// reports, as copies, but no Authorize; it reads, triggers what is
-        /// answered to itself, asks for the log, and installs its own client
-        /// certificate and its own CSMS root CA (EVQITransport section 11.3.4).
+        /// answered to itself, asks for the log, and installs client
+        /// certificates and CSMS root CAs (EVQITransport section 11.3.4).
         /// </summary>
         /// <remarks>
-        /// That the certificate and the root CA are its own, and that what it
-        /// triggers is answered to itself, is no list's to say: the conditions
-        /// of the node's part of round 6 say it.
+        /// Whether a certificate or a root CA is the successor's own is not
+        /// asked (Achim, 2026-12-02): who may install them may install any,
+        /// and breaks its own connection if it installs the wrong one. What is
+        /// triggered is answered to the one that asked, by the station's
+        /// routing.
         /// </remarks>
         public static RightsProfile PeerSuccessor { get; }
 
@@ -494,7 +506,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public static IReadOnlyCollection<String> PrimaryOnlyActions
             => thePrimarysAlone;
 
-        // The root CA of a CSMS: the one certificate a successor installs, its own.
+        // The root CA of a CSMS: the one kind of certificate a secondary installs.
         private static readonly HashSet<String> rootsOfACSMS = new (StringComparer.Ordinal) {
             "CSMSRootCertificate",           // OCPP 2.1
             "CentralSystemRootCertificate"   // OCPP 1.6
@@ -530,7 +542,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// secondary never resets a station, changes its availability, its
         /// firmware, its network or its security, nor the trust in others. The
         /// one exception is a CSMS root certificate, which a successor installs
-        /// as its own - that it is its own is the condition's to say. A
+        /// - any one, its own or not (Achim, 2026-12-02). A
         /// SetVariables or ChangeConfiguration whose payload is not read is the
         /// primary's: what it sets can not be told.
         /// </remarks>

@@ -389,6 +389,34 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         }
 
         /// <summary>
+        /// A DataTransfer is a variant per vendor: "DataTransfer:com.vendor"
+        /// allows the vendorId "com.vendor" alone, both ways, and is known to
+        /// the catalogue; "DataTransfer" allows every vendor
+        /// (Node-Connections-Concept.md, section 3.6.5, point 4).
+        /// </summary>
+        [Test]
+        public void ADataTransfer_IsAllowedByItsVendor()
+        {
+
+            var ofOneVendor  = new RightsProfile("oneVendor", "One vendor", ConnectionUse.OCPP,
+                                                 [ "DataTransfer:com.vendor" ], [ "DataTransfer:com.vendor" ]);
+
+            var ofEvery      = new RightsProfile("everyVendor", "Every vendor", ConnectionUse.OCPP,
+                                                 [ "DataTransfer" ], [ "DataTransfer" ]);
+
+            Assert.Multiple(() => {
+                Assert.That(ofOneVendor.WhyNotKnownTo(OCPPActionPermissions.All),                                            Is.Null);
+                Assert.That(Asks  (ofOneVendor, "DataTransfer", """{ "vendorId": "com.vendor" }"""),                         Is.Null);
+                Assert.That(IsTold(ofOneVendor, "DataTransfer", """{ "vendorId": "com.vendor", "messageId": "x" }"""),       Is.Null);
+                Assert.That(Asks  (ofOneVendor, "DataTransfer", """{ "vendorId": "org.other" }"""),                          Does.Contain("DataTransfer:org.other"));
+                Assert.That(IsTold(ofOneVendor, "DataTransfer", """{ "vendorId": "org.other" }"""),                          Is.Not.Null);
+                Assert.That(Asks  (ofOneVendor, "DataTransfer", "{ }"),                                                       Is.Not.Null, "a DataTransfer of no vendor");
+                Assert.That(Asks  (ofEvery,     "DataTransfer", """{ "vendorId": "org.other" }"""),                          Is.Null);
+            });
+
+        }
+
+        /// <summary>
         /// Every preset of a peer names only what the catalogue knows - its
         /// variants too -, so that none is refused when peers.json is written.
         /// </summary>
