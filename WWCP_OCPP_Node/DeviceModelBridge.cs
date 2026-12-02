@@ -95,6 +95,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public SSHPeerDeviceModel   SSHPeers               { get; }
 
+        /// <summary>
+        /// What OCPP reads and changes of the peers of OCPP: the back ends the
+        /// node is connected to ("CSMS Migration with EVQI Transport
+        /// Extensions", section 4).
+        /// </summary>
+        public OCPPPeerDeviceModel  Peers                  { get; }
+
         #endregion
 
         #region Constructor(s)
@@ -126,6 +133,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                            () => LegalTimeNamesOf(Node));
             this.DNSRootCertificates  = new DNSRootCertificates(Node, NamesToKeepResolving, () => LegalTimeNamesOf(Node));
             this.SSHPeers             = new SSHPeerDeviceModel(Node, sentence => Node.Log.Notice(sentence, "ssh", "peers", "ocpp"));
+            this.Peers                = new OCPPPeerDeviceModel(Node,
+                                                                connectionId => (Node as OCPPServingNode)?.RegistrationStateOf(connectionId) switch {
+                                                                                    "Asking"  => "NotAsked",
+                                                                                    var state => state
+                                                                                },
+                                                                sentence => Node.Log.Notice(sentence, "peers", "ocpp"));
 
             // The components first, so that a monitor asked about a change
             // below finds the component the change made.
@@ -134,6 +147,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             Node.OnNTSGroupChanged          += (group, changes, origin) => FollowNTSGroups();
             Node.OnDNSConfigurationChanged  += (changes, origin)        => FollowDNSServers();
             Node.OnSSHPeersChanged          += ()                       => FollowSSHPeers();
+            // A bare node of the tests has no connections.
+            if (Node.Connections is not null)
+                Node.Connections.OnConnectionsChanged += ()             => FollowOCPPPeers();
 
             FollowNTSEvents();
             FollowDNSEvents();
@@ -185,6 +201,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 Node.AddNewInstancesSource(SSHPeers);
                 Node.AddComponent(new OCPPv2_1.SSHPeerController(SSHPeers));
                 FollowSSHPeers(Node);
+
+                // The back ends of the node, each with its role: a peer is added
+                // by writing its Url - see OCPPPeerDeviceModel.cs.
+                Node.AddNewInstancesSource(Peers);
+                Node.AddComponent(new OCPPv2_1.OCPPPeersController(Peers));
+                FollowOCPPPeers(Node);
+
+                // TestConnection, GetConnections and CloseConnection, answered
+                // with the node's connections - see DeviceModelBridge.Connections.cs.
+                ServeConnections(Node);
 
                 Node.AddNewInstancesSource(NTS);
                 Node.CertificateSources.Add(NTSRootCertificates);
@@ -245,6 +271,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // The SSH peers: "sshPeers" and the keys of each peer.
                 ChargePoint.AddConfigurationKeySource(SSHPeers);
 
+                // The back ends: "MultiHoming.Peers" and the keys of each peer.
+                ChargePoint.AddConfigurationKeySource(Peers);
+
+                // TestConnection, GetConnections and CloseConnection, answered
+                // with the node's connections - see DeviceModelBridge.Connections.cs.
+                ServeConnections(ChargePoint);
+
                 // QueryDNS, answered with the node's name resolution - see
                 // DeviceModelBridge.QueryDNS.cs.
                 if (ChargePoint is OCPPv1_6.IQueryDNSNode queryDNSNode)
@@ -299,6 +332,44 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// added, taken away or given other ids among them, once it let go of
         /// its configuration, so that what is read here is what was saved.
         /// </remarks>
+        private void FollowOCPPPeers()
+        {
+            lock (componentsLock)
+            {
+                if (deviceModelNode is not null)
+                    FollowOCPPPeers(deviceModelNode);
+            }
+        }
+
+        /// <summary>
+        /// Have the Device Model show the peers of OCPP the node has now: an
+        /// instance of OCPPPeerController for each, and none for one that is no
+        /// peer any more.
+        /// </summary>
+        private void FollowOCPPPeers(OCPPv2_1.IDeviceModelNode Node)
+        {
+
+            var peers = Peers.PeerIds.
+                            Distinct(StringComparer.OrdinalIgnoreCase).
+                            ToArray ();
+
+            foreach (var shown in Node.GetComponentConfigs(nameof(OCPPv2_1.OCPPPeerController)).OfType<OCPPv2_1.OCPPPeerController>().ToArray())
+                if (!peers.Contains(shown.Peer, StringComparer.OrdinalIgnoreCase))
+                    Node.RemoveComponent(shown.Name, shown.Instance);
+
+            foreach (var peer in peers)
+            {
+                try
+                {
+                    if (!Node.GetComponentConfigs(nameof(OCPPv2_1.OCPPPeerController)).Any(shown => String.Equals(shown.Instance, peer, StringComparison.OrdinalIgnoreCase)))
+                        Node.AddComponent(new OCPPv2_1.OCPPPeerController(Peers, peer));
+                }
+                catch (ArgumentException)
+                { }
+            }
+
+        }
+
         private void FollowSSHPeers()
         {
             lock (componentsLock)

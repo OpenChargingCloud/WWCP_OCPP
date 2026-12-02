@@ -1714,6 +1714,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             // SyncNetworkTime and TestTimeServer - see TestChargePointNode.NetworkTime.cs.
             WireNetworkTimeOnDemand();
 
+            // TestConnection, GetConnections and CloseConnection - see TestChargePointNode.Connections.cs.
+            WireConnectionsOnDemand();
+
             #region OnTimeTravel
 
             OCPP.IN.OnTimeTravel += (timestamp,

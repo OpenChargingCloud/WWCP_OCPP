@@ -3719,6 +3719,189 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         #endregion
 
+        #region TestConnection              (Destination, ConnectionTestRequestId, Peer, ConnectionId = null, ...)
+
+        /// <summary>
+        /// Have the charging station connect to one endpoint of one of its peers
+        /// with exactly the configuration it would use, ask a Heartbeat and close
+        /// again, step by step - section 5.1 of the white paper "CSMS Migration".
+        /// The outcome follows in a NotifyConnectionTestResult request with the
+        /// same requestId.
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="ConnectionTestRequestId">The requestId the NotifyConnectionTestResult request will carry.</param>
+        /// <param name="Peer">The peer to test: an instance of OCPPPeerController.</param>
+        /// <param name="ConnectionId">The endpoint of the peer to test; its first when none.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.TestConnectionResponse>
+
+            TestConnection(this ICSMSNode           CSMS,
+                           SourceRouting            Destination,
+                           Int32                    ConnectionTestRequestId,
+                           String                   Peer,
+                           String?                  ConnectionId          = null,
+
+                           IEnumerable<KeyPair>?    SignKeys              = null,
+                           IEnumerable<SignInfo>?   SignInfos             = null,
+                           IEnumerable<Signature>?  Signatures            = null,
+
+                           Request_Id?              RequestId             = null,
+                           DateTimeOffset?          RequestTimestamp      = null,
+                           TimeSpan?                RequestTimeout        = null,
+                           EventTracking_Id?        EventTrackingId       = null,
+                           SerializationFormats?    SerializationFormat   = null,
+                           CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.TestConnection(
+                       new TestConnectionRequest(
+                           Destination,
+                           ConnectionTestRequestId,
+                           Peer,
+                           ConnectionId,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
+        #region GetConnections              (Destination, IncludeInactive = null, ...)
+
+        /// <summary>
+        /// Ask the charging station for its connections, the primary's first -
+        /// section 5.2 of the white paper "CSMS Migration".
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="IncludeInactive">Also the endpoints that are not connected now; default false.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.GetConnectionsResponse>
+
+            GetConnections(this ICSMSNode           CSMS,
+                           SourceRouting            Destination,
+                           Boolean?                 IncludeInactive       = null,
+
+                           IEnumerable<KeyPair>?    SignKeys              = null,
+                           IEnumerable<SignInfo>?   SignInfos             = null,
+                           IEnumerable<Signature>?  Signatures            = null,
+
+                           Request_Id?              RequestId             = null,
+                           DateTimeOffset?          RequestTimestamp      = null,
+                           TimeSpan?                RequestTimeout        = null,
+                           EventTracking_Id?        EventTrackingId       = null,
+                           SerializationFormats?    SerializationFormat   = null,
+                           CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.GetConnections(
+                       new GetConnectionsRequest(
+                           Destination,
+                           IncludeInactive,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
+        #region CloseConnection             (Destination, ConnectionId, Reason = null, ...)
+
+        /// <summary>
+        /// Have the charging station close one of its connections, after it has
+        /// sent its response - section 5.3 of the white paper "CSMS Migration".
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="ConnectionId">The connection to close.</param>
+        /// <param name="Reason">Why: for the security log and the close frame.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.CloseConnectionResponse>
+
+            CloseConnection(this ICSMSNode           CSMS,
+                            SourceRouting            Destination,
+                            String                   ConnectionId,
+                            String?                  Reason                = null,
+
+                            IEnumerable<KeyPair>?    SignKeys              = null,
+                            IEnumerable<SignInfo>?   SignInfos             = null,
+                            IEnumerable<Signature>?  Signatures            = null,
+
+                            Request_Id?              RequestId             = null,
+                            DateTimeOffset?          RequestTimestamp      = null,
+                            TimeSpan?                RequestTimeout        = null,
+                            EventTracking_Id?        EventTrackingId       = null,
+                            SerializationFormats?    SerializationFormat   = null,
+                            CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.CloseConnection(
+                       new CloseConnectionRequest(
+                           Destination,
+                           ConnectionId,
+                           Reason,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region TimeTravel                  (Destination, Timestamp, ...)
 
         /// <summary>

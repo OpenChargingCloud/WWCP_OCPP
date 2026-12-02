@@ -1174,6 +1174,73 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
+        #region NotifyConnectionTestResult (ConnectionTestRequestId, GeneratedAt, Test, ...)
+
+        /// <summary>
+        /// Tell the central system the outcome of a test of a connection it
+        /// asked for with TestConnection - section 5.1 of the white paper "CSMS
+        /// Migration".
+        /// </summary>
+        /// <param name="ConnectionTestRequestId">The requestId of the TestConnection request this is the outcome of.</param>
+        /// <param name="GeneratedAt">When the test ended.</param>
+        /// <param name="Test">What came of the test.</param>
+        /// <param name="Destination">Whom to tell - the peer that asked; the central system when none.</param>
+        ///
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="SerializationFormat">The optional serialization format for this request.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<NotifyConnectionTestResultResponse>
+
+            NotifyConnectionTestResult(this IChargePointNode    ChargePoint,
+                                       Int32                    ConnectionTestRequestId,
+                                       DateTimeOffset           GeneratedAt,
+                                       ConnectionTest           Test,
+                                       SourceRouting?           Destination           = null,
+
+                                       IEnumerable<KeyPair>?    SignKeys              = null,
+                                       IEnumerable<SignInfo>?   SignInfos             = null,
+                                       IEnumerable<Signature>?  Signatures            = null,
+
+                                       CustomData?              CustomData            = null,
+
+                                       Request_Id?              RequestId             = null,
+                                       DateTimeOffset?          RequestTimestamp      = null,
+                                       TimeSpan?                RequestTimeout        = null,
+                                       EventTracking_Id?        EventTrackingId       = null,
+                                       SerializationFormats?    SerializationFormat   = null,
+                                       CancellationToken        CancellationToken     = default)
+
+
+                => ChargePoint.OCPP.OUT.NotifyConnectionTestResult(
+                       new NotifyConnectionTestResultRequest(
+                           Destination      ?? SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                           ConnectionTestRequestId,
+                           GeneratedAt,
+                           Test,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? ChargePoint.NextRequestId,
+                           RequestTimestamp ?? ChargePoint.Now,
+                           RequestTimeout   ?? ChargePoint.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(ChargePoint.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #endregion
 
     }

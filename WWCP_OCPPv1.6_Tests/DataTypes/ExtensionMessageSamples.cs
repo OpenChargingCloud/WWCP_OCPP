@@ -81,6 +81,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
             { "NotifyNetworkTimeResultRequest",       $$"""{ "requestId": 4712, "generatedAt": "2026-11-10T14:04:01Z", "test": { "host": "ptbtime2.ptb.de", "ok": false, "failedAt": "TimeRequest", "duration": 3.096, "offset": 0.0012, "roundTrip": 0.019, "steps": [ { "elapsed": 0, "stage": "Configuration", "level": "Info", "text": "Asking." }, { "elapsed": 3.096, "stage": "TimeRequest", "level": "Error", "text": "No answer." } ] }, "customData": {{Custom}} }""" },
             { "NotifyNetworkTimeResultResponse",      $$"""{ "customData": {{Custom}} }""" },
 
+            // Connections: tests, lists and closes on demand (CSMS Migration, section 5)
+            { "TestConnectionRequest",                $$"""{ "requestId": 17, "peer": "csms-new", "connectionId": "8f3c2a1e", "customData": {{Custom}} }""" },
+            { "TestConnectionResponse",               $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "UnknownPeer", "additionalInfo": "csms-old, csms-new" }, "customData": {{Custom}} }""" },
+            { "NotifyConnectionTestResultRequest",    $$"""{ "requestId": 17, "generatedAt": "2026-12-02T10:15:04Z", "test": { "peer": "csms-new", "connectionId": "8f3c2a1e", "url": "wss://ocpp.newcpo.example.net/cp001", "ok": true, "duration": 2.412, "subprotocol": "ocpp1.6", "serverKeyPin": "spki:4f2a9c", "steps": [ { "elapsed": 0, "stage": "Configuration", "level": "Info", "text": "OCPP 1.6 to wss://ocpp.newcpo.example.net/cp001." }, { "elapsed": 2.412, "stage": "Close", "level": "Notice", "text": "Closed. The connection can be made." } ] }, "customData": {{Custom}} }""" },
+            { "NotifyConnectionTestResultResponse",   $$"""{ "customData": {{Custom}} }""" },
+            { "GetConnectionsRequest",                $$"""{ "includeInactive": false, "customData": {{Custom}} }""" },
+            { "GetConnectionsResponse",               $$"""{ "connections": [ { "connectionId": "a1d07b44", "peer": "csms-old", "role": "Service", "kind": "CSMS", "direction": "Outbound", "url": "wss://csms.oldcpo.example.org/cp001", "ocppVersion": "OCPP16", "enabled": true, "connectionMode": "OnDemand", "state": "Connected", "since": "2026-12-02T10:16:00Z", "registrationStatus": "Accepted", "subprotocol": "ocpp1.6", "transport": "SSH", "self": false } ], "customData": {{Custom}} }""" },
+            { "CloseConnectionRequest",               $$"""{ "connectionId": "a1d07b44", "reason": "Migrated to NEWCPO.", "customData": {{Custom}} }""" },
+            { "CloseConnectionResponse",              $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "SecurityError", "additionalInfo": "Not yours to close." }, "customData": {{Custom}} }""" },
+
             { "TimeTravelRequest",                    $$"""{ "timestamp": "2026-10-09T12:00:00Z", "customData": {{Custom}} }""" },
             { "TimeTravelResponse",                   $$"""{ "status": "Accepted", "customData": {{Custom}} }""" },
 

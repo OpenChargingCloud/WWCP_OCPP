@@ -469,6 +469,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// made and was let in as, or one this node made - or null, for a
         /// charging station connected to this node.
         /// </summary>
+        /// <summary>
+        /// The id of the connection of this node the given one is - one the
+        /// other end made, or one this node made -, or null for a charging
+        /// station connected to this node.
+        /// </summary>
+        public String? ConnectionIdOf(IMessageConnection Connection)
+            => BackEndOf(Connection)?.Id;
+
         protected ConnectionEntry? BackEndOf(IMessageConnection Connection)
         {
 

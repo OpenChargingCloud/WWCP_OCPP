@@ -1481,6 +1481,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             #endregion
 
+            #region OnNotifyConnectionTestResult
+
+            // The outcome of a TestConnection this CSMS sent: taken, and nothing
+            // else. Whoever wants it listens to
+            // OCPP.IN.OnNotifyConnectionTestResultRequestReceived.
+            OCPP.IN.OnNotifyConnectionTestResult += (timestamp,
+                                                     sender,
+                                                     connection,
+                                                     request,
+                                                     cancellationToken) => {
+
+                DebugX.Log($"CSMS '{Id}': Incoming NotifyConnectionTestResult for request {request.ConnectionTestRequestId}!");
+
+                return Task.FromResult(
+                           new NotifyConnectionTestResultResponse(
+                               Request:      request,
+                               Destination:  SourceRouting.To(request.NetworkPath.Source),
+                               NetworkPath:  NetworkPath.From(Id)
+                           )
+                       );
+
+            };
+
+            #endregion
+
             #endregion
 
             #region OnDataTransfer

@@ -99,6 +99,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                    ActionPermission.Needs  ("SyncNetworkTime",         "nts:run"),
                    ActionPermission.Needs  ("TestTimeServer",          "nts:run"),
 
+                   // The charge point's connections: tested, listed and closed (CSMS Migration, section 5).
+                   ActionPermission.Needs  ("TestConnection",          "connections:run"),
+                   ActionPermission.Needs  ("GetConnections",          "connections:read"),
+                   ActionPermission.Needs  ("CloseConnection",         "connections:run"),
+
                    // A connection to the charge point's SSH server, through the central system.
                    ActionPermission.Needs  ("OpenSSHTunnel",           "ssh:run"),
 

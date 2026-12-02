@@ -128,6 +128,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("NotifyCRL",                         "certificates:read"),
             ActionPermission.Needs("NotifyNetworkTopology",             "connections:read"),
             ActionPermission.Needs("NotifyNetworkTimeResult",           "nts:read"),
+            ActionPermission.Needs("NotifyConnectionTestResult",        "connections:read"),
             ActionPermission.Needs("ReservationStatusUpdate",           "session:read"),
             ActionPermission.Needs("FirmwareStatusNotification",        "firmware:read"),
             ActionPermission.Needs("PublishFirmwareStatusNotification", "firmware:read"),
@@ -194,6 +195,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("GetExecutingEnvironment",           "diagnostics:read"),
             ActionPermission.Needs("GetPWMValue",                       "diagnostics:read"),
             ActionPermission.Needs("QueryDNS",                          "diagnostics:read"),
+            ActionPermission.Needs("GetConnections",                    "connections:read"),
 
             #endregion
 
@@ -225,6 +227,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             ActionPermission.Needs("SyncNetworkTime",                   "nts:run"),
             ActionPermission.Needs("TestTimeServer",                    "nts:run"),
+            ActionPermission.Needs("TestConnection",                    "connections:run"),
+            ActionPermission.Needs("CloseConnection",                   "connections:run"),
             ActionPermission.Needs("OpenSSHTunnel",                     "ssh:run"),
             // A variant for every vendor: "DataTransfer:com.vendor" names
             // the DataTransfer of that vendorId alone, "DataTransfer" every

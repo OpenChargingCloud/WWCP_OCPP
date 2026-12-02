@@ -3560,6 +3560,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             // SyncNetworkTime and TestTimeServer - see TestChargingStationNode.NetworkTime.cs.
             WireNetworkTimeOnDemand();
 
+            // TestConnection, GetConnections and CloseConnection - see TestChargingStationNode.Connections.cs.
+            WireConnectionsOnDemand();
+
         }
 
     }

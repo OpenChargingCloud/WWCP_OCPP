@@ -556,6 +556,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<CS.NotifyNetworkTimeResultResponse>?                  CustomNotifyNetworkTimeResultResponseSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<NetworkTimeStatusInfo>?                               CustomNetworkTimeStatusInfoSerializer                        { get; set; }
 
+        // Connections: tests, lists and closes on demand (CSMS Migration, section 5)
+        public CustomJObjectSerializerDelegate<TestConnectionRequest>?                               CustomTestConnectionRequestSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<TestConnectionResponse>?                              CustomTestConnectionResponseSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CP.NotifyConnectionTestResultRequest>?                CustomNotifyConnectionTestResultRequestSerializer            { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyConnectionTestResultResponse>?               CustomNotifyConnectionTestResultResponseSerializer           { get; set; }
+        public CustomJObjectSerializerDelegate<GetConnectionsRequest>?                               CustomGetConnectionsRequestSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<GetConnectionsResponse>?                              CustomGetConnectionsResponseSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CloseConnectionRequest>?                              CustomCloseConnectionRequestSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CloseConnectionResponse>?                             CustomCloseConnectionResponseSerializer                      { get; set; }
+
         //  CCS
         public CustomJObjectSerializerDelegate<AttachCableRequest>?                                  CustomAttachCableRequestSerializer                           { get; set; }
         public CustomJObjectSerializerDelegate<AttachCableResponse>?                                 CustomAttachCableResponseSerializer                          { get; set; }
@@ -999,6 +1009,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<TestTimeServerResponse>?                                    CustomTestTimeServerResponseParser                       { get; set; }
         public CustomJObjectParserDelegate<CP.NotifyNetworkTimeResultRequest>?                         CustomNotifyNetworkTimeResultRequestParser               { get; set; }
         public CustomJObjectParserDelegate<CS.NotifyNetworkTimeResultResponse>?                        CustomNotifyNetworkTimeResultResponseParser              { get; set; }
+
+        // Connections: tests, lists and closes on demand (CSMS Migration, section 5)
+        public CustomJObjectParserDelegate<TestConnectionRequest>?                                     CustomTestConnectionRequestParser                        { get; set; }
+        public CustomJObjectParserDelegate<TestConnectionResponse>?                                    CustomTestConnectionResponseParser                       { get; set; }
+        public CustomJObjectParserDelegate<CP.NotifyConnectionTestResultRequest>?                      CustomNotifyConnectionTestResultRequestParser            { get; set; }
+        public CustomJObjectParserDelegate<CS.NotifyConnectionTestResultResponse>?                     CustomNotifyConnectionTestResultResponseParser           { get; set; }
+        public CustomJObjectParserDelegate<GetConnectionsRequest>?                                     CustomGetConnectionsRequestParser                        { get; set; }
+        public CustomJObjectParserDelegate<GetConnectionsResponse>?                                    CustomGetConnectionsResponseParser                       { get; set; }
+        public CustomJObjectParserDelegate<CloseConnectionRequest>?                                    CustomCloseConnectionRequestParser                       { get; set; }
+        public CustomJObjectParserDelegate<CloseConnectionResponse>?                                   CustomCloseConnectionResponseParser                      { get; set; }
 
         //  CCS
         public CustomJObjectParserDelegate<AttachCableRequest>?                                        CustomAttachCableRequestParser                           { get; set; }

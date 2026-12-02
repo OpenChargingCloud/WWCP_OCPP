@@ -186,9 +186,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public ConnectionEntry          Connection   { get; }
 
             /// <summary>
-            /// Whether its back end is the one in charge, whose acceptance lets go of what waits.
+            /// Whether its back end is the one in charge, whose acceptance lets go of what waits:
+            /// changed by a switchover while the connection stays up - see MovePrimaryLive.
             /// </summary>
-            public Boolean                  Primary      { get; }
+            public Boolean                  Primary      { get; set; }
 
             /// <summary>
             /// Where its BootNotification and its heartbeats go: the connection's own name,
@@ -477,6 +478,27 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         }
 
+        /// <summary>
+        /// What the back end of the given connection answered to the
+        /// BootNotification of this node - "NotAsked", "Pending", "Accepted",
+        /// "Rejected" -, or null where the connection registers nothing.
+        /// </summary>
+        /// <param name="ConnectionId">The connection, by its identification.</param>
+        public String? RegistrationStateOf(String ConnectionId)
+        {
+
+            foreach (var node in new AWWCPNetworkingNode?[] { Node16, Node21 })
+                if (node is not null &&
+                    registrations.TryGetValue(node, out var nodeRegistrations) &&
+                    nodeRegistrations.ByConnection.TryGetValue(ConnectionId, out var registration))
+                {
+                    return registration.State.ToString();
+                }
+
+            return null;
+
+        }
+
         protected Registration? PrimaryRegistrationOf(AWWCPNetworkingNode Node)
 
             => registrations.TryGetValue(Node, out var nodeRegistrations)
@@ -543,6 +565,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
         protected internal override void ConnectionIsUp(ConnectionEntry Connection)
         {
 
+            // The names it is reached by as it was made may be those of a moment
+            // before a switchover: they are what the roles say now.
+            if (Connection.Use == ConnectionUse.OCPP && LiveOf(Connection) is LiveEndpoint live)
+                NameAsTheRolesSay(Connection, live.Client, IsPrimary(Connection));
+
             // Where it is a back end of stations: they may be at it again, and what
             // is held back for it may go - see OCPPServingNode.Failover.cs.
             if (Connection.Use == ConnectionUse.OCPP)
@@ -593,6 +620,92 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     return;
 
             }
+
+        }
+
+        #endregion
+
+        #region (protected internal override) MovePrimaryLive(Connection, Client, Primary)
+
+        /// <summary>
+        /// A switchover, without closing anything: the name of the back end in
+        /// charge - "CSMS", "CentralSystem" - is moved onto the given connection
+        /// or off it in the routing of its OCPP node, and its registration is
+        /// the primary's now, or no longer: what waits for the back end in charge
+        /// is sent over it, and it beats by itself where the node does not beat
+        /// for it.
+        /// </summary>
+        protected internal override Task<Boolean> MovePrimaryLive(ConnectionEntry  Connection,
+                                                                  Object?          Client,
+                                                                  Boolean          Primary)
+        {
+
+            if (!NameAsTheRolesSay(Connection, Client, Primary))
+                return Task.FromResult(false);
+
+            if (!RegistersWithABackEnd)
+                return Task.FromResult(true);
+
+            var node = NodeOf(Connection);
+
+            if (!Registers(node))
+                return Task.FromResult(true);
+
+            var registration = RegistrationOf(node, Connection);
+
+            registration.Primary = Primary;
+
+            if (registration.State == RegistrationState.Accepted)
+            {
+
+                if (Primary)
+                {
+
+                    HoldWhatWaits(node, false);
+                    SendWhatWaits(Connection);
+
+                    if (NodeBeatsByItself(node))
+                        StopTheHeartbeat(registration);
+
+                }
+
+                else if (registration.Interval is TimeSpan every)
+                    StartTheHeartbeat(node, registration, every);
+
+            }
+
+            return Task.FromResult(true);
+
+        }
+
+        /// <summary>
+        /// Route the name of the back end in charge over the given client where
+        /// it leads to it, and not where it does not; the connection's own name
+        /// stays. False where there is no client to route over.
+        /// </summary>
+        private Boolean NameAsTheRolesSay(ConnectionEntry  Connection,
+                                          Object?          Client,
+                                          Boolean          Primary)
+        {
+
+            if (Client is not IWWCPClient client)
+                return false;
+
+            var routing  = NodeOf(Connection).Routing;
+            var names    = CSMSNamesOf(Connection);
+
+            if (Primary && names.Length > 0)
+                routing.AddOrUpdateStaticRouting(names, client, 0, 1, TimeProvider.GetUtcNow());
+
+            // Whatever went over it by the name of the back end in charge goes no
+            // more; its own name it keeps.
+            else if (!Primary)
+            {
+                routing.RemoveStaticRouting(client);
+                routing.AddOrUpdateStaticRouting(NextHopOf(Connection), client, 0, 1, TimeProvider.GetUtcNow());
+            }
+
+            return true;
 
         }
 
