@@ -199,6 +199,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // at the time - asked for whenever they are needed.
             Connecting = NewOCPPConnecting();
 
+            // A peer whose rights shrank is sent nothing it may no longer have:
+            // its queue is emptied of it (Node-Connections-Concept.md, 3.6.4).
+            OnPeerRightsChanged += (peer, before, after) => DropWhatThePeerMayNoLongerHave(peer);
+
         }
 
         #endregion

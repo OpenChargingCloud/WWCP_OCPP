@@ -38,7 +38,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// queue until the central system took them (OCPP 1.6 Security
     /// Extensions) - as the OCPP 2.1 charging station keeps them.
     /// </summary>
-    public abstract partial class AChargePointNode
+    public abstract partial class AChargePointNode : cloud.charging.open.protocols.OCPP.NetworkingNode.IPeerQueuesNode
     {
 
         #region Data
@@ -150,6 +150,82 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                         Boolean            Held)
 
             => Queues.Hold(Destination, Held);
+
+        #endregion
+
+        #region QueueGate / DropQueued(Which)
+
+        /// <summary>
+        /// Asked before a message is queued for a destination other than the
+        /// CSMS - a back end that is not the primary -, with that destination,
+        /// what the message is sent as and what it says: a sentence, why that
+        /// back end may not have it, keeps it out of its queue; null lets it in.
+        /// So a queue only ever holds what its back end may be sent
+        /// (Node-Connections-Concept.md, section 3.6.4). A gate that fails keeps
+        /// it out, rather than let in what it was there to stop.
+        /// </summary>
+        public Func<NetworkingNode_Id, String, JObject, String?>? QueueGate { get; set; }
+
+        /// <summary>
+        /// Take out of the queues of the back ends but the CSMS what the given
+        /// test says may go no longer - for a back end whose rights shrank -,
+        /// answering what was taken out of which queue.
+        /// </summary>
+        /// <param name="Which">Whether the given message, queued for the given destination, goes.</param>
+        public IReadOnlyList<(NetworkingNode_Id Destination, QueuedMessage Message)> DropQueued(Func<NetworkingNode_Id, QueuedMessage, Boolean> Which)
+        {
+
+            var dropped = new List<(NetworkingNode_Id Destination, QueuedMessage Message)>();
+
+            foreach (var destination in Queues.Destinations.Where(destination => destination != Queues.Primary).ToArray())
+            {
+
+                var queue = Queues.QueueFor(destination);
+
+                foreach (var message in queue.Pending)
+                    if (Which(destination, message))
+                    {
+                        queue.Remove(message);
+                        dropped.Add((destination, message));
+                    }
+
+            }
+
+            return dropped;
+
+        }
+
+        /// <summary>
+        /// Whether the given message may be queued for the given destination -
+        /// see <see cref="QueueGate"/>; the CSMS's queue takes everything.
+        /// </summary>
+        private Boolean MayQueue(NetworkingNode_Id  Destination,
+                                 String             Kind,
+                                 JObject            Payload)
+        {
+
+            if (Destination == Queues.Primary || QueueGate is not Func<NetworkingNode_Id, String, JObject, String?> gate)
+                return true;
+
+            String? why;
+
+            try
+            {
+                why = gate(Destination, Kind, Payload);
+            }
+            catch (Exception e)
+            {
+                why = $"the queue gate failed: {e.Message}";
+            }
+
+            if (why is null)
+                return true;
+
+            DebugX.Log($"'{Id}': a {Kind} is not queued for '{Destination}': {why}");
+
+            return false;
+
+        }
 
         #endregion
 
@@ -273,7 +349,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (TechInfo is not null)
                 payload["techInfo"] = TechInfo.Length > MaxTechInfoLength ? TechInfo[..MaxTechInfoLength] : TechInfo;
 
-            Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(securityEventKind, payload, Class: QueuedMessageClass.Evidence);
+            if (MayQueue(Destination ?? Queues.Primary, securityEventKind, payload))
+                Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(securityEventKind, payload, Class: QueuedMessageClass.Evidence);
 
             return FlushOfflineQueueAsync(Destination);
 

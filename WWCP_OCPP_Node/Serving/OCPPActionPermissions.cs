@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Collections.Frozen;
+
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
@@ -66,6 +68,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private const String Purpose16          = "csChargingProfiles.chargingProfilePurpose";
         private const String ClearPurpose16     = "chargingProfilePurpose";
         private const String RequestedMessage   = "requestedMessage";
+
+        /// <summary>
+        /// The purpose of a charging profile of the site's energy management,
+        /// and the qualifier of the variant of SetChargingProfile and
+        /// ClearChargingProfile that sets and clears it.
+        /// </summary>
+        public const String ExternalConstraints = "ChargingStationExternalConstraints";
 
         private static readonly String[] ofASession21   = [ "TxProfile", "TxDefaultProfile", "PriorityCharging" ];
         private static readonly String[] ofTheStation21 = [ "ChargingStationMaxProfile", "LocalGeneration" ];
@@ -260,14 +269,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             // The purpose decides, as for the signer roles of a station: a
             // profile of a session is the session's, one of the station its
-            // power; one whose purpose is not read needs both.
+            // power; one whose purpose is not read needs both. The external
+            // constraints of the site - an energy manager's - are a variant of
+            // their own, which a rights profile names by its qualifier
+            // ("SetChargingProfile:ChargingStationExternalConstraints").
             ActionPermission.Needs("SetChargingProfile",                "session:run",          FieldCondition.In   (Purpose21,         ofASession21)),
             ActionPermission.Needs("SetChargingProfile",                "power:edit",           FieldCondition.In   (Purpose21,         ofTheStation21)),
+            ActionPermission.Needs("SetChargingProfile",                "power:edit",           FieldCondition.Equal(Purpose21,         ExternalConstraints)).Qualified(ExternalConstraints),
             ActionPermission.Needs("SetChargingProfile",                "session:run",          FieldCondition.In   (Purpose16,         ofASession16)),
             ActionPermission.Needs("SetChargingProfile",                "power:edit",           FieldCondition.Equal(Purpose16,         "ChargePointMaxProfile")),
             new ActionPermission  ("SetChargingProfile",                [ "session:run", "power:edit" ]),
             ActionPermission.Needs("ClearChargingProfile",              "session:run",          FieldCondition.In   (CriteriaPurpose21, ofASession21)),
             ActionPermission.Needs("ClearChargingProfile",              "power:edit",           FieldCondition.Equal(CriteriaPurpose21, "ChargingStationMaxProfile")),
+            ActionPermission.Needs("ClearChargingProfile",              "power:edit",           FieldCondition.Equal(CriteriaPurpose21, ExternalConstraints)).Qualified(ExternalConstraints),
             ActionPermission.Needs("ClearChargingProfile",              "session:run",          FieldCondition.In   (ClearPurpose16,    ofASession16)),
             ActionPermission.Needs("ClearChargingProfile",              "power:edit",           FieldCondition.Equal(ClearPurpose16,    "ChargePointMaxProfile")),
             new ActionPermission  ("ClearChargingProfile",              [ "session:run", "power:edit" ]),
@@ -399,9 +413,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// and the composite schedule.
         /// </summary>
         /// <remarks>
-        /// "SetChargingProfile:ChargingStationExternalConstraints" grants
-        /// nothing until the catalogue knows qualifiers (the node's part of
-        /// round 6): until then an energy manager sets no profile.
+        /// "SetChargingProfile:ChargingStationExternalConstraints" grants the
+        /// variant of the catalogue of that qualifier alone: an energy manager
+        /// sets and clears the external constraints of the site, and no
+        /// profile of a session or of the station.
         /// </remarks>
         public static RightsProfile PeerEnergyManager { get; }
 
@@ -434,6 +449,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public static IReadOnlyList<RightsProfile> PeerPresets { get; }
             = [ PeerPrimary, PeerSuccessor, PeerObserver, PeerEnergyManager, PeerService ];
 
+        /// <summary>
+        /// The rights profiles OCPP brings for the peers of a node, written
+        /// into its peers.json once: the presets of the roles, and
+        /// <see cref="ReadOnly"/> and <see cref="Support"/>, so that a back end
+        /// dialled out to may be held to the same profile as a login let in.
+        /// </summary>
+        public static IReadOnlyList<RightsProfile> ForPeers { get; }
+            = [ .. PeerPresets, .. Presets ];
+
         #endregion
 
         #region WhyPrimaryOnly(Action, Payload)
@@ -442,7 +466,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         // (EVQITransport sections 11.3.3 and 11.4.4, Node-Connections-Concept.md
         // section 3.6.3): its availability, its resets, its firmware, its
         // network, its certificates and the trust in others.
-        private static readonly HashSet<String> thePrimarysAlone = new (StringComparer.Ordinal) {
+        private static readonly FrozenSet<String> thePrimarysAlone = new [] {
             "ChangeAvailability",
             "Reset",
             "UpdateFirmware",
@@ -457,7 +481,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
             "SetSignaturePolicy",
             "InstallSSHKey",
             "DeleteSSHKey"
-        };
+        }.ToFrozenSet(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The actions only the primary asks of a station, whatever they carry:
+        /// a rights profile of a secondary that names one, or holds a
+        /// permission that covers one, is refused when it is saved. What is
+        /// the primary's only for some of what it carries - InstallCertificate,
+        /// SetVariables, ChangeConfiguration - is not here, but in
+        /// <see cref="WhyPrimaryOnly"/>.
+        /// </summary>
+        public static IReadOnlyCollection<String> PrimaryOnlyActions
+            => thePrimarysAlone;
 
         // The root CA of a CSMS: the one certificate a successor installs, its own.
         private static readonly HashSet<String> rootsOfACSMS = new (StringComparer.Ordinal) {

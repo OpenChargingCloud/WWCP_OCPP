@@ -362,12 +362,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         }
 
         /// <summary>
-        /// An energy manager is told status and meter values and asks for the
-        /// composite schedule; until the catalogue knows qualifiers it sets no
-        /// charging profile at all - not even its own external constraints.
+        /// An energy manager is told status and meter values, asks for the
+        /// composite schedule, and sets and clears the external constraints of
+        /// the site - and no profile of a session or of the station.
         /// </summary>
         [Test]
-        public void AnEnergyManager_ReadsItsLimits_AndSetsNoProfileWithoutQualifiers()
+        public void AnEnergyManager_SetsTheExternalConstraints_AndNoOtherProfile()
         {
 
             var energyManager = OCPPActionPermissions.PeerEnergyManager;
@@ -378,8 +378,27 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
                 Assert.That(IsTold(energyManager, "NotifyChargingLimit"),  Is.Null);
                 Assert.That(IsTold(energyManager, "TransactionEvent"),     Is.Not.Null);
                 Assert.That(Asks  (energyManager, "GetCompositeSchedule"), Is.Null);
-                Assert.That(Asks  (energyManager, "SetChargingProfile", """{ "chargingProfile": { "chargingProfilePurpose": "TxProfile" } }"""), Is.Not.Null);
-                Assert.That(Asks  (energyManager, "SetChargingProfile", """{ "chargingProfile": { "chargingProfilePurpose": "ChargingStationExternalConstraints" } }"""), Is.Not.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile",   """{ "chargingProfile": { "chargingProfilePurpose": "ChargingStationExternalConstraints" } }"""), Is.Null);
+                Assert.That(Asks  (energyManager, "ClearChargingProfile", """{ "chargingProfileCriteria": { "chargingProfilePurpose": "ChargingStationExternalConstraints" } }"""), Is.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile",   """{ "chargingProfile": { "chargingProfilePurpose": "TxProfile" } }"""), Is.Not.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile",   """{ "chargingProfile": { "chargingProfilePurpose": "ChargingStationMaxProfile" } }"""), Is.Not.Null);
+                Assert.That(Asks  (energyManager, "ClearChargingProfile", """{ "chargingProfileCriteria": { "chargingProfilePurpose": "TxProfile" } }"""), Is.Not.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile"),   Is.Not.Null, "a profile whose purpose is not read");
+            });
+
+        }
+
+        /// <summary>
+        /// Every preset of a peer names only what the catalogue knows - its
+        /// variants too -, so that none is refused when peers.json is written.
+        /// </summary>
+        [Test]
+        public void ThePeerPresets_NameOnlyWhatTheCatalogueKnows()
+        {
+
+            Assert.Multiple(() => {
+                foreach (var preset in OCPPActionPermissions.PeerPresets.Concat(OCPPActionPermissions.Presets))
+                    Assert.That(preset.WhyNotKnownTo(OCPPActionPermissions.All), Is.Null, preset.Id);
             });
 
         }

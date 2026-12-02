@@ -21,6 +21,7 @@ using System.Collections.Frozen;
 
 using Newtonsoft.Json.Linq;
 
+using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
 using cloud.charging.open.protocols.WWCP;
@@ -176,6 +177,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             Node.OCPP.IN.RequestGate = (connection, action, payload) => OnlyTheCSMS(connection, action, payload) ??
                                                                         GateOnProbation(connection, action, payload);
 
+            AttachRightsGates(Node);
+
         }
 
         /// <summary>
@@ -188,6 +191,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             Node.OCPP.IN.RequestGate = (connection, action, payload) => OnlyTheCSMS(connection, action, payload, CentralSystemOnlyActions) ??
                                                                         GateOnProbation(connection, action, payload);
+
+            AttachRightsGates(Node);
 
         }
 
@@ -283,15 +288,77 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (Version == StationPortVersion16)
             {
                 if (Node16 is { } node16)
-                {
-                    node16.OCPP.IN. LoginGate = MayNotBeAsked;
-                    node16.OCPP.OUT.SendGate  = WhyNotSentTo;
-                }
+                    AttachRightsGates(node16);
                 return;
             }
 
-            Node21.OCPP.IN. LoginGate = MayNotBeAsked;
-            Node21.OCPP.OUT.SendGate  = WhyNotSentTo;
+            AttachRightsGates(Node21);
+
+        }
+
+        #endregion
+
+        #region (protected) AttachRightsGates(Node)
+
+        /// <summary>
+        /// Give the given OCPP 2.1 node the gates of the rights of logins and of
+        /// peers (Node-Connections-Concept.md, sections 3.4 and 3.6.4): what a
+        /// login or a peer that is not the primary asks of this node is held to
+        /// its rights profile, and so is what this node sends it. A node that
+        /// only dials - a charging station - has them as one with a station
+        /// port has: its back ends are peers.
+        /// </summary>
+        /// <param name="Node">An OCPP 2.1 node of this node.</param>
+        protected void AttachRightsGates(OCPPv2_1.NetworkingNode.AOCPPNetworkingNode Node)
+        {
+            Node.OCPP.IN. LoginGate = MayNotBeAsked;
+            Node.OCPP.OUT.SendGate  = WhyNotSentTo;
+            AttachQueueGate(Node);
+        }
+
+        /// <summary>
+        /// Give the given OCPP 1.6 node the gates of the rights of logins and of
+        /// peers, as <see cref="AttachRightsGates(OCPPv2_1.NetworkingNode.AOCPPNetworkingNode)"/>.
+        /// </summary>
+        /// <param name="Node">An OCPP 1.6 node of this node.</param>
+        protected void AttachRightsGates(OCPPv1_6.NetworkingNode.AOCPPNetworkingNode Node)
+        {
+            Node.OCPP.IN. LoginGate = MayNotBeAsked;
+            Node.OCPP.OUT.SendGate  = WhyNotSentTo;
+            AttachQueueGate(Node);
+        }
+
+        #endregion
+
+        #region (private) AttachQueueGate(Node) / DropWhatThePeerMayNoLongerHave(Peer)
+
+        /// <summary>
+        /// Give the given node, where it keeps a queue for each back end, the
+        /// gate of its queues: what a peer may not be sent is not queued for it.
+        /// </summary>
+        private void AttachQueueGate(Object Node)
+        {
+            if (Node is IPeerQueuesNode queues)
+                queues.QueueGate = (destination, kind, payload) => PeerOfNextHop(destination) is PeerEntry peer
+                                                                       ? WhyNotSentToPeer(peer, kind, payload)
+                                                                       : null;
+        }
+
+        /// <summary>
+        /// Take out of the queues of the given peer what it may no longer be
+        /// sent - its rights changed and were saved -, and say each in the log.
+        /// </summary>
+        /// <param name="Peer">The peer, as it is now.</param>
+        private void DropWhatThePeerMayNoLongerHave(PeerEntry Peer)
+        {
+
+            IEnumerable<Object?> nodes = [ Node16, Node21 ];
+
+            foreach (var queues in nodes.OfType<IPeerQueuesNode>())
+                foreach (var (destination, message) in queues.DropQueued((destination, message) => PeerOfNextHop(destination)?.Id == Peer.Id &&
+                                                                                                   WhyNotSentToPeer(Peer, message.Kind, message.Payload) is not null))
+                    Log.Notice($"A queued {message.Kind} of {message.Queued:o} for peer {Peer.Id} '{Peer.Description.FirstText()}' was dropped: its rights changed, and it may no longer be sent it.",
+                               "ocpp", "peers", "rights");
 
         }
 
@@ -328,6 +395,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (NextHop == NetworkingNode_Id.Broadcast || NextHop == NetworkingNode_Id.Zero)
                 return null;
 
+            // A back end this node dialled - or one that dialled it, written
+            // down as a connection of a peer: held to the rights of its peer.
+            if (PeerOfNextHop(NextHop) is PeerEntry peer)
+                return WhyNotSentToPeer(peer, Action, Payload);
+
             IEnumerable<IMessageConnection> connections = [
                 .. StationServers.SelectMany(server => server.GetConnectionsFor(NextHop)),
                 .. new[] { ocppSshServer, ocppSshServer16 }.OfType<OCPPSshServer>().SelectMany(server => server.GetConnectionsFor(NextHop))
@@ -338,6 +410,55 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     return why;
 
             return null;
+
+        }
+
+        #endregion
+
+        #region (protected) PeerOfNextHop(NextHop) / WhyNotSentToPeer(Peer, Action, Payload)
+
+        /// <summary>
+        /// The peer whose connection the given next hop is - what this node
+        /// sends a back end goes to the name of its connection
+        /// (<see cref="WWCPNode.NextHopOf(ConnectionEntry)"/>) -, or null.
+        /// </summary>
+        /// <param name="NextHop">The node a message goes to next.</param>
+        protected PeerEntry? PeerOfNextHop(NetworkingNode_Id NextHop)
+        {
+
+            if (Connections is not ConnectionStore store)
+                return null;
+
+            foreach (var connection in store.Connections)
+                if (NextHopOf(connection) == NextHop)
+                    return store.PeerOf(connection.Id);
+
+            return null;
+
+        }
+
+        /// <summary>
+        /// Why the given message may not be sent to the given peer - by its
+        /// rights, and by what goes to the primary alone: an Authorize asks the
+        /// owner of a session, whatever a secondary's list says
+        /// (Node-Connections-Concept.md, section 3.6.5) -, or null.
+        /// </summary>
+        /// <param name="Peer">The peer.</param>
+        /// <param name="Action">The action, as on the wire.</param>
+        /// <param name="Payload">What it carries, where it is JSON; null otherwise.</param>
+        protected String? WhyNotSentToPeer(PeerEntry  Peer,
+                                           String     Action,
+                                           JObject?   Payload)
+        {
+
+            if (Peer.Role != PeerRole.Primary && Action == "Authorize")
+            {
+                var why = $"an Authorize goes to the primary alone, and peer {Peer.Id} '{Peer.Description.FirstText()}' is a {Peer.Role}";
+                Log.Warning($"{Action} over {ConnectionUse.OCPP} was not sent: {why}.", "ocpp", "peers", "rights");
+                return why;
+            }
+
+            return WhyMayNotSend(Peer, ConnectionUse.OCPP, Action, Payload);
 
         }
 
