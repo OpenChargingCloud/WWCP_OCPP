@@ -18,6 +18,7 @@
 #region Usings
 
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
 
@@ -56,8 +57,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         /// <param name="Status">How it goes.</param>
         /// <param name="LogRequestId">The id of the GetLog request it belongs to.</param>
+        /// <param name="Destination">The back end that asked for it; null for the CSMS.</param>
         Task SendLogStatus(UploadLogStatus    Status,
                            Int32?             LogRequestId,
+                           SourceRouting?     Destination         = null,
                            CancellationToken  CancellationToken   = default);
 
         /// <summary>
@@ -66,8 +69,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         /// <param name="Status">How it goes.</param>
         /// <param name="UpdateFirmwareRequestId">The id of the UpdateFirmware request it belongs to.</param>
+        /// <param name="Destination">The back end that asked for it; null for the CSMS.</param>
         Task SendFirmwareStatus(FirmwareStatus     Status,
                                 Int32?             UpdateFirmwareRequestId,
+                                SourceRouting?     Destination         = null,
                                 CancellationToken  CancellationToken   = default);
 
     }

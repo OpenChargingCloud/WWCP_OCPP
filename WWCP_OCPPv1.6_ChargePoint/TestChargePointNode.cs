@@ -719,34 +719,38 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         public Task SendLogStatus(UploadLogStatus    Status,
                                   Int32?             LogRequestId,
+                                  SourceRouting?     Destination         = null,
                                   CancellationToken  CancellationToken   = default)
 
-            => this.SendLogStatusNotification(Status, LogRequestId, CancellationToken: CancellationToken);
+            => this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
 
         /// <summary>
         /// Tell the central system how the upload of the diagnostics goes.
         /// </summary>
         public Task SendDiagnosticsStatus(DiagnosticsStatus  Status,
+                                          SourceRouting?     Destination         = null,
                                           CancellationToken  CancellationToken   = default)
 
-            => this.SendDiagnosticsStatusNotification(Status, CancellationToken: CancellationToken);
+            => this.SendDiagnosticsStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
 
         /// <summary>
         /// Tell the central system how the download of a firmware image goes.
         /// </summary>
         public Task SendFirmwareStatus(FirmwareStatus     Status,
+                                       SourceRouting?     Destination         = null,
                                        CancellationToken  CancellationToken   = default)
 
-            => this.SendFirmwareStatusNotification(Status, CancellationToken: CancellationToken);
+            => this.SendFirmwareStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
 
         /// <summary>
         /// Tell the central system how the download of a signed firmware image goes.
         /// </summary>
         public Task SendSignedFirmwareStatus(FirmwareStatus     Status,
                                              Int32?             UpdateRequestId,
+                                             SourceRouting?     Destination         = null,
                                              CancellationToken  CancellationToken   = default)
 
-            => this.SendSignedFirmwareStatusNotification(Status, UpdateRequestId: UpdateRequestId, CancellationToken: CancellationToken);
+            => this.SendSignedFirmwareStatusNotification(Status, UpdateRequestId: UpdateRequestId, Destination: Destination, CancellationToken: CancellationToken);
 
         #endregion
 

@@ -812,6 +812,118 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
         #endregion
 
+
+        #region HowALogGoes_IsToldToWhoAskedForIt / OCPP1_6_HowALogGoes_IsToldToWhoAskedForIt
+
+        /// <summary>
+        /// The node a status notification goes to next, as the send gate sees
+        /// it - kept back there, since no back end is connected here.
+        /// </summary>
+        private static Func<NetworkingNode_Id, String, JObject?, String?> Into(List<NetworkingNode_Id> NextHops, String Action)
+
+            => (nextHop, action, payload) => {
+
+                   if (action == Action)
+                       lock (NextHops)
+                           NextHops.Add(nextHop);
+
+                   return "kept back by the test";
+
+               };
+
+        /// <summary>
+        /// A second back end asks for the log: how the upload goes is told to
+        /// that back end, not to the CSMS (EVQITransport section 11.4.3).
+        /// </summary>
+        [Test]
+        public async Task HowALogGoes_IsToldToWhoAskedForIt()
+        {
+
+            await Enrolled();
+
+            Transfers.FileProvider = (request, cancellationToken)
+                => Task.FromResult<FileToUpload?>(new FileToUpload(new MemoryStream(RandomNumberGenerator.GetBytes(5000)), "asked.tar.gz"));
+
+            var node     = station!.OCPPv2_1Node as OCPPv2_1.CS.TestChargingStationNode;
+            Assert.That(node, Is.Not.Null);
+
+            var asker    = NetworkingNode_Id.Parse("csms-2");
+            var nextHops = new List<NetworkingNode_Id>();
+
+            node!.OCPP.OUT.SendGate = Into(nextHops, "LogStatusNotification");
+
+            var response = await ((OCPPv2_1.IFileTransferNode) node).GetLogProcessor!(
+                                     Timestamp.Now,
+                                     node,
+                                     null!,
+                                     new OCPPv2_1.CSMS.GetLogRequest(
+                                         SourceRouting.To(node.Id),
+                                         42,
+                                         OCPPv2_1.LogType.DiagnosticsLog,
+                                         new OCPPv2_1.LogParameters(org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse(URL("/upload/"))),
+                                         NetworkPath: NetworkPath.From(asker)
+                                     ),
+                                     CancellationToken.None
+                                 );
+
+            Assert.That(response.Status, Is.EqualTo(OCPPv2_1.LogStatus.Accepted));
+
+            await Transfers.Upload;
+            await Until(() => { lock (nextHops) return nextHops.Count >= 2; });
+
+            lock (nextHops)
+                Assert.That(nextHops, Is.Not.Empty.And.All.EqualTo(asker),
+                            "how the upload goes was told to another than who asked for it");
+
+        }
+
+        /// <summary>
+        /// The same over OCPP 1.6.
+        /// </summary>
+        [Test]
+        public async Task OCPP1_6_HowALogGoes_IsToldToWhoAskedForIt()
+        {
+
+            await Enrolled();
+
+            Transfers.FileProvider = (request, cancellationToken)
+                => Task.FromResult<FileToUpload?>(new FileToUpload(new MemoryStream(RandomNumberGenerator.GetBytes(5000)), "asked.tar.gz"));
+
+            var node     = station!.OCPPv1_6Node as OCPPv1_6.TestChargePointNode;
+            Assert.That(node, Is.Not.Null);
+
+            var asker    = NetworkingNode_Id.Parse("central-system-2");
+            var nextHops = new List<NetworkingNode_Id>();
+
+            node!.OCPP.OUT.SendGate = Into(nextHops, "LogStatusNotification");
+
+            var response = await ((OCPPv1_6.IFileTransferNode) node).GetLogProcessor!(
+                                     Timestamp.Now,
+                                     node,
+                                     null!,
+                                     new OCPPv1_6.CS.GetLogRequest(
+                                         SourceRouting.To(node.Id),
+                                         OCPPv1_6.LogTypes.SecurityLog,
+                                         43,
+                                         new OCPPv1_6.LogParameters(org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse(URL("/upload/"))),
+                                         NetworkPath: NetworkPath.From(asker)
+                                     ),
+                                     CancellationToken.None
+                                 );
+
+            Assert.That(response.Status, Is.EqualTo(OCPPv1_6.LogStatus.Accepted));
+
+            await Transfers.Upload;
+            await Until(() => { lock (nextHops) return nextHops.Count >= 2; });
+
+            lock (nextHops)
+                Assert.That(nextHops, Is.Not.Empty.And.All.EqualTo(asker),
+                            "how the upload goes was told to another than who asked for it");
+
+        }
+
+        #endregion
+
     }
 
 }

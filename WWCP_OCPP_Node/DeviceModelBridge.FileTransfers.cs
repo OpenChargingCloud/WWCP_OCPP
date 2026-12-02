@@ -17,6 +17,7 @@
 
 #region Usings
 
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.SecureShell;
 
@@ -130,13 +131,29 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (Node is not OCPPv2_1.IFileTransferNode fileTransferNode)
                 return;
 
+            // How it goes is told to the back end that asked, not to the CSMS
+            // whoever asked (EVQITransport section 11.4.3).
             fileTransferNode.GetLogProcessor          = (timestamp, sender, connection, request, cancellationToken)
-                                                            => GetLog        (request, status => fileTransferNode.SendLogStatus     (status, request.LogRequestId),            cancellationToken);
+                                                            => GetLog        (request, status => fileTransferNode.SendLogStatus     (status, request.LogRequestId,            BackTo(request.NetworkPath)), cancellationToken);
 
             fileTransferNode.UpdateFirmwareProcessor  = (timestamp, sender, connection, request, cancellationToken)
-                                                            => UpdateFirmware(request, status => fileTransferNode.SendFirmwareStatus(status, request.UpdateFirmwareRequestId), cancellationToken);
+                                                            => UpdateFirmware(request, status => fileTransferNode.SendFirmwareStatus(status, request.UpdateFirmwareRequestId, BackTo(request.NetworkPath)), cancellationToken);
 
         }
+
+        #endregion
+
+        #region (private static) BackTo(Path)
+
+        /// <summary>
+        /// The way back to whoever sent a request: null - to the CSMS - where
+        /// its source is not known.
+        /// </summary>
+        private static SourceRouting? BackTo(NetworkPath Path)
+
+            => Path.Source.IsNullOrEmpty
+                   ? null
+                   : SourceRouting.To(Path.Source);
 
         #endregion
 

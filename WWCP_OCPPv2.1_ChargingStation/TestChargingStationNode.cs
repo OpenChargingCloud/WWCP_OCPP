@@ -158,18 +158,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         public Task SendLogStatus(UploadLogStatus    Status,
                                   Int32?             LogRequestId,
+                                  SourceRouting?     Destination         = null,
                                   CancellationToken  CancellationToken   = default)
 
-            => this.SendLogStatusNotification(Status, LogRequestId, CancellationToken: CancellationToken);
+            => this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
 
         /// <summary>
         /// Tell the CSMS how the download of a firmware image goes.
         /// </summary>
         public Task SendFirmwareStatus(FirmwareStatus     Status,
                                        Int32?             UpdateFirmwareRequestId,
+                                       SourceRouting?     Destination         = null,
                                        CancellationToken  CancellationToken   = default)
 
-            => this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, CancellationToken: CancellationToken);
+            => this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, Destination: Destination, CancellationToken: CancellationToken);
 
         #endregion
 

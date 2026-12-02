@@ -462,14 +462,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
-        #region (private) BackEndOf(Connection) / IsABackEnd(Node, Name)
+        #region (protected) BackEndOf(Connection) / (private) IsABackEnd(Node, Name)
 
         /// <summary>
         /// The connection of this node the given one is: one the other end
         /// made and was let in as, or one this node made - or null, for a
-        /// charging station.
+        /// charging station connected to this node.
         /// </summary>
-        private ConnectionEntry? BackEndOf(IMessageConnection Connection)
+        protected ConnectionEntry? BackEndOf(IMessageConnection Connection)
         {
 
             if (Connection.TryGetCustomData(InboundConnectionKey) is String inboundId)

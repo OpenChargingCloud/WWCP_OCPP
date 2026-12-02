@@ -58,16 +58,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return;
 
             fileTransferNode.GetLogProcessor                = (timestamp, sender, connection, request, cancellationToken)
-                                                                  => GetLog              (request, status => fileTransferNode.SendLogStatus           (status, request.LogRequestId),    cancellationToken);
+                                                                  => GetLog              (request, status => fileTransferNode.SendLogStatus           (status, request.LogRequestId,    BackTo(request.NetworkPath)), cancellationToken);
 
             fileTransferNode.GetDiagnosticsProcessor        = (timestamp, sender, connection, request, cancellationToken)
-                                                                  => GetDiagnostics      (request, status => fileTransferNode.SendDiagnosticsStatus   (status),                          cancellationToken);
+                                                                  => GetDiagnostics      (request, status => fileTransferNode.SendDiagnosticsStatus   (status,                          BackTo(request.NetworkPath)), cancellationToken);
 
             fileTransferNode.UpdateFirmwareProcessor        = (timestamp, sender, connection, request, cancellationToken)
-                                                                  => UpdateFirmware      (request, status => fileTransferNode.SendFirmwareStatus      (status),                          cancellationToken);
+                                                                  => UpdateFirmware      (request, status => fileTransferNode.SendFirmwareStatus      (status,                          BackTo(request.NetworkPath)), cancellationToken);
 
             fileTransferNode.SignedUpdateFirmwareProcessor  = (timestamp, sender, connection, request, cancellationToken)
-                                                                  => SignedUpdateFirmware(request, status => fileTransferNode.SendSignedFirmwareStatus(status, request.UpdateRequestId), cancellationToken);
+                                                                  => SignedUpdateFirmware(request, status => fileTransferNode.SendSignedFirmwareStatus(status, request.UpdateRequestId, BackTo(request.NetworkPath)), cancellationToken);
 
         }
 

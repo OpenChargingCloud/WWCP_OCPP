@@ -91,11 +91,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
         /// </summary>
         public Task SendLogStatus(UploadLogStatus    Status,
                                   Int32?             LogRequestId,
+                                  SourceRouting?     Destination         = null,
                                   CancellationToken  CancellationToken   = default)
 
             => OCPP.OUT.LogStatusNotification(
                    new CS.LogStatusNotificationRequest(
-                       SourceRouting.CSMS,
+                       Destination ?? SourceRouting.CSMS,
                        Status,
                        LogRequestId,
                        RequestId:          OCPP.NextRequestId,
@@ -112,9 +113,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
         /// </summary>
         public Task SendFirmwareStatus(FirmwareStatus     Status,
                                        Int32?             UpdateFirmwareRequestId,
+                                       SourceRouting?     Destination         = null,
                                        CancellationToken  CancellationToken   = default)
 
-            => this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, CancellationToken: CancellationToken);
+            => this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, Destination: Destination, CancellationToken: CancellationToken);
 
         #endregion
 

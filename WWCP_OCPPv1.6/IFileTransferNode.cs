@@ -18,6 +18,7 @@
 #region Usings
 
 using cloud.charging.open.protocols.OCPPv1_6.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
 
@@ -64,6 +65,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         Task SendLogStatus(UploadLogStatus    Status,
                            Int32?             LogRequestId,
+                           SourceRouting?     Destination         = null,
                            CancellationToken  CancellationToken   = default);
 
         /// <summary>
@@ -71,6 +73,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// DiagnosticsStatusNotification.
         /// </summary>
         Task SendDiagnosticsStatus(DiagnosticsStatus  Status,
+                                   SourceRouting?     Destination         = null,
                                    CancellationToken  CancellationToken   = default);
 
         /// <summary>
@@ -78,6 +81,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// a FirmwareStatusNotification.
         /// </summary>
         Task SendFirmwareStatus(FirmwareStatus     Status,
+                                SourceRouting?     Destination         = null,
                                 CancellationToken  CancellationToken   = default);
 
         /// <summary>
@@ -86,6 +90,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         Task SendSignedFirmwareStatus(FirmwareStatus     Status,
                                       Int32?             UpdateRequestId,
+                                      SourceRouting?     Destination         = null,
                                       CancellationToken  CancellationToken   = default);
 
     }
