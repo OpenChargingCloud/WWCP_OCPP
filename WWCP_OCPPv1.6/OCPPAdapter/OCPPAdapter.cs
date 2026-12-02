@@ -127,19 +127,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         #region NextRequestId
 
         /// <summary>
-        /// Return a new unique request identification.
+        /// Return a new unique request identification: the one the counter was
+        /// incremented to by this call, not whatever it says by the time it is
+        /// read again - two requests made at once would get the same.
         /// </summary>
         public Request_Id NextRequestId
-        {
-            get
-            {
 
-                Interlocked.Increment(ref internalRequestId);
-
-                return Request_Id.Parse(internalRequestId.ToString());
-
-            }
-        }
+            => Request_Id.Parse(Interlocked.Increment(ref internalRequestId).ToString());
 
         #endregion
 
