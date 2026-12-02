@@ -22,6 +22,9 @@ using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.Node.Logins;
+using cloud.charging.open.protocols.WWCP.Node.Connections;
+using cloud.charging.open.protocols.WWCP.Node.Serving;
 using cloud.charging.open.protocols.OCPPv2_1.CS;
 
 #endregion
@@ -266,6 +269,235 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
                 Assert.That(Covered(support, Deciding("TriggerMessage",  JObject.Parse("""{ "requestedMessage": "Heartbeat" }"""))!),        Is.False);
                 Assert.That(Covered(support, Deciding("SetVariables",    null)!),                                                            Is.False);
                 Assert.That(Covered(support, Deciding("RequestStartTransaction", null)!),                                                    Is.False);
+            });
+
+        }
+
+        #endregion
+
+        #region Presets of the peer roles
+
+        private static String? Asks (RightsProfile Profile, String Action, String? Payload = null)
+            => Profile.WhyNot(OCPPActionPermissions.All, Action, Payload is null ? null : JObject.Parse(Payload), MessageDirection.In);
+
+        private static String? IsTold(RightsProfile Profile, String Action, String? Payload = null)
+            => Profile.WhyNot(OCPPActionPermissions.All, Action, Payload is null ? null : JObject.Parse(Payload), MessageDirection.Out);
+
+        /// <summary>
+        /// One preset per role of a peer but Custom, by the ids
+        /// Node-Connections-Concept.md section 3.6.2 gives them - and the
+        /// primary's is everything.
+        /// </summary>
+        [Test]
+        public void ThePeerPresets_AreOnePerRole()
+        {
+
+            Assert.Multiple(() => {
+
+                Assert.That(OCPPActionPermissions.PeerPresets.Select(preset => preset.Id),
+                            Is.EqualTo(new[] { "peer.primary", "peer.successor", "peer.observer", "peer.energyManager", "peer.service" }));
+
+                Assert.That(OCPPActionPermissions.PeerPresets.Select(preset => preset.Protocol).Distinct(),
+                            Is.EqualTo(new[] { ConnectionUse.OCPP }));
+
+                Assert.That(Asks  (OCPPActionPermissions.PeerPrimary, "Reset", """{ "type": "Immediate" }"""), Is.Null);
+                Assert.That(IsTold(OCPPActionPermissions.PeerPrimary, "Authorize"),                             Is.Null);
+
+                // Not among the login's presets: written to no logins file.
+                Assert.That(OCPPActionPermissions.Presets.Intersect(OCPPActionPermissions.PeerPresets), Is.Empty);
+
+            });
+
+        }
+
+        /// <summary>
+        /// A successor is told what the station reports, as copies - but asked
+        /// for no Authorize, which goes to the owner -, reads, and installs its
+        /// own; it sets nothing and resets nothing.
+        /// </summary>
+        [Test]
+        public void ASuccessor_IsToldWhatIsReported_ButNoAuthorize()
+        {
+
+            var successor = OCPPActionPermissions.PeerSuccessor;
+
+            Assert.Multiple(() => {
+                Assert.That(IsTold(successor, "StatusNotification"),        Is.Null);
+                Assert.That(IsTold(successor, "SecurityEventNotification"), Is.Null);
+                Assert.That(IsTold(successor, "TransactionEvent"),          Is.Null);
+                Assert.That(IsTold(successor, "StartTransaction"),          Is.Null);
+                Assert.That(IsTold(successor, "SignCertificate"),           Is.Null);
+                Assert.That(IsTold(successor, "Authorize"),                 Is.Not.Null);
+                Assert.That(Asks  (successor, "GetVariables"),              Is.Null);
+                Assert.That(Asks  (successor, "GetLog"),                    Is.Null);
+                Assert.That(Asks  (successor, "TriggerMessage", """{ "requestedMessage": "Heartbeat" }"""), Is.Null);
+                Assert.That(Asks  (successor, "InstallCertificate", """{ "certificateType": "CSMSRootCertificate" }"""), Is.Null);
+                Assert.That(Asks  (successor, "SetVariables"),              Is.Not.Null);
+                Assert.That(Asks  (successor, "RequestStartTransaction"),   Is.Not.Null);
+            });
+
+        }
+
+        /// <summary>
+        /// An observer is told status, security events and the transactions -
+        /// no Authorize - and may ask nothing, not even to read.
+        /// </summary>
+        [Test]
+        public void AnObserver_IsToldAndAsksNothing()
+        {
+
+            var observer = OCPPActionPermissions.PeerObserver;
+
+            Assert.Multiple(() => {
+                Assert.That(IsTold(observer, "BootNotification"),          Is.Null);
+                Assert.That(IsTold(observer, "StatusNotification"),        Is.Null);
+                Assert.That(IsTold(observer, "SecurityEventNotification"), Is.Null);
+                Assert.That(IsTold(observer, "MeterValues"),               Is.Null);
+                Assert.That(IsTold(observer, "Authorize"),                 Is.Not.Null);
+                Assert.That(IsTold(observer, "SignCertificate"),           Is.Not.Null);
+                Assert.That(Asks  (observer, "GetVariables"),              Is.Not.Null);
+                Assert.That(Asks  (observer, "TriggerMessage", """{ "requestedMessage": "StatusNotification" }"""), Is.Not.Null);
+            });
+
+        }
+
+        /// <summary>
+        /// An energy manager is told status and meter values and asks for the
+        /// composite schedule; until the catalogue knows qualifiers it sets no
+        /// charging profile at all - not even its own external constraints.
+        /// </summary>
+        [Test]
+        public void AnEnergyManager_ReadsItsLimits_AndSetsNoProfileWithoutQualifiers()
+        {
+
+            var energyManager = OCPPActionPermissions.PeerEnergyManager;
+
+            Assert.Multiple(() => {
+                Assert.That(IsTold(energyManager, "MeterValues"),          Is.Null);
+                Assert.That(IsTold(energyManager, "StatusNotification"),   Is.Null);
+                Assert.That(IsTold(energyManager, "NotifyChargingLimit"),  Is.Null);
+                Assert.That(IsTold(energyManager, "TransactionEvent"),     Is.Not.Null);
+                Assert.That(Asks  (energyManager, "GetCompositeSchedule"), Is.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile", """{ "chargingProfile": { "chargingProfilePurpose": "TxProfile" } }"""), Is.Not.Null);
+                Assert.That(Asks  (energyManager, "SetChargingProfile", """{ "chargingProfile": { "chargingProfilePurpose": "ChargingStationExternalConstraints" } }"""), Is.Not.Null);
+            });
+
+        }
+
+        /// <summary>
+        /// A service back end asks for the log, the base report and variables,
+        /// and is told of the log and the report it asked for - nothing of the
+        /// station's status.
+        /// </summary>
+        [Test]
+        public void AService_AsksForDiagnostics_AndIsToldOnlyOfThem()
+        {
+
+            var service = OCPPActionPermissions.PeerService;
+
+            Assert.Multiple(() => {
+                Assert.That(Asks  (service, "GetLog"),                 Is.Null);
+                Assert.That(Asks  (service, "GetBaseReport"),          Is.Null);
+                Assert.That(Asks  (service, "GetVariables"),           Is.Null);
+                Assert.That(Asks  (service, "SetVariables"),           Is.Not.Null);
+                Assert.That(Asks  (service, "Reset", """{ "type": "OnIdle" }"""), Is.Not.Null);
+                Assert.That(IsTold(service, "LogStatusNotification"),  Is.Null);
+                Assert.That(IsTold(service, "NotifyReport"),           Is.Null);
+                Assert.That(IsTold(service, "StatusNotification"),     Is.Not.Null);
+                Assert.That(IsTold(service, "TransactionEvent"),       Is.Not.Null);
+            });
+
+        }
+
+        #endregion
+
+        #region WhyPrimaryOnly
+
+        /// <summary>
+        /// A reset, the availability, the firmware, the network and the trust
+        /// in others are the primary's alone; reading is not.
+        /// </summary>
+        [Test]
+        public void WhatOnlyThePrimaryDoes_IsSaidWhy()
+        {
+
+            Assert.Multiple(() => {
+
+                foreach (var action in new[] { "Reset", "ChangeAvailability", "UpdateFirmware", "SignedUpdateFirmware", "SetNetworkProfile",
+                                               "DeleteCertificate", "AddSignerRole", "SetSignaturePolicy", "InstallSSHKey" })
+                    Assert.That(OCPPActionPermissions.WhyPrimaryOnly(action, null), Does.Contain(action), action);
+
+                foreach (var action in new[] { "GetVariables", "GetLog", "TriggerMessage", "GetCompositeSchedule", "SetChargingProfile", "CertificateSigned" })
+                    Assert.That(OCPPActionPermissions.WhyPrimaryOnly(action, null), Is.Null, action);
+
+            });
+
+        }
+
+        /// <summary>
+        /// A certificate is installed by the primary alone - but for the root
+        /// certificate of a CSMS, in OCPP 2.1 and 1.6, which a successor
+        /// installs as its own.
+        /// </summary>
+        [Test]
+        public void ACSMSRootCertificate_IsNotThePrimarysAlone()
+        {
+
+            Assert.Multiple(() => {
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("InstallCertificate", JObject.Parse("""{ "certificateType": "CSMSRootCertificate" }""")),          Is.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("InstallCertificate", JObject.Parse("""{ "certificateType": "CentralSystemRootCertificate" }""")), Is.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("InstallCertificate", JObject.Parse("""{ "certificateType": "ManufacturerRootCertificate" }""")),  Is.Not.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("InstallCertificate", JObject.Parse("""{ "certificateType": 1 }""")),                              Is.Not.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("InstallCertificate", null),                                                                      Is.Not.Null);
+            });
+
+        }
+
+        /// <summary>
+        /// A setting of the station's security is the primary's - in OCPP 2.1
+        /// by component and variable, in 1.6 by key -; any other is not, and
+        /// one whose payload is not read is.
+        /// </summary>
+        [Test]
+        public void ASecuritySetting_IsThePrimarysAlone()
+        {
+
+            static String? Sets(String Component, String Variable)
+                => OCPPActionPermissions.WhyPrimaryOnly("SetVariables", JObject.Parse($$"""{ "setVariableData": [ { "attributeValue": "1", "component": { "name": "{{Component}}" }, "variable": { "name": "{{Variable}}" } } ] }"""));
+
+            Assert.Multiple(() => {
+
+                Assert.That(Sets("SecurityCtrlr",   "BasicAuthPassword"),            Is.Not.Null);
+                Assert.That(Sets("OCPPCommCtrlr",   "NetworkConfigurationPriority"), Is.Not.Null);
+                Assert.That(Sets("OCPPCommCtrlr",   "HeartbeatInterval"),            Is.Null);
+                Assert.That(Sets("SampledDataCtrlr","TxUpdatedInterval"),            Is.Null);
+
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("SetVariables", JObject.Parse("""{ "setVariableData": [ { "attributeValue": "1" } ] }""")), Is.Not.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("SetVariables", null),                                                                    Is.Not.Null);
+
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("ChangeConfiguration", JObject.Parse("""{ "key": "SecurityProfile", "value": "2" }""")),    Is.Not.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("ChangeConfiguration", JObject.Parse("""{ "key": "HeartbeatInterval", "value": "60" }""")), Is.Null);
+                Assert.That(OCPPActionPermissions.WhyPrimaryOnly("ChangeConfiguration", null),                                                              Is.Not.Null);
+
+            });
+
+        }
+
+        /// <summary>
+        /// No preset of a secondary names what is the primary's alone by
+        /// itself: the hard rule and the presets say the same.
+        /// </summary>
+        [Test]
+        public void NoPresetOfASecondary_AllowsWhatIsThePrimarysAlone()
+        {
+
+            Assert.Multiple(() => {
+
+                foreach (var preset in OCPPActionPermissions.PeerPresets.Where(preset => preset != OCPPActionPermissions.PeerPrimary))
+                    foreach (var entry in OCPPActionPermissions.All.Where(entry => OCPPActionPermissions.WhyPrimaryOnly(entry.Action, null) is not null &&
+                                                                                   entry.Action is not "InstallCertificate" and not "SetVariables" and not "ChangeConfiguration"))
+                        Assert.That(Covered(preset.Inbound, entry), Is.False, $"{preset.Id} allows {entry.Action}.");
+
             });
 
         }

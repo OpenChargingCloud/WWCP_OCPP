@@ -17,6 +17,8 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.WWCP;
@@ -327,6 +329,228 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public static IReadOnlyList<RightsProfile> Presets { get; }
             = [ ReadOnly, Support ];
+
+        #endregion
+
+        #region Presets of the peer roles
+
+        // What a station reports of itself, whoever it is connected to: a
+        // peer is told who the station is, and hears its heartbeat.
+        private const String ItsBootAndHeartbeat = "station:read";
+
+        // A transaction as the copies of it go: the station's messages of a
+        // session - without Authorize, which goes to the owner alone.
+        private static readonly String[] copiesOfTransactions = [
+                                                                    "TransactionEvent",
+                                                                    "StartTransaction",
+                                                                    "StopTransaction",
+                                                                    "MeterValues"
+                                                                ];
+
+        /// <summary>
+        /// "peer.primary": the back end in charge - everything both ways, as
+        /// far as its connection role lets it (EVQITransport section 6).
+        /// </summary>
+        public static RightsProfile PeerPrimary { get; }
+
+            = new ("peer.primary",
+                   "Primary",
+                   ConnectionUse.OCPP,
+                   [ RightsProfile.Everything ],
+                   [ RightsProfile.Everything ],
+                   I18NString.Create("The back end in charge of the station: everything, both ways."));
+
+        /// <summary>
+        /// "peer.successor": the back end taking over - what the station
+        /// reports, as copies, but no Authorize; it reads, triggers what is
+        /// answered to itself, asks for the log, and installs its own client
+        /// certificate and its own CSMS root CA (EVQITransport section 11.3.4).
+        /// </summary>
+        /// <remarks>
+        /// That the certificate and the root CA are its own, and that what it
+        /// triggers is answered to itself, is no list's to say: the conditions
+        /// of the node's part of round 6 say it.
+        /// </remarks>
+        public static RightsProfile PeerSuccessor { get; }
+
+            = new ("peer.successor",
+                   "Successor",
+                   ConnectionUse.OCPP,
+                   [ "*:read", "TriggerMessage", "ExtendedTriggerMessage", "CertificateSigned", "InstallCertificate" ],
+                   [ "*:read", .. copiesOfTransactions, "SignCertificate" ],
+                   I18NString.Create("The back end taking over: what the station reports as copies, reading, and its own certificates."));
+
+        /// <summary>
+        /// "peer.observer": a back end that watches - status, security events,
+        /// monitoring and the transactions as copies - and asks nothing.
+        /// </summary>
+        public static RightsProfile PeerObserver { get; }
+
+            = new ("peer.observer",
+                   "Observer",
+                   ConnectionUse.OCPP,
+                   [ ],
+                   [ ItsBootAndHeartbeat, "state:read", "security:read", "monitoring:read", .. copiesOfTransactions ],
+                   I18NString.Create("A back end that watches the station: status, security events, monitoring and the transactions, and asks nothing."));
+
+        /// <summary>
+        /// "peer.energyManager": the limits of the site - the status and the
+        /// meter values of the station, its own external-constraint profiles
+        /// and the composite schedule.
+        /// </summary>
+        /// <remarks>
+        /// "SetChargingProfile:ChargingStationExternalConstraints" grants
+        /// nothing until the catalogue knows qualifiers (the node's part of
+        /// round 6): until then an energy manager sets no profile.
+        /// </remarks>
+        public static RightsProfile PeerEnergyManager { get; }
+
+            = new ("peer.energyManager",
+                   "Energy manager",
+                   ConnectionUse.OCPP,
+                   [ "SetChargingProfile:ChargingStationExternalConstraints", "ClearChargingProfile:ChargingStationExternalConstraints", "GetCompositeSchedule" ],
+                   [ ItsBootAndHeartbeat, "state:read", "MeterValues", "power:read" ],
+                   I18NString.Create("The energy management of the site: status and meter values, its own external limits and the composite schedule."));
+
+        /// <summary>
+        /// "peer.service": a back end dialled on demand for diagnostics - the
+        /// log, the base report and variables - and told nothing but what it
+        /// asked for.
+        /// </summary>
+        public static RightsProfile PeerService { get; }
+
+            = new ("peer.service",
+                   "Service",
+                   ConnectionUse.OCPP,
+                   [ "GetLog", "GetDiagnostics", "GetBaseReport", "GetVariables", "GetConfiguration" ],
+                   [ ItsBootAndHeartbeat, "LogStatusNotification", "DiagnosticsStatusNotification", "NotifyReport" ],
+                   I18NString.Create("A service back end dialled on demand: the log, the base report and variables."));
+
+        /// <summary>
+        /// The presets of the roles of a peer (EVQITransport section 11.3.3,
+        /// Node-Connections-Concept.md section 3.6.2): one per role, but Custom,
+        /// which takes the lists of its own.
+        /// </summary>
+        public static IReadOnlyList<RightsProfile> PeerPresets { get; }
+            = [ PeerPrimary, PeerSuccessor, PeerObserver, PeerEnergyManager, PeerService ];
+
+        #endregion
+
+        #region WhyPrimaryOnly(Action, Payload)
+
+        // What only the primary does to a station, whatever a list says
+        // (EVQITransport sections 11.3.3 and 11.4.4, Node-Connections-Concept.md
+        // section 3.6.3): its availability, its resets, its firmware, its
+        // network, its certificates and the trust in others.
+        private static readonly HashSet<String> thePrimarysAlone = new (StringComparer.Ordinal) {
+            "ChangeAvailability",
+            "Reset",
+            "UpdateFirmware",
+            "SignedUpdateFirmware",
+            "PublishFirmware",
+            "UnpublishFirmware",
+            "SetNetworkProfile",
+            "DeleteCertificate",
+            "AddSignerRole",
+            "UpdateSignerRole",
+            "DeleteSignerRole",
+            "SetSignaturePolicy",
+            "InstallSSHKey",
+            "DeleteSSHKey"
+        };
+
+        // The root CA of a CSMS: the one certificate a successor installs, its own.
+        private static readonly HashSet<String> rootsOfACSMS = new (StringComparer.Ordinal) {
+            "CSMSRootCertificate",           // OCPP 2.1
+            "CentralSystemRootCertificate"   // OCPP 1.6
+        };
+
+        // The settings of a station's security: OCPP 2.1 by component, and by
+        // component and variable; OCPP 1.6 by key.
+        private static readonly HashSet<String> securityComponents21 = new (StringComparer.OrdinalIgnoreCase) {
+            "SecurityCtrlr"
+        };
+
+        private static readonly HashSet<(String Component, String Variable)> securityVariables21 = [
+            ("OCPPCommCtrlr", "NetworkConfigurationPriority"),
+            ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts")
+        ];
+
+        private static readonly HashSet<String> securityKeys16 = new (StringComparer.OrdinalIgnoreCase) {
+            "SecurityProfile",
+            "AuthorizationKey",
+            "AdditionalRootCertificateCheck",
+            "CpoName"
+        };
+
+        private static String? TextAt(JToken? Token)
+            => Token is JValue { Type: JTokenType.String } value ? value.Value as String : null;
+
+        /// <summary>
+        /// Why the given request is the primary's alone - whatever the rights
+        /// of a secondary say -, or null where a secondary may be allowed it.
+        /// </summary>
+        /// <remarks>
+        /// Asked of what a peer asks of this node, before its rights: a
+        /// secondary never resets a station, changes its availability, its
+        /// firmware, its network or its security, nor the trust in others. The
+        /// one exception is a CSMS root certificate, which a successor installs
+        /// as its own - that it is its own is the condition's to say. A
+        /// SetVariables or ChangeConfiguration whose payload is not read is the
+        /// primary's: what it sets can not be told.
+        /// </remarks>
+        /// <param name="Action">The action, as on the wire.</param>
+        /// <param name="Payload">What it carries; null where it is not JSON.</param>
+        public static String? WhyPrimaryOnly(String    Action,
+                                             JObject?  Payload)
+        {
+
+            if (thePrimarysAlone.Contains(Action))
+                return $"{Action} is the primary's alone.";
+
+            switch (Action)
+            {
+
+                case "InstallCertificate":
+                    return TextAt(Payload?["certificateType"]) is String type && rootsOfACSMS.Contains(type)
+                               ? null
+                               : "InstallCertificate is the primary's alone, but for the root certificate of a CSMS.";
+
+                case "SetVariables":
+                    if (Payload?["setVariableData"] is not JArray settings)
+                        return "SetVariables is the primary's alone where what it sets is not read.";
+
+                    foreach (var setting in settings)
+                    {
+
+                        var component = TextAt(setting?["component"]?["name"]);
+                        var variable  = TextAt(setting?["variable"]?["name"]);
+
+                        if (component is null || variable is null)
+                            return "SetVariables is the primary's alone where what it sets is not read.";
+
+                        if (securityComponents21.Contains(component) ||
+                            securityVariables21.Any(security => String.Equals(security.Component, component, StringComparison.OrdinalIgnoreCase) &&
+                                                                String.Equals(security.Variable,  variable,  StringComparison.OrdinalIgnoreCase)))
+                            return $"SetVariables of {component}.{variable} is the primary's alone: it is of the station's security.";
+
+                    }
+
+                    return null;
+
+                case "ChangeConfiguration":
+                    if (TextAt(Payload?["key"]) is not String key)
+                        return "ChangeConfiguration is the primary's alone where what it sets is not read.";
+
+                    return securityKeys16.Contains(key)
+                               ? $"ChangeConfiguration of {key} is the primary's alone: it is of the station's security."
+                               : null;
+
+            }
+
+            return null;
+
+        }
 
         #endregion
 
