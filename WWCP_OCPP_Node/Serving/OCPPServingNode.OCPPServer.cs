@@ -177,6 +177,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (protected virtual) DefaultStationSubprotocols
+
+        /// <summary>
+        /// The subprotocols the station port offers where its section names
+        /// none: those of every kind (WebSocketServerConfiguration.
+        /// DefaultSubprotocols), unless the kind offers others - a CSMS, which
+        /// serves the charging stations of OCPP 1.6 as well, offers ocpp1.6
+        /// too.
+        /// </summary>
+        protected virtual IReadOnlyList<String> DefaultStationSubprotocols
+            => WebSocketServerConfiguration.DefaultSubprotocols;
+
+        #endregion
+
         #region (protected) What the station port is now
 
         /// <summary>
@@ -232,7 +246,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     return read.As;
 
                 var settings = WebSocketServerConfiguration.TryParse(configured.ToJSON(), out var parsed, out _, NodeNoun)
-                                   ? parsed.Effective()
+                                   ? parsed.Effective(DefaultStationSubprotocols)
                                    : ocppServerBuilt;
 
                 ocppServerRead = new ReadSection(configured, settings);
@@ -476,7 +490,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // what the OCPP log needs of them.
             WatchOCPPMessages();
 
-            ocppServerBuilt     = (Configuration ?? new WebSocketServerConfiguration()).Effective();
+            ocppServerBuilt     = (Configuration ?? new WebSocketServerConfiguration()).Effective(DefaultStationSubprotocols);
             ocppServerAsBuilt   = ocppServerBuilt;
 
             // Every switch, from wherever it was asked for - the node's page,
@@ -503,7 +517,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                         LogTags:                [ "ocpp", "station" ],
                                         SectionName:            WebSocketServerConfiguration.SectionName,
                                         SubDirectory:           null,
-                                        DefaultSubprotocols:    WebSocketServerConfiguration.DefaultSubprotocols,
+                                        DefaultSubprotocols:    DefaultStationSubprotocols,
                                         DefaultMaxConnections:  WebSocketServerConfiguration.DefaultMaxConnections,
                                         DefaultPingEvery:       WebSocketServerConfiguration.DefaultPingEvery,
                                         ServiceType:            StationPortServiceType,
@@ -573,7 +587,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private MessageServerProtocol StationProtocol(WebSocketServerConfiguration Settings)
         {
 
-            var subprotocols     = Settings.Subprotocols      ?? WebSocketServerConfiguration.DefaultSubprotocols;
+            var subprotocols     = Settings.Subprotocols      ?? DefaultStationSubprotocols;
             var sshSubprotocols  = Settings.SSH?.Subprotocols ?? subprotocols;
             var offers16         = subprotocols.Any(IsOCPP16) || sshSubprotocols.Any(IsOCPP16);
 
@@ -594,7 +608,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                        // In the order the section names them, which is the order
                        // they are offered in.
-                       SubprotocolsOf:         version => (ocppServerAsBuilt.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols).
+                       SubprotocolsOf:         version => (ocppServerAsBuilt.Subprotocols ?? DefaultStationSubprotocols).
                                                               Where(subprotocol => IsOCPP16(subprotocol) == (version == StationPortVersion16)),
 
                        // OCPP connects by its own connecting - see OCPPStationServer.
@@ -685,7 +699,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         {
 
             var settings         = ocppServerAsBuilt;
-            var sshSubprotocols  = settings.SSH?.Subprotocols ?? settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols;
+            var sshSubprotocols  = settings.SSH?.Subprotocols ?? settings.Subprotocols ?? DefaultStationSubprotocols;
 
             var server = StationNodeOf(Version).AttachOCPPSshSubsystem(
                              Subsystem:       OCPPSshServer.OCPPSubsystem,
@@ -835,7 +849,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// it is wss:// and its path: the subprotocols, and this node's id.
         /// </summary>
         internal IEnumerable<String> StationPortServiceText(MessageServerConfiguration Settings)
-            => [ $"subprotocols={String.Join(",", Settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols)}",
+            => [ $"subprotocols={String.Join(",", Settings.Subprotocols ?? DefaultStationSubprotocols)}",
                  $"id={Node21.Id}" ];
 
         /// <summary>
@@ -849,7 +863,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             Log.Info(
                 settings.Enabled == true
                     ? $"The charging station server will listen on {settings.Address}:{settings.TCPPort}, " +
-                      $"speaking {String.Join(" and ", settings.Subprotocols ?? WebSocketServerConfiguration.DefaultSubprotocols)}, " +
+                      $"speaking {String.Join(" and ", settings.Subprotocols ?? DefaultStationSubprotocols)}, " +
                       $"letting clients authenticate by {AuthenticationText(settings)}."
                     : "The charging station server is switched off; no charging station can connect. " +
                       "Switch it on under Configuration to let them in.",

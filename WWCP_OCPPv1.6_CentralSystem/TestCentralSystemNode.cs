@@ -121,6 +121,42 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region Properties
+
+        /// <summary>
+        /// What answers a charge point's Authorize request in place of this
+        /// node's own list of id tags: the cards an operator really knows,
+        /// say. Null for the node's own.
+        /// </summary>
+        /// <remarks>
+        /// A property rather than one more handler of OnAuthorize: only the
+        /// first handler of a request is asked, and that is the one this node
+        /// adds for itself.
+        /// </remarks>
+        public NetworkingNode.OnAuthorizeDelegate?         AuthorizeProcessor           { get; set; }
+
+        /// <summary>
+        /// What answers a charge point's StartTransaction request in place of
+        /// this node's stand-in, which accepts every id tag: the cards an
+        /// operator really knows, say. Null for the stand-in.
+        /// </summary>
+        /// <remarks>
+        /// A property for the reason AuthorizeProcessor is one.
+        /// </remarks>
+        public NetworkingNode.OnStartTransactionDelegate?  StartTransactionProcessor    { get; set; }
+
+        /// <summary>
+        /// What answers a charge point's SignCertificate request in place of
+        /// the test CA of this node: a PKI the request is sent on to, say.
+        /// Null for the test CA.
+        /// </summary>
+        /// <remarks>
+        /// A property for the reason AuthorizeProcessor is one.
+        /// </remarks>
+        public NetworkingNode.OnSignCertificateDelegate?   SignCertificateProcessor     { get; set; }
+
+        #endregion
+
         #region Constructor(s)
 
         /// <summary>
@@ -265,6 +301,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                 connection,
                                                 request,
                                                 cancellationToken) => {
+
+                if (SignCertificateProcessor is NetworkingNode.OnSignCertificateDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
 
                 DebugX.Log("OnSignCertificate: " + request.DestinationId);
 
@@ -412,6 +451,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                          request,
                                          cancellationToken) => {
 
+                if (AuthorizeProcessor is NetworkingNode.OnAuthorizeDelegate processor)
+                    return processor(timestamp, sender, connection, request, cancellationToken);
+
                 // IdTag
 
                 return Task.FromResult(
@@ -470,6 +512,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                            connection,
                                            request,
                                            cancellationToken) => {
+
+                if (StartTransactionProcessor is NetworkingNode.OnStartTransactionDelegate processor)
+                    return processor(timestamp, sender, connection, request, cancellationToken);
 
                 // ConnectorId
                 // IdTag

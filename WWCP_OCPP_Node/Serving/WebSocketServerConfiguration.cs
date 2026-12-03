@@ -512,14 +512,15 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving
         /// Switched off is the default, and the only default here that is a
         /// decision rather than a number - see the remarks on this record.
         /// </remarks>
-        public WebSocketServerConfiguration Effective()
+        /// <param name="KindSubprotocols">The subprotocols the kind of node offers where the section names none; DefaultSubprotocols where it says nothing.</param>
+        public WebSocketServerConfiguration Effective(IReadOnlyList<String>? KindSubprotocols = null)
 
             => new (
                    Enabled                    ?? false,
                    Address                    ?? IPv4Address.Any,
                    TCPPort                    ?? DefaultTCPPort,
                    ClientAuthentication       ?? DefaultClientAuthentication,
-                   Subprotocols               ?? DefaultSubprotocols,
+                   Subprotocols               ?? KindSubprotocols ?? DefaultSubprotocols,
                    ReachableAs                ?? [],
                    MinimumTLSVersion          ?? DefaultMinimumTLSVersion,
                    CheckCertificateRevocation ?? false,
