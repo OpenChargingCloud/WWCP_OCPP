@@ -74,6 +74,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (override) Probe(Connection)
+
+        /// <summary>
+        /// What a connection test asks over the given connection once it is
+        /// connected: a Heartbeat, in OCPP 1.6 and 2.x alike - see
+        /// <see cref="HeartbeatProbe"/>.
+        /// </summary>
+        /// <param name="Connection">The connection tested.</param>
+        public override ConnectionProbe? Probe(ConnectionEntry Connection)
+
+            => new HeartbeatProbe();
+
+        #endregion
+
         #region (override) CBORFrameOf(Text) / TryCBORAsJSON(Frame, out JSON, out Error) / IsCBORSubprotocol(Subprotocol)
 
         /// <summary>
