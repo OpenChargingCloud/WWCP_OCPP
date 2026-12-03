@@ -475,7 +475,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// <param name="JSONMessage">The received JSON message.</param>
         /// <param name="EventTrackingId">An optional event tracking identification.</param>
         /// <param name="CancellationToken">The cancellation token.</param>
-        #region (private) RefusalOf(Connection, Action, Payload)
+        #region (private) RefusalOf(Connection, Action, Payload) / SendRefusalOf(...)
 
         /// <summary>
         /// Why the <see cref="RequestGate"/> or the <see cref="LoginGate"/> keeps
@@ -486,9 +486,35 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         private String? RefusalOf(IMessageConnection  Connection,
                                   String              Action,
                                   JObject?            Payload)
+
+            => RefusalBy([ RequestGate, LoginGate ], Connection, Action, Payload);
+
+        /// <summary>
+        /// Why the <see cref="LoginGate"/> keeps a send message for this node
+        /// from being processed - or null, where there is no gate or it lets it
+        /// through. A send message is held to the rights of the login or the
+        /// peer it came from as a request is (Node-Connections-Concept.md,
+        /// sections 3.4 and 3.6.4), in OCPP 1.6 as in OCPP 2.1; the
+        /// <see cref="RequestGate"/> is a gate of requests. A send message has
+        /// no answer: one the gate keeps is dropped.
+        /// </summary>
+        private String? SendRefusalOf(IMessageConnection  Connection,
+                                      String              Action,
+                                      JObject?            Payload)
+
+            => RefusalBy([ LoginGate ], Connection, Action, Payload);
+
+        /// <summary>
+        /// Why one of the given gates keeps a message from being processed - or
+        /// null, where none does.
+        /// </summary>
+        private String? RefusalBy(IEnumerable<Func<IMessageConnection, String, JObject?, String?>?>  Gates,
+                                  IMessageConnection                                                 Connection,
+                                  String                                                             Action,
+                                  JObject?                                                           Payload)
         {
 
-            foreach (var gate in new[] { RequestGate, LoginGate })
+            foreach (var gate in Gates)
             {
 
                 if (gate is null)
@@ -1039,7 +1065,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'...
 
-                        if (incomingJSONMessageProcessorsLookup.TryGetValue(jsonSendMessage.Action, out var methodInfo))
+                        if (SendRefusalOf(WebSocketConnection, jsonSendMessage.Action, jsonSendMessage.Payload) is String sendRefusal)
+                            DebugX.Log($"'{parentNetworkingNode.Id}': the JSON send message '{jsonSendMessage.Action}' from '{jsonSendMessage.NetworkPath.Source}' was dropped: {sendRefusal}");
+
+                        else if (incomingJSONMessageProcessorsLookup.TryGetValue(jsonSendMessage.Action, out var methodInfo))
                         {
 
                             var resultTask = methodInfo.Invoke(
@@ -1588,7 +1617,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                             case ConnectionRole.Server:
                                 binarySendMessage = binarySendMessage.ChangeNetworking(
-                                                        SourceRouting.CSMS,
+                                                        SourceRouting.To(NetworkingNode_Id.CentralSystem),
                                                         binarySendMessage.NetworkPath.Append(sourceNodeId.Value)
                                                     );
                                 break;
@@ -1634,7 +1663,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'...
 
-                        if (incomingJSONMessageProcessorsLookup.TryGetValue(binarySendMessage.Action, out var methodInfo))
+                        if (SendRefusalOf(WebSocketConnection, binarySendMessage.Action, null) is String sendRefusal)
+                            DebugX.Log($"'{parentNetworkingNode.Id}': the binary send message '{binarySendMessage.Action}' from '{binarySendMessage.NetworkPath.Source}' was dropped: {sendRefusal}");
+
+                        else if (incomingJSONMessageProcessorsLookup.TryGetValue(binarySendMessage.Action, out var methodInfo))
                         {
 
                             var resultTask = methodInfo.Invoke(
