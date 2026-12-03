@@ -358,14 +358,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             var endpoint = EndpointOf(peer);
 
-            // How a peer is reached is fixed once it is enabled: a change of it
-            // would hang up and connect anew what is up, and a connection is
-            // closed by an explicit command only. Another way to the same back
-            // end is another peer, migrated to as any other ("CSMS Migration with
-            // EVQI Transport Extensions", section 3.5).
-            if (peer.Enabled && variable is "url" or "identity" or "basicauthpassword" or "hostkeypins" or "ocppversion" or "securityprofile")
-                return ("ReadOnly", $"{where} is read-only while peer '{peer.Id}' is enabled: how a peer is reached is not changed under a connection. " +
-                                    $"Write a new peer, test it, enable it, and migrate to it.");
+            // How a peer is reached is read-only while its connection is up: a
+            // change would close it and open another, and a connection is closed
+            // by an explicit command only. Another way to the same back end is
+            // another peer, migrated to as any other ("CSMS Migration with EVQI
+            // Transport Extensions", section 3.5). Not connected, it may be changed.
+            if (variable is "url" or "identity" or "basicauthpassword" or "hostkeypins" or "ocppversion" or "securityprofile" &&
+                peer.EndpointIds.Any(node.IsConnectedNow))
+                return ("ReadOnly", $"{where} is read-only while peer '{peer.Id}' is connected: how a peer is reached is not changed under a connection. " +
+                                    $"Write a new peer, test it, enable it, and migrate to it - or close this connection first.");
 
             switch (variable)
             {

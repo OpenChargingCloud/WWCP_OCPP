@@ -389,6 +389,34 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         }
 
         /// <summary>
+        /// A successor writes the peers of the station to take over - a
+        /// SetVariables of OCPPPeerController alone, a ChangeConfiguration of a
+        /// MultiHoming key - and nothing else of the Device Model; it lists,
+        /// tests and closes connections ("CSMS Migration with EVQI Transport
+        /// Extensions", section 3.3).
+        /// </summary>
+        [Test]
+        public void ASuccessor_WritesThePeersAlone_AndListsTestsAndClosesConnections()
+        {
+
+            var successor = OCPPActionPermissions.PeerSuccessor;
+
+            Assert.Multiple(() => {
+                Assert.That(Asks(successor, "SetVariables",        """{ "setVariableData": [ { "component": { "name": "OCPPPeerController", "instance": "csms-old" }, "variable": { "name": "ConnectionMode" }, "attributeValue": "OnDemand" } ] }"""), Is.Null);
+                Assert.That(Asks(successor, "SetVariables",        """{ "setVariableData": [ { "component": { "name": "OCPPCommCtrlr" }, "variable": { "name": "HeartbeatInterval" }, "attributeValue": "60" } ] }"""), Is.Not.Null);
+                Assert.That(Asks(successor, "SetVariables",        """{ "setVariableData": [ { "component": { "name": "OCPPPeerController", "instance": "csms-old" }, "variable": { "name": "ConnectionMode" }, "attributeValue": "OnDemand" }, { "component": { "name": "OCPPCommCtrlr" }, "variable": { "name": "HeartbeatInterval" }, "attributeValue": "60" } ] }"""), Is.Not.Null, "a peer and something else in one request");
+                Assert.That(Asks(successor, "SetVariables"),       Is.Not.Null, "a SetVariables that is not read");
+                Assert.That(Asks(successor, "ChangeConfiguration", """{ "key": "MultiHoming.csms-old.ConnectionMode", "value": "OnDemand" }"""), Is.Null);
+                Assert.That(Asks(successor, "ChangeConfiguration", """{ "key": "HeartbeatInterval", "value": "60" }"""), Is.Not.Null);
+                Assert.That(Asks(successor, "GetConnections"),     Is.Null);
+                Assert.That(Asks(successor, "TestConnection"),     Is.Null);
+                Assert.That(Asks(successor, "CloseConnection"),    Is.Null);
+                Assert.That(Asks(OCPPActionPermissions.PeerObserver, "CloseConnection"), Is.Not.Null);
+            });
+
+        }
+
+        /// <summary>
         /// A DataTransfer is a variant per vendor: "DataTransfer:com.vendor"
         /// allows the vendorId "com.vendor" alone, both ways, and is known to
         /// the catalogue; "DataTransfer" allows every vendor

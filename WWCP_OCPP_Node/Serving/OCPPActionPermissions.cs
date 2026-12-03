@@ -83,6 +83,33 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static String? VendorIdOf(JObject? Payload)
             => Payload?["vendorId"] is JValue { Type: JTokenType.String } vendorId ? vendorId.Value as String : null;
 
+        /// <summary>
+        /// The variant of a SetVariables that sets the peers of the node alone:
+        /// "SetVariables:OCPPPeerController" - every entry of it of that
+        /// component ("CSMS Migration with EVQI Transport Extensions", section 3.3).
+        /// </summary>
+        private static String? PeersAloneOf(JObject? Payload)
+
+            => Payload?["setVariableData"] is JArray { Count: > 0 } settings &&
+               settings.All(setting => String.Equals(TextAt(setting?["component"]?["name"]), PeersComponent, StringComparison.Ordinal))
+                   ? PeersComponent
+                   : null;
+
+        /// <summary>
+        /// The same for a ChangeConfiguration of OCPP 1.6: one of the keys of the
+        /// peers, "ChangeConfiguration:MultiHoming".
+        /// </summary>
+        private static String? PeerKeyOf(JObject? Payload)
+
+            => TextAt(Payload?["key"]) is String key && key.StartsWith("MultiHoming.", StringComparison.OrdinalIgnoreCase)
+                   ? "MultiHoming"
+                   : null;
+
+        /// <summary>
+        /// The component of the peers of a node in the Device Model.
+        /// </summary>
+        public const String PeersComponent = "OCPPPeerController";
+
         private static readonly String[] ofASession21   = [ "TxProfile", "TxDefaultProfile", "PriorityCharging" ];
         private static readonly String[] ofTheStation21 = [ "ChargingStationMaxProfile", "LocalGeneration" ];
         private static readonly String[] ofASession16   = [ "TxProfile", "TxDefaultProfile" ];
@@ -243,8 +270,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             #region What is asked of a station: edit
 
-            ActionPermission.Needs("SetVariables",                      "variables:edit"),
-            ActionPermission.Needs("ChangeConfiguration",               "variables:edit"),
+            // A variant for the peers of the node: what a successor writes to
+            // take over ("SetVariables:OCPPPeerController",
+            // "ChangeConfiguration:MultiHoming"); which of their variables it may
+            // write, the Device Model of the peers decides.
+            ActionPermission.Needs("SetVariables",                      "variables:edit").QualifiedBy(PeersAloneOf),
+            ActionPermission.Needs("ChangeConfiguration",               "variables:edit").QualifiedBy(PeerKeyOf),
             ActionPermission.Needs("SetVariableMonitoring",             "monitoring:edit"),
             ActionPermission.Needs("ClearVariableMonitoring",           "monitoring:edit"),
             ActionPermission.Needs("SetMonitoringBase",                 "monitoring:edit"),
@@ -406,7 +437,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             = new ("peer.successor",
                    "Successor",
                    ConnectionUse.OCPP,
-                   [ "*:read", "TriggerMessage", "ExtendedTriggerMessage", "CertificateSigned", "InstallCertificate" ],
+                   [ "*:read", "TriggerMessage", "ExtendedTriggerMessage", "CertificateSigned", "InstallCertificate",
+                     // To take over and to end the old connection ("CSMS Migration with
+                     // EVQI Transport Extensions", section 3.3, decided by Achim 2026-12-02).
+                     "SetVariables:" + PeersComponent, "ChangeConfiguration:MultiHoming", "TestConnection", "CloseConnection", "GetConnections" ],
                    [ "*:read", .. copiesOfTransactions, "SignCertificate" ],
                    I18NString.Create("The back end taking over: what the station reports as copies, reading, and its own certificates."));
 
