@@ -88,6 +88,142 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (override) ReadyOnceConnected(Connection) / ReadyToSend(Connection)
+
+        /// <summary>
+        /// Not ready once connected: OCPP registers first. Until its back end
+        /// accepted a BootNotification, nothing but the BootNotification is sent
+        /// to it (section 11.4.1 of EVQI Transport); the registration then says
+        /// it is ready - see <see cref="WWCPNode.ReadyToSend(ConnectionEntry)"/>.
+        /// </summary>
+        /// <param name="Connection">The connection that is up.</param>
+        public override Boolean ReadyOnceConnected(ConnectionEntry Connection)
+
+            => false;
+
+        /// <summary>
+        /// Send the queue of the node of the connection's version, as
+        /// <see cref="WWCPNode.FlushOfflineQueueOf(OCPPVersion)"/> says.
+        /// </summary>
+        /// <param name="Connection">The connection whose peer is ready.</param>
+        public override Task ReadyToSend(ConnectionEntry Connection)
+
+            => WWCPNode.FlushOfflineQueueOf(Connection.OCPPVersion);
+
+        #endregion
+
+        #region (override) ReportSecurityEvent(Connection, Type, TechInfo)
+
+        /// <summary>
+        /// Tell the CSMS of a security event by the node of the connection's
+        /// version, or by every one where it is the node's own - see
+        /// <see cref="WWCPNode.QueueSecurityEvent(OCPPVersion, String, String)"/>.
+        /// </summary>
+        /// <param name="Connection">The connection it happened on; null for the node's own.</param>
+        /// <param name="Type">What happened, as OCPP names it.</param>
+        /// <param name="TechInfo">What else is known of it; at most 255 characters.</param>
+        public override void ReportSecurityEvent(ConnectionEntry?  Connection,
+                                                 String            Type,
+                                                 String            TechInfo)
+        {
+
+            if (Connection is null || Connection.OCPPVersion == OCPPVersion.OCPP2_1)
+                WWCPNode.QueueSecurityEvent(OCPPVersion.OCPP2_1, Type, TechInfo);
+
+            if (Connection is null || Connection.OCPPVersion == OCPPVersion.OCPP1_6)
+                WWCPNode.QueueSecurityEvent(OCPPVersion.OCPP1_6, Type, TechInfo);
+
+        }
+
+        #endregion
+
+        #region (override) InChargeWithoutARole(Connection) / NamesBesideItsOwn(Connection) / MovesWithThePrimary
+
+        /// <summary>
+        /// A node of OCPP has a node per version, and each has a CSMS. The
+        /// primary speaks one version; the node of a version the primary does
+        /// not speak is in charge of as it was before there were roles: by the
+        /// oldest connection of its version that connects by itself, or another
+        /// endpoint of the peer it belongs to - the one connected to where that
+        /// cannot be reached.
+        /// </summary>
+        /// <param name="Connection">The connection.</param>
+        public override Boolean InChargeWithoutARole(ConnectionEntry Connection)
+        {
+
+            var connections = WWCPNode.Connections;
+
+            // The version of OCPP the primary speaks: in charge of by the primary alone.
+            if (connections.Primaries.TryGetValue(ConnectionUse.OCPP, out var primary) &&
+                primary.OCPPVersion == Connection.OCPPVersion)
+                return false;
+
+            var oldest = connections.Connections.
+                             Where  (one => one.AutoConnect && one.Use == ConnectionUse.OCPP && one.OCPPVersion == Connection.OCPPVersion).
+                             OrderBy(one => one.CreatedAt).
+                             FirstOrDefault();
+
+            if (oldest is null)
+                return false;
+
+            if (oldest.Id == Connection.Id)
+                return true;
+
+            return connections.PeerOf(oldest.Id) is PeerEntry peer &&
+                   peer.EndpointIds.Contains(Connection.Id);
+
+        }
+
+        /// <summary>
+        /// The CSMS's name - "CSMS", in OCPP 1.6 "CentralSystem" - by which a
+        /// node sends what it has to say, a security event, an event of a
+        /// monitor, a heartbeat: for the primary, and for no other.
+        /// </summary>
+        /// <remarks>
+        /// None either for a connection that names the node at its other
+        /// end: that is no back end of this node, and nothing this node
+        /// says by itself is for it.
+        /// </remarks>
+        /// <param name="Connection">The connection.</param>
+        public override NetworkingNode_Id[] NamesBesideItsOwn(ConnectionEntry Connection)
+
+            => (!Connection.Inbound && Connection.RemoteNodeId is not null) || !WWCPNode.IsPrimary(Connection)
+                   ? []
+                   : [ Connection.OCPPVersion == OCPPVersion.OCPP1_6
+                           ? NetworkingNode_Id.CentralSystem
+                           : NetworkingNode_Id.CSMS ];
+
+        /// <summary>
+        /// The names of the back end in charge and its registration go with the
+        /// primary: moved onto a connection that is up, or off it.
+        /// </summary>
+        public override Boolean MovesWithThePrimary
+
+            => true;
+
+        #endregion
+
+        #region (override) NamesTheFarEndOnTheWire / LetsInWhomItDoesNotKnowOverSSH
+
+        /// <summary>
+        /// The overlay network of OCPP: the routing of the node that makes a
+        /// connection is told what its far end answers to.
+        /// </summary>
+        public override Boolean NamesTheFarEndOnTheWire
+
+            => true;
+
+        /// <summary>
+        /// Charging stations come to a server of OCPP over SSH under their own
+        /// names, which are no connections of the node: left to the networking
+        /// node of the version.
+        /// </summary>
+        public override Boolean LetsInWhomItDoesNotKnowOverSSH
+
+            => true;
+
+        #endregion
+
         #region (override) CBORFrameOf(Text) / TryCBORAsJSON(Frame, out JSON, out Error) / IsCBORSubprotocol(Subprotocol)
 
         /// <summary>
