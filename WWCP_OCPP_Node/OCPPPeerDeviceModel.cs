@@ -315,7 +315,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                peer.Id        != writer.Id;
 
                 if (!mayWrite)
-                    return ("SecurityError", $"{where} is not written by '{writer.Id}', a {writer.Role}: a successor writes the connection mode of the other peers, and only the primary everything else.");
+                    return ("SecurityError", $"{where} is not written by '{writer.Id}', {writer.Role.WithArticle()}: a successor writes the connection mode of the other peers, and only the primary everything else.");
 
             }
 
