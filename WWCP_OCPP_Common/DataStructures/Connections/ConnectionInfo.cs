@@ -253,22 +253,22 @@ namespace cloud.charging.open.protocols.OCPP
 
                 Connection = null;
 
-                if (!JSON.ParseMandatoryText("connectionId",    "connection id",      out String  connectionId,    out ErrorResponse))
+                if (!JSON.ParseMandatoryText("connectionId",    "connection id",      out String? connectionId,    out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("direction",       "direction",          out String  direction,       out ErrorResponse))
+                if (!JSON.ParseMandatoryText("direction",       "direction",          out String? direction,       out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("ocppVersion",     "OCPP version",       out String  ocppVersion,     out ErrorResponse))
+                if (!JSON.ParseMandatoryText("ocppVersion",     "OCPP version",       out String? ocppVersion,     out ErrorResponse))
                     return false;
 
                 if (!JSON.ParseMandatory    ("enabled",         "enabled",            out Boolean enabled,         out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("connectionMode",  "connection mode",    out String  connectionMode,  out ErrorResponse))
+                if (!JSON.ParseMandatoryText("connectionMode",  "connection mode",    out String? connectionMode,  out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("state",           "state",              out String  state,           out ErrorResponse))
+                if (!JSON.ParseMandatoryText("state",           "state",              out String? state,           out ErrorResponse))
                     return false;
 
                 if (JSON.ParseOptional("peer",                "peer",                 out String?          peer,                out ErrorResponse) && ErrorResponse is not null)

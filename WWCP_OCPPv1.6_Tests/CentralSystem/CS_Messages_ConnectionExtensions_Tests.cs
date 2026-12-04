@@ -222,6 +222,43 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
 
         #endregion
 
+        #region TheConnectionExtensionsAreSentAsJSONOnly(SerializationFormat)
+
+        /// <summary>
+        /// Asked to send them in another format, the central system answers
+        /// itself with a formation violation - not with null - and nothing
+        /// reaches the charge point.
+        /// </summary>
+        [TestCase(SerializationFormats.JSON_UTF8_Binary)]
+        [TestCase(SerializationFormats.BinaryCompact)]
+        public async Task TheConnectionExtensionsAreSentAsJSONOnly(SerializationFormats SerializationFormat)
+        {
+
+            Assert.That(testCentralSystem01,  Is.Not.Null);
+            Assert.That(chargePoint1,         Is.Not.Null);
+
+            var chargePoint  = chargePoint1!;
+
+            var tested   = await testCentralSystem01!.TestConnection (SourceRouting.To(chargePoint.Id), 1, "csms-new", SerializationFormat: SerializationFormat);
+            var listed   = await testCentralSystem01. GetConnections (SourceRouting.To(chargePoint.Id),                SerializationFormat: SerializationFormat);
+            var closed   = await testCentralSystem01. CloseConnection(SourceRouting.To(chargePoint.Id), "a1d07b44",   SerializationFormat: SerializationFormat);
+
+            Assert.Multiple(() => {
+                Assert.That(tested,                     Is.Not.Null);
+                Assert.That(listed,                     Is.Not.Null);
+                Assert.That(closed,                     Is.Not.Null);
+                Assert.That(tested?.Status,             Is.EqualTo(GenericStatus.Rejected));
+                Assert.That(tested?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(tested?.Result.Description, Does.Contain($"not as {SerializationFormat}"));
+                Assert.That(listed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(closed?.Status,             Is.EqualTo(GenericStatus.Rejected));
+                Assert.That(closed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+            });
+
+        }
+
+        #endregion
+
     }
 
 }

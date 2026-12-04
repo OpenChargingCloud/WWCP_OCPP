@@ -164,13 +164,13 @@ namespace cloud.charging.open.protocols.OCPP
 
                 Test = null;
 
-                if (!JSON.ParseMandatoryText("peer",          "peer",                     out String  peer,          out ErrorResponse))
+                if (!JSON.ParseMandatoryText("peer",          "peer",                     out String? peer,          out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("connectionId",  "connection id",            out String  connectionId,  out ErrorResponse))
+                if (!JSON.ParseMandatoryText("connectionId",  "connection id",            out String? connectionId,  out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("url",           "URL",                      out String  url,           out ErrorResponse))
+                if (!JSON.ParseMandatoryText("url",           "URL",                      out String? url,           out ErrorResponse))
                     return false;
 
                 if (!JSON.ParseMandatory    ("ok",            "whether it was made",      out Boolean ok,            out ErrorResponse))

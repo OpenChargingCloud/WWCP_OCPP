@@ -145,10 +145,10 @@ namespace cloud.charging.open.protocols.OCPP
                 if (JSON.ParseOptional      ("stage",   "stage",        out String? stage,   out ErrorResponse) && ErrorResponse is not null)
                     return false;
 
-                if (!JSON.ParseMandatoryText("level",   "level",        out String  level,   out ErrorResponse))
+                if (!JSON.ParseMandatoryText("level",   "level",        out String? level,   out ErrorResponse))
                     return false;
 
-                if (!JSON.ParseMandatoryText("text",    "text",         out String  text,    out ErrorResponse))
+                if (!JSON.ParseMandatoryText("text",    "text",         out String? text,    out ErrorResponse))
                     return false;
 
                 Step = new ConnectionTestStep(elapsed, stage, level, text);

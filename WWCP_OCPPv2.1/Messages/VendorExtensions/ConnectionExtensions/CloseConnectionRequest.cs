@@ -248,7 +248,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 if (!JSON.ParseMandatoryText("connectionId",
                                              "connection to close",
-                                             out String connectionId,
+                                             out String? connectionId,
                                              out ErrorResponse))
                 {
                     return false;
@@ -285,11 +285,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region CustomData              [optional]
 
-                if (JSON.ParseOptionalJSON("customData",
-                                           "custom data",
-                                           WWCP.CustomData.TryParse,
-                                           out CustomData? customData,
-                                           out ErrorResponse))
+                if (JSON.ParseOptionalJSONMayBeNull("customData",
+                                                    "custom data",
+                                                    WWCP.CustomData.TryParse,
+                                                    out CustomData? customData,
+                                                    out ErrorResponse))
                 {
                     if (ErrorResponse is not null)
                         return false;

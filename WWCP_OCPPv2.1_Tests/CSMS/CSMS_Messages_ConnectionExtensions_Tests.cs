@@ -287,6 +287,43 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region TheConnectionExtensionsAreSentAsJSONOnly(SerializationFormat)
+
+        /// <summary>
+        /// Asked to send them in another format, the CSMS answers itself with
+        /// a formation violation - not with null - and nothing reaches the
+        /// station.
+        /// </summary>
+        [TestCase(SerializationFormats.JSON_UTF8_Binary)]
+        [TestCase(SerializationFormats.BinaryCompact)]
+        public async Task TheConnectionExtensionsAreSentAsJSONOnly(SerializationFormats SerializationFormat)
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var station  = chargingStation1!;
+
+            var tested   = await testCSMS1!.TestConnection (SourceRouting.To(station.Id), 1, "csms-new", SerializationFormat: SerializationFormat);
+            var listed   = await testCSMS1. GetConnections (SourceRouting.To(station.Id),                SerializationFormat: SerializationFormat);
+            var closed   = await testCSMS1. CloseConnection(SourceRouting.To(station.Id), "a1d07b44",   SerializationFormat: SerializationFormat);
+
+            Assert.Multiple(() => {
+                Assert.That(tested,                     Is.Not.Null);
+                Assert.That(listed,                     Is.Not.Null);
+                Assert.That(closed,                     Is.Not.Null);
+                Assert.That(tested?.Status,             Is.EqualTo(GenericStatus.Rejected));
+                Assert.That(tested?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(tested?.Result.Description, Does.Contain($"not as {SerializationFormat}"));
+                Assert.That(listed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(closed?.Status,             Is.EqualTo(GenericStatus.Rejected));
+                Assert.That(closed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+            });
+
+        }
+
+        #endregion
+
 
         #region (private static) Told(CSMS)
 

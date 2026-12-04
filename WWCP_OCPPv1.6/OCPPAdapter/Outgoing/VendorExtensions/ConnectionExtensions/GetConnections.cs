@@ -454,6 +454,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                 }
 
+                // JSON is all the connection extensions are sent as so far.
+                response ??= GetConnectionsResponse.FormationViolation(
+                                 Request,
+                                 $"GetConnections is sent as JSON only, not as {Request.SerializationFormat}."
+                             );
+
             }
             catch (Exception e)
             {
