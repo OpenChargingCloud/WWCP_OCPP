@@ -453,7 +453,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             if (Peer.Role != PeerRole.Primary && Action == "Authorize")
             {
-                var why = $"an Authorize goes to the primary alone, and peer {Peer.Id} '{Peer.Description.FirstText()}' is a {Peer.Role}";
+                var why = $"an Authorize goes to the primary alone, and peer {Peer.Id} '{Peer.Description.FirstText()}' is {Peer.Role.WithArticle()}";
                 Log.Warning($"{Action} over {ConnectionUse.OCPP} was not sent: {why}.", "ocpp", "peers", "rights");
                 return why;
             }
