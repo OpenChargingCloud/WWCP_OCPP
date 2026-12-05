@@ -50,6 +50,23 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         /// <param name="Which">Whether the given message, queued for the given destination, goes.</param>
         IReadOnlyList<(NetworkingNode_Id Destination, QueuedMessage Message)> DropQueued(Func<NetworkingNode_Id, QueuedMessage, Boolean> Which);
 
+        /// <summary>
+        /// Sends a queued message of a kind the node does not send by itself,
+        /// answering whether its destination took it; where none is given,
+        /// such a message goes as taken.
+        /// </summary>
+        Func<QueuedMessage, NetworkingNode_Id, Task<Boolean>>? SendQueued { get; set; }
+
+        /// <summary>
+        /// Queue a message of a kind the node does not send by itself, to be
+        /// sent by <see cref="SendQueued"/>.
+        /// </summary>
+        /// <param name="Kind">What it is sent as.</param>
+        /// <param name="Payload">What it says.</param>
+        /// <param name="Class">What it is worth where the queue is full.</param>
+        /// <param name="Destination">Whom to tell; the CSMS where null.</param>
+        Task QueueAsync(String Kind, JObject Payload, QueuedMessageClass Class, NetworkingNode_Id? Destination = null);
+
     }
 
 }

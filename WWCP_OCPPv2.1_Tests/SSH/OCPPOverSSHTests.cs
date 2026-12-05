@@ -157,7 +157,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
 
         /// <summary>
         /// A charging station connected over SSH, and registered by the CSMS - which it is after the WELCOME,
-        /// and so possibly a moment after the station heard it.
+        /// and so possibly a moment after the station heard it: on the books of its SSH server first, and
+        /// routed to by the CSMS only after that.
         /// </summary>
         private async Task<TestChargingStationNode> ConnectedStation(String Id)
         {
@@ -167,11 +168,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
 
             Assert.That(result.IsConnected, Is.True, result.ToString());
 
-            await Until(() => sshServer!.ConnectedNetworkingNodeIds.Contains(chargingStation.Id), $"Registering '{Id}'");
+            await Until(() => Reachable(chargingStation.Id), $"Registering '{Id}'");
 
             return chargingStation;
 
         }
+
+        /// <summary>
+        /// Whether the CSMS reaches the given networking node over the SSH server of this fixture: whether
+        /// the server has it on its books, and the CSMS routes to it over that server - which it does only
+        /// once the server told it, a moment after.
+        /// </summary>
+        private Boolean Reachable(NetworkingNode_Id NetworkingNodeId)
+
+            => sshServer!.ConnectedNetworkingNodeIds.Contains(NetworkingNodeId) &&
+               testCSMS1!.Routing.LookupNetworkingNode(NetworkingNodeId, out var route) &&
+               ReferenceEquals(route?.Server, sshServer);
 
         private static async Task Until(Func<Boolean> Condition, String What)
         {
@@ -339,12 +351,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
             var sshClient   = (OCPPSshClient) result.Client!;
             var first       = sshClient.Connection;
 
-            await Until(() => sshServer!.ConnectedNetworkingNodeIds.Contains(chargingStation.Id), "Registering");
+            await Until(() => Reachable(chargingStation.Id), "Registering");
 
             await sshServer!.Stop("Going away for a moment.");
 
             await Until(() => sshClient.Connection is not null && !ReferenceEquals(sshClient.Connection, first) && sshClient.IsConnected, "The station's reconnect");
-            await Until(() => sshServer.GetConnectionsFor(chargingStation.Id).Any(), "Registering the station again");
+            await Until(() => sshServer.GetConnectionsFor(chargingStation.Id).Any() && Reachable(chargingStation.Id), "Registering the station again");
 
             var state = await GetLocalListVersion(chargingStation.Id);
 

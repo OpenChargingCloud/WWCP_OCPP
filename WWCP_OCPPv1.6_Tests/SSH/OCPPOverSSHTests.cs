@@ -105,7 +105,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.SSH
         #region (private) ConnectedChargePoint(Id)
 
         /// <summary>
-        /// A charge point connected over SSH, and registered by the central system.
+        /// A charge point connected over SSH, and registered by the central system: on the books of its SSH
+        /// server, and routed to by the central system over it - which it is only after the server told it,
+        /// and so possibly a moment after the charge point heard its WELCOME.
         /// </summary>
         private async Task<TestChargePointNode> ConnectedChargePoint(String Id)
         {
@@ -132,7 +134,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.SSH
             Assert.That(result.IsConnected, Is.True, result.ToString());
 
             var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-            while (!sshServer!.ConnectedNetworkingNodeIds.Contains(chargePoint.Id))
+            while (!sshServer!.ConnectedNetworkingNodeIds.Contains(chargePoint.Id)                       ||
+                   !testCentralSystem01!.Routing.LookupNetworkingNode(chargePoint.Id, out var route) ||
+                   !ReferenceEquals(route?.Server, sshServer))
             {
                 if (DateTimeOffset.UtcNow > until)
                     Assert.Fail($"'{Id}' was not registered within 10 s.");
