@@ -65,7 +65,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void MakeAStore()
         {
             directory  = TestNodes.TemporaryDirectory("keypin-connections");
-            store      = new ConnectionStore(Path.Combine(directory, "conn"));
+            store      = new ConnectionStore(Path.Combine(directory, "conn"), Rules: OCPPConnecting.Rules);
         }
 
         [TearDown]

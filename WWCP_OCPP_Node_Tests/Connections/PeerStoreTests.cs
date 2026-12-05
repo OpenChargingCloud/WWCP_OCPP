@@ -91,7 +91,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
         private ConnectionStore AStore(List<String>? Notices = null)
         {
-            var store = new ConnectionStore(path, clock);
+            var store = new ConnectionStore(path, clock, Rules: OCPPConnecting.Rules);
             if (Notices is not null)
                 store.OnNotice += (level, message) => Notices.Add(message);
             return store;
@@ -206,6 +206,52 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
                 Assert.That(PeerOf(store, "second").Role,         Is.EqualTo(PeerRole.Observer));
                 Assert.That(PeerOf(store, "test").Role,           Is.EqualTo(PeerRole.Service), "connected by hand only");
+
+            });
+
+        }
+
+        #endregion
+
+        #region TheRolesOfAnOldFile_AreOCPPs_FromTheFirstReadOn()
+
+        /// <summary>
+        /// The roles made of an old file are read back as they were written.
+        /// The same file read by a store held to no protocol's rules makes no
+        /// peer the primary and none a successor - what OCPP says of its back
+        /// ends is OCPP's rules, and holds from the first read on, as they are
+        /// given when a store is made; read again with them, the oldest is the
+        /// primary.
+        /// </summary>
+        [Test]
+        public void TheRolesOfAnOldFile_AreOCPPs_FromTheFirstReadOn()
+        {
+
+            String[] oldFile = [ Old("main", "CSMS",            "OCPP2.1", true, 1),
+                                 Old("lc",   "LocalController", "OCPP1.6", true, 3) ];
+
+            AnOldFile(oldFile);
+
+            var store     = AStore();
+            var roles     = store.Peers.ToDictionary(peer => peer.Id, peer => peer.Role);
+            var readBack  = AStore().Peers.ToDictionary(peer => peer.Id, peer => peer.Role);
+
+            File.Delete(Path.Combine(path, ConnectionStore.PeersFileName));
+
+            var ofNone    = new ConnectionStore(path, clock);
+            var noRoles   = ofNone.Peers.ToDictionary(peer => peer.Id, peer => peer.Role);
+            var ocppsNow  = AStore().Peers.ToDictionary(peer => peer.Id, peer => peer.Role);
+
+            Assert.Multiple(() => {
+
+                Assert.That(roles,     Is.EquivalentTo(new Dictionary<String, PeerRole> { ["main"] = PeerRole.Primary,  ["lc"] = PeerRole.Successor }));
+                Assert.That(readBack,  Is.EquivalentTo(roles), "peers.json is read back with the roles it was written with");
+
+                Assert.That(noRoles,   Is.EquivalentTo(new Dictionary<String, PeerRole> { ["main"] = PeerRole.Observer, ["lc"] = PeerRole.Observer }));
+                Assert.That(ofNone.Primaries, Is.Empty);
+
+                Assert.That(ocppsNow,  Is.EquivalentTo(new Dictionary<String, PeerRole> { ["main"] = PeerRole.Primary,  ["lc"] = PeerRole.Observer }),
+                            "OCPP's rules make the oldest its primary as soon as they hold");
 
             });
 

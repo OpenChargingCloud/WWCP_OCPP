@@ -49,7 +49,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// TLSClientController.
     /// </summary>
     /// <remarks>
-    /// A node gives itself one (<see cref="WWCPNode.Connecting"/>); how its
+    /// A node gives itself one (<see cref="OCPPServingNode.OCPPConnecting"/>); how its
     /// connections are made, followed, believed, let go of and made
     /// again is <see cref="WWCPNode"/>'s and the same for every node.
     /// </remarks>
@@ -57,6 +57,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
     {
 
         #region Data
+
+        /// <summary>
+        /// What OCPP says the connection store of a node of OCPP holds to: the
+        /// back end of OCPP is in charge of the node, and is its primary by
+        /// itself; a node beyond the other end is reached over OCPP, and a
+        /// connection of OCPP may name it. A kind of node narrows it further:
+        /// <c>Rules with { Types = ..., Versions = [ OCPPVersion.OCPP2_1 ] }</c>.
+        /// </summary>
+        public static ConnectionRules Rules { get; } = new () {
+                                                           PrimaryByItself  = ConnectionUse.OCPP,
+                                                           RoutesOver       = new HashSet<ConnectionUse> { ConnectionUse.OCPP }
+                                                       };
 
         private readonly Func<OCPPv1_6.NetworkingNode.AOCPPNetworkingNode?>  node16;
         private readonly Func<OCPPv2_1.NetworkingNode.AOCPPNetworkingNode>   node21;

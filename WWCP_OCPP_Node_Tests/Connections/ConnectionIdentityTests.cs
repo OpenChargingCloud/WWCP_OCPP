@@ -67,7 +67,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             directory  = TestNodes.TemporaryDirectory("identities");
             clock      = new MovableClock(Start);
-            store      = new ConnectionStore(Path.Combine(directory, "conn"), clock) {
+            store      = new ConnectionStore(Path.Combine(directory, "conn"), clock, Rules: OCPPConnecting.Rules) {
                              KnownCertificateIds  = () => [ "aaaa", "bbbb", "cccc" ],
                              KnownSshKeyIds       = () => [ SshClientKeys.OwnId, "11112222" ]
                          };
@@ -167,7 +167,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                                                Identities: [ new ("aaaa"), new ("bbbb", Start.AddDays(30)) ]),
                         Is.True, error);
 
-            var again  = new ConnectionStore(store.Path, clock);
+            var again  = new ConnectionStore(store.Path, clock, Rules: OCPPConnecting.Rules);
             var entry  = again.Connections.Single(one => one.Id == id);
 
             Assert.Multiple(() => {

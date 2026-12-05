@@ -35,6 +35,7 @@ using cloud.charging.open.protocols.OCPP.SSH;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 
 using OCPPWebSockets = cloud.charging.open.protocols.OCPP.WebSockets;
+using ConnectionUse  = cloud.charging.open.protocols.WWCP.Node.Connections.ConnectionUse;
 
 #endregion
 
@@ -97,7 +98,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// What OCPP says of the connections of this node.
         /// </summary>
         public OCPPConnecting  OCPPConnecting
-            => (OCPPConnecting) Connecting;
+            => (OCPPConnecting) ConnectingOf(ConnectionUse.OCPP);
 
         /// <summary>
         /// The OCPP nodes this one has: the one for OCPP 2.1, and before it
@@ -197,7 +198,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             // Its connections speak OCPP, made by the OCPP nodes it has
             // at the time - asked for whenever they are needed.
-            Connecting = NewOCPPConnecting();
+            SetConnectingOf(ConnectionUse.OCPP, NewOCPPConnecting());
 
             // A peer whose rights shrank is sent nothing it may no longer have:
             // its queue is emptied of it (Node-Connections-Concept.md, 3.6.4).

@@ -70,7 +70,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void MakeAStore()
         {
             directory  = TestNodes.TemporaryDirectory("ssh-connections");
-            store      = new ConnectionStore(Path.Combine(directory, "conn"));
+            store      = new ConnectionStore(Path.Combine(directory, "conn"), Rules: OCPPConnecting.Rules);
         }
 
         [TearDown]
@@ -118,7 +118,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             });
 
             // And read back as it was written.
-            var again = new ConnectionStore(store.Path);
+            var again = new ConnectionStore(store.Path, Rules: OCPPConnecting.Rules);
 
             Assert.That(again.Connections.Single(entry => entry.Id == pinned).SshHostKey, Is.EqualTo(Fingerprint));
 
@@ -349,7 +349,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             });
 
-            var again = new ConnectionStore(store.Path).Connections.Single(entry => entry.Id == id);
+            var again = new ConnectionStore(store.Path, Rules: OCPPConnecting.Rules).Connections.Single(entry => entry.Id == id);
 
             Assert.Multiple(() => {
                 Assert.That(again.SshLearnedHostKey,   Is.EqualTo(Fingerprint), "The key learned did not reach the file.");
@@ -364,7 +364,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             // A probation that ran out forgets it - only that one.
             Assert.That(store.TryForgetLearnedHostKey(id!, "SHA256:another"), Is.False);
             Assert.That(store.TryForgetLearnedHostKey(id!, Fingerprint),       Is.True);
-            Assert.That(new ConnectionStore(store.Path).Connections.Single(entry => entry.Id == id).SshLearnedHostKey, Is.Null);
+            Assert.That(new ConnectionStore(store.Path, Rules: OCPPConnecting.Rules).Connections.Single(entry => entry.Id == id).SshLearnedHostKey, Is.Null);
 
         }
 
@@ -417,7 +417,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             });
 
-            Assert.That(new ConnectionStore(store.Path).Connections.Single().SshHostKeysVersion, Is.EqualTo(4));
+            Assert.That(new ConnectionStore(store.Path, Rules: OCPPConnecting.Rules).Connections.Single().SshHostKeysVersion, Is.EqualTo(4));
 
         }
 
@@ -537,7 +537,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                 File.WriteAllText(Path.Combine(md5Store, ConnectionStore.ConnectionsFileName),
                                   $$"""[ { "id": "old", "description": { "en": "From before" }, "url": "{{AnSshURL}}", "connectionType": "CSMS", "sshHostKey": "MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48" } ]""");
 
-                var old = new ConnectionStore(md5Store).Connections.Single();
+                var old = new ConnectionStore(md5Store, Rules: OCPPConnecting.Rules).Connections.Single();
 
                 Assert.Multiple(() => {
                     Assert.That(old.PinsMD5,   Is.True);

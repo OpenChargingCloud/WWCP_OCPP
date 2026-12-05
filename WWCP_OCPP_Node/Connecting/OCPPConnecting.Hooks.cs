@@ -102,13 +102,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => false;
 
         /// <summary>
-        /// Send the queue of the node of the connection's version, as
-        /// <see cref="WWCPNode.FlushOfflineQueueOf(OCPPVersion)"/> says.
+        /// Send the queue of the node of the connection's version - see
+        /// <see cref="FlushOfflineQueueOf(OCPPVersion)"/>.
         /// </summary>
         /// <param name="Connection">The connection whose peer is ready.</param>
         public override Task ReadyToSend(ConnectionEntry Connection)
 
-            => WWCPNode.FlushOfflineQueueOf(Connection.OCPPVersion);
+            => FlushOfflineQueueOf(Connection.OCPPVersion);
 
         #endregion
 
@@ -117,7 +117,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// Tell the CSMS of a security event by the node of the connection's
         /// version, or by every one where it is the node's own - see
-        /// <see cref="WWCPNode.QueueSecurityEvent(OCPPVersion, String, String)"/>.
+        /// <see cref="QueueSecurityEvent(OCPPVersion, String, String)"/>.
         /// </summary>
         /// <param name="Connection">The connection it happened on; null for the node's own.</param>
         /// <param name="Type">What happened, as OCPP names it.</param>
@@ -128,12 +128,40 @@ namespace cloud.charging.open.protocols.OCPP.Node
         {
 
             if (Connection is null || Connection.OCPPVersion == OCPPVersion.OCPP2_1)
-                WWCPNode.QueueSecurityEvent(OCPPVersion.OCPP2_1, Type, TechInfo);
+                QueueSecurityEvent(OCPPVersion.OCPP2_1, Type, TechInfo);
 
             if (Connection is null || Connection.OCPPVersion == OCPPVersion.OCPP1_6)
-                WWCPNode.QueueSecurityEvent(OCPPVersion.OCPP1_6, Type, TechInfo);
+                QueueSecurityEvent(OCPPVersion.OCPP1_6, Type, TechInfo);
 
         }
+
+        #endregion
+
+        #region (protected virtual) FlushOfflineQueueOf(Version) / QueueSecurityEvent(Version, Type, TechInfo)
+
+        /// <summary>
+        /// Send what the node of the given version kept for its CSMS while it
+        /// was out of reach. Nothing, unless the kind of node says otherwise:
+        /// the queues are its OCPP nodes', a charging station's or a local
+        /// controller's.
+        /// </summary>
+        /// <param name="Version">The version of OCPP whose node is ready to send.</param>
+        protected virtual Task FlushOfflineQueueOf(OCPPVersion Version)
+
+            => Task.CompletedTask;
+
+        /// <summary>
+        /// Tell the CSMS of a security event by the node of the given version,
+        /// now or once it is in reach. Nothing, unless the kind of node says
+        /// otherwise.
+        /// </summary>
+        /// <param name="Version">The version of OCPP whose node tells it.</param>
+        /// <param name="Type">What happened, as OCPP names it.</param>
+        /// <param name="TechInfo">What else is known of it; at most 255 characters.</param>
+        protected virtual void QueueSecurityEvent(OCPPVersion  Version,
+                                                  String       Type,
+                                                  String       TechInfo)
+        { }
 
         #endregion
 
@@ -203,15 +231,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
-        #region (override) NamesTheFarEndOnTheWire / LetsInWhomItDoesNotKnowOverSSH
+        #region (override) FarEndNameOf(Connection) / LetsInWhomItDoesNotKnowOverSSH
 
         /// <summary>
         /// The overlay network of OCPP: the routing of the node that makes a
-        /// connection is told what its far end answers to.
+        /// connection is told what its far end answers to - the CSMS, "CSMS",
+        /// in OCPP 1.6 "CentralSystem", where the connection names no node at
+        /// its other end.
         /// </summary>
-        public override Boolean NamesTheFarEndOnTheWire
+        /// <param name="Connection">The connection.</param>
+        public override NetworkingNode_Id? FarEndNameOf(ConnectionEntry Connection)
 
-            => true;
+            => Connection.OCPPVersion == OCPPVersion.OCPP1_6
+                   ? NetworkingNode_Id.CentralSystem
+                   : NetworkingNode_Id.CSMS;
 
         /// <summary>
         /// Charging stations come to a server of OCPP over SSH under their own

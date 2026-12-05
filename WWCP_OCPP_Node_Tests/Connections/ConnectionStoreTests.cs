@@ -79,7 +79,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             directory  = TestNodes.TemporaryDirectory("connections");
             clock      = new MovableClock(DateTimeOffset.UtcNow);
-            store      = new ConnectionStore(Path.Combine(directory, "conn"), clock);
+            store      = new ConnectionStore(Path.Combine(directory, "conn"), clock, Rules: OCPPConnecting.Rules);
 
         }
 
@@ -179,7 +179,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                         "The password was not kept, so the station cannot use it either.");
 
             // And it comes back after a restart.
-            var again = new ConnectionStore(store.Path, clock);
+            var again = new ConnectionStore(store.Path, clock, Rules: OCPPConnecting.Rules);
 
             Assert.That(again.Authentications.Single(entry => entry.Id == id).Password,
                         Is.EqualTo(APassword),
@@ -672,7 +672,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                                                false, basic, null, out _, out error),
                         Is.True, error);
 
-            var again = new ConnectionStore(store.Path, clock);
+            var again = new ConnectionStore(store.Path, clock, Rules: OCPPConnecting.Rules);
 
             var back  = again.Connections.Single(one => one.Id == connection);
             var totp  = again.Authentications.Single(one => one.Id == login);
@@ -760,7 +760,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                         Is.True, error);
 
             var token = store.Authentications.Single(one => one.Id == id);
-            var again = new ConnectionStore(store.Path, clock).Authentications.Single(one => one.Id == id);
+            var again = new ConnectionStore(store.Path, clock, Rules: OCPPConnecting.Rules).Authentications.Single(one => one.Id == id);
 
             Assert.Multiple(() => {
 
@@ -861,7 +861,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                         Is.True, error);
 
             var now   = store.Authentications.Single(one => one.Id == id);
-            var again = new ConnectionStore(store.Path, clock).Authentications.Single(one => one.Id == id);
+            var again = new ConnectionStore(store.Path, clock, Rules: OCPPConnecting.Rules).Authentications.Single(one => one.Id == id);
 
             Assert.Multiple(() => {
 

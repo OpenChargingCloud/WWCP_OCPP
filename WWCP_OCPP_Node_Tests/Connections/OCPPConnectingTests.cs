@@ -58,8 +58,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         private sealed class ANode : WWCPNode
         {
 
-            public List<OCPPVersion>                          Flushed  { get; } = [];
-            public List<(OCPPVersion Version, String Type)>   Queued   { get; } = [];
+            public ARecordingConnecting  Recorder  { get; }
+
+            public List<OCPPVersion>                          Flushed  => Recorder.Flushed;
+            public List<(OCPPVersion Version, String Type)>   Queued   => Recorder.Queued;
 
             public ANode(String Directory)
 
@@ -72,7 +74,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             {
 
                 // Its OCPP nodes are never asked for here.
-                Connecting = new OCPPConnecting(this, () => null, () => null!);
+                Recorder   = new ARecordingConnecting(this);
+                SetConnectingOf(ConnectionUse.OCPP, Recorder);
 
             }
 
@@ -88,14 +91,33 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             public NetworkingNode_Id[] AliasesOf(ConnectionEntry Connection)
                 => CSMSNamesOf(Connection);
 
-            protected internal override Task FlushOfflineQueueOf(OCPPVersion Version)
+        }
+
+        #endregion
+
+        #region (class) ARecordingConnecting
+
+        /// <summary>
+        /// OCPP's connecting, whose OCPP nodes are never asked for here, which
+        /// writes down whose queue it sends and whom it tells of a security event.
+        /// </summary>
+        private sealed class ARecordingConnecting(WWCPNode Node)
+
+            : OCPPConnecting(Node, () => null, () => null!)
+
+        {
+
+            public List<OCPPVersion>                          Flushed  { get; } = [];
+            public List<(OCPPVersion Version, String Type)>   Queued   { get; } = [];
+
+            protected override Task FlushOfflineQueueOf(OCPPVersion Version)
             {
                 lock (Flushed)
                     Flushed.Add(Version);
                 return Task.CompletedTask;
             }
 
-            protected internal override void QueueSecurityEvent(OCPPVersion Version, String Type, String TechInfo)
+            protected override void QueueSecurityEvent(OCPPVersion Version, String Type, String TechInfo)
             {
                 lock (Queued)
                     Queued.Add((Version, Type));
@@ -138,11 +160,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
         private ConnectionStore AStore()
 
-            => new (Path.Combine(directory, ConnectionStore.DefaultDirectoryName)) {
-                   Rules = new ConnectionRules {
+            => new (Path.Combine(directory, ConnectionStore.DefaultDirectoryName),
+                    Rules: OCPPConnecting.Rules with {
                                Types = [ .. ConnectionRules.Every, ConnectionType.EMSP ]
-                           }
-               };
+                           });
 
         private static String Add(ConnectionStore  Store,
                                   String           Description,
@@ -189,8 +210,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             node.Keeps(store);
 
-            var csms  = Of(store, Add(store, "The CSMS", "CSMS"));
-            var emsp  = Of(store, Add(store, "The EMSP", "EMSP", OCPIVersion: "2.2.1"));
+            var csms  = Of(store, Add(store, "The CSMS",        "CSMS"));
+            var of16  = Of(store, Add(store, "The CSMS of 1.6", "CSMS", OCPPVersion: "1.6"));
+            var emsp  = Of(store, Add(store, "The EMSP",        "EMSP", OCPIVersion: "2.2.1"));
 
             var ocpp  = node.ConnectingOf(csms);
             var ocpi  = node.ConnectingOf(emsp);
@@ -200,12 +222,13 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                 Assert.That(ocpp,                                  Is.InstanceOf<OCPPConnecting>());
                 Assert.That(ocpp.ReadyOnceConnected(csms),         Is.False, "OCPP sends before its back end accepted the node");
                 Assert.That(ocpp.MovesWithThePrimary,              Is.True,  "the name of the CSMS stays where the primary was");
-                Assert.That(ocpp.NamesTheFarEndOnTheWire,          Is.True,  "the overlay network of OCPP names nobody");
+                Assert.That(ocpp.FarEndNameOf(csms),               Is.EqualTo(NetworkingNode_Id.CSMS),          "the overlay network of OCPP names nobody");
+                Assert.That(ocpp.FarEndNameOf(of16),               Is.EqualTo(NetworkingNode_Id.CentralSystem));
                 Assert.That(ocpp.LetsInWhomItDoesNotKnowOverSSH,   Is.True,  "a charging station coming over SSH is let go");
 
                 Assert.That(ocpi.ReadyOnceConnected(emsp),         Is.True);
                 Assert.That(ocpi.MovesWithThePrimary,              Is.False);
-                Assert.That(ocpi.NamesTheFarEndOnTheWire,          Is.False);
+                Assert.That(ocpi.FarEndNameOf(emsp),               Is.Null,  "OCPI has no overlay network");
                 Assert.That(ocpi.LetsInWhomItDoesNotKnowOverSSH,   Is.False);
 
             });

@@ -72,7 +72,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             directory  = TestNodes.TemporaryDirectory("connections");
             path       = Path.Combine(directory, "conn");
             clock      = new MovableClock(DateTimeOffset.UtcNow);
-            store      = new ConnectionStore(path, clock);
+            store      = new ConnectionStore(path, clock, Rules: OCPPConnecting.Rules);
             csmsKey    = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             csmsPin    = KeyPin.FromKey(csmsKey).ToHex();
         }
@@ -148,7 +148,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                 Assert.That(entry.Warnings,                                 Has.None.Contains("names no credentials"));
             });
 
-            var again = new ConnectionStore(path, clock).Connections.Single(one => one.Id == id);
+            var again = new ConnectionStore(path, clock, Rules: OCPPConnecting.Rules).Connections.Single(one => one.Id == id);
 
             Assert.Multiple(() => {
                 Assert.That(again.Inbound,      Is.True,  "not read back from the file");

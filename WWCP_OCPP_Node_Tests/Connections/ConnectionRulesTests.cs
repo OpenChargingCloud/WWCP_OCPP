@@ -59,11 +59,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         /// </summary>
         private static ConnectionRules ConnectingDownwards
 
-            => new () {
+            => OCPPConnecting.Rules with {
                    Types                  = ConnectionRules.NodesBelow,
                    Inbound                = false,
                    SSH                    = false,
-                   OCPP1_6                = false,
+                   Versions               = [ OCPPVersion.OCPP2_1 ],
                    NamesTheNodeItLeadsTo  = true
                };
 
@@ -75,7 +75,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void MakeAStore()
         {
             directory  = TestNodes.TemporaryDirectory("connectionRules");
-            store      = new ConnectionStore(Path.Combine(directory, "conn"));
+            store      = new ConnectionStore(Path.Combine(directory, "conn"), Rules: OCPPConnecting.Rules);
         }
 
         [TearDown]
@@ -165,7 +165,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void ItOffersWhatIsBelowIt()
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             var json = store.ToJSON();
 
@@ -185,7 +185,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void AConnectionIsRoutedUnderTheNameOfTheNodeItLeadsTo()
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(store.TryAddConnection(I18NString.Create("Station 7"), URL.Parse("wss://station7.example.org:9443/csms-01"), "ChargingStation", true, null, null,
                                                out var id, out var error,
@@ -201,7 +201,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
             });
 
             // And read back as it was written.
-            var again = new ConnectionStore(store.Path) { Rules = ConnectingDownwards };
+            var again = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(again.Connections.Single(one => one.Id == id).RemoteNodeId, Is.EqualTo("cs007"));
 
@@ -211,7 +211,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void AConnectionThatNamesNoNodeIsNotWrittenDown()
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(store.TryAddConnection(I18NString.Create("Station 7"), URL.Parse("wss://station7.example.org:9443/csms-01"), "ChargingStation", true, null, null,
                                                out _, out var error),
@@ -228,7 +228,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void ANameAnOCPPNodeKeepsForItselfIsNoNodeBelow(String Name)
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(store.TryAddConnection(I18NString.Create("Station 7"), URL.Parse("wss://station7.example.org:9443/csms-01"), "ChargingStation", true, null, null,
                                                out _, out var error,
@@ -243,7 +243,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void ItConnectsToNoBackEndNoSSHAndNoOCPP16AndIsNotConnected()
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.Multiple(() => {
 
@@ -260,7 +260,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                 Assert.That(store.TryAddConnection(I18NString.Create("An old one"), URL.Parse("wss://station7.example.org:9443/csms-01"), "ChargingStation", true, null, null,
                                                    out _, out var old, OCPPVersion: "OCPP1.6", RemoteNodeId: "cs007"),
                             Is.False);
-                Assert.That(old, Does.Contain("OCPP 1.6"));
+                Assert.That(old, Does.Contain("and no OCPP1.6"));
 
                 Assert.That(store.TryAddConnection(I18NString.Create("Inbound"), URL.Parse("wss://csms.example.org:9443/cs007"), "ChargingStation", true, null, null,
                                                    out _, out var inbound, Inbound: true),
@@ -277,7 +277,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         public void AChangeKeepsTheNodeUnlessItSaysAnother()
         {
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(store.TryAddConnection(I18NString.Create("Station 7"), URL.Parse("wss://station7.example.org:9443/csms-01"), "ChargingStation", true, null, null,
                                                out var id, out var error,
@@ -338,7 +338,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
             Assert.That(store.Connections.Single(connection => connection.Id == up).ConnectionType, Is.EqualTo(ConnectionType.Gateway));
 
-            store.Rules = ConnectingDownwards;
+            store = new ConnectionStore(store.Path, Rules: ConnectingDownwards);
 
             Assert.That(store.TryAddConnection(I18NString.Create("A gateway below"), URL.Parse("wss://gateway7.example.org:9443/csms-01"), "Gateway", true, null, null,
                                                out var down, out error,

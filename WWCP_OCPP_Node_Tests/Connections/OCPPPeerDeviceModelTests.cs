@@ -59,7 +59,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                        BridgeDebugLog:    false)
 
             {
-                Connecting = new OCPPConnecting(this, () => null, () => null!);
+                SetConnectingOf(ConnectionUse.OCPP, new OCPPConnecting(this, () => null, () => null!));
             }
 
             public void Keeps(ConnectionStore Store)
@@ -127,7 +127,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         {
 
             await using var node   = new ANode(directory);
-            var             store  = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName));
+            var             store  = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
 
             node.Keeps(store);
 
