@@ -384,6 +384,44 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         #endregion
 
+        #region SendQueued / QueueAsync(Kind, Payload, Class, Destination = null)
+
+        /// <summary>
+        /// Sends a queued message of a kind this node does not send by itself -
+        /// what the station it belongs to queued with <see cref="QueueAsync"/>,
+        /// such as its transactions -, answering whether its destination took
+        /// it. Where none is given, such a message goes as taken, as one of a
+        /// kind nobody sends any more.
+        /// </summary>
+        public Func<QueuedMessage, NetworkingNode_Id, Task<Boolean>>? SendQueued { get; set; }
+
+        /// <summary>
+        /// Queue a message of a kind this node does not send by itself, to be
+        /// sent by <see cref="SendQueued"/>: held, tried again and kept by its
+        /// class where the queue is full, as everything else the queue holds.
+        /// </summary>
+        /// <param name="Kind">What it is sent as.</param>
+        /// <param name="Payload">What it says.</param>
+        /// <param name="Class">What it is worth where the queue is full.</param>
+        /// <param name="Destination">Whom to tell; the CSMS where null.</param>
+        public Task QueueAsync(String              Kind,
+                               JObject             Payload,
+                               QueuedMessageClass  Class,
+                               NetworkingNode_Id?  Destination   = null)
+        {
+
+            if (Kind is securityEventKind or notifyEventKind)
+                throw new ArgumentException($"'{Kind}' is a kind this node sends by itself.", nameof(Kind));
+
+            if (MayQueue(Destination ?? Queues.Primary, Kind, Payload))
+                Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(Kind, Payload, Class);
+
+            return FlushOfflineQueueAsync(Destination);
+
+        }
+
+        #endregion
+
         #region FlushOfflineQueueAsync(Destination = null)
 
         /// <summary>
@@ -583,7 +621,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                         return notify.Result.ResultCode == ResultCode.OK;
 
                     default:
-                        return true;
+                        return SendQueued is null || await SendQueued(Message, Destination);
 
                 }
 
