@@ -500,6 +500,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                "A name server over SSH did not take the station's key (DNS-over-SSH, section 7.4).",
                                                                                                 false);
 
+        /// <summary>
+        /// The station's connection was closed with 4000 (Superseded): a newer connection of its identity took its place, which is not the station's own where it has none (EVQI Transport, section 12.6).
+        /// </summary>
+        public readonly static SecurityEventType ConnectionSuperseded                   = new ("ConnectionSuperseded",
+                                                                                               "The station's connection was closed with 4000 (Superseded): a newer connection of its identity took its place, which is not the station's own where it has none (EVQI Transport, section 12.6).",
+                                                                                                true);
+
+        /// <summary>
+        /// The station's upgrade was answered 409 three times in a row: another connection of its identity is alive (EVQI Transport, section 12.6).
+        /// </summary>
+        public readonly static SecurityEventType DuplicateIdentity                      = new ("DuplicateIdentity",
+                                                                                               "The station's upgrade was answered 409 three times in a row: another connection of its identity is alive (EVQI Transport, section 12.6).",
+                                                                                                true);
+
         #endregion
 
 
