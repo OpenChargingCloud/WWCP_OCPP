@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Security;
 using System.Reflection;
@@ -160,7 +161,13 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
             }
 
-            public void ConnectAgain(String Id) { }
+            /// <summary>
+            /// Whether each connecting again that was asked for waits for the next connect.
+            /// </summary>
+            public ConcurrentQueue<Boolean> ConnectedAgain { get; } = new ();
+
+            public void ConnectAgain(String Id, Boolean AtTheNextConnect)
+                => ConnectedAgain.Enqueue(AtTheNextConnect);
 
         }
 
@@ -414,6 +421,40 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                             "While the store switched trust on first use off, a request of the server no longer believed got through.");
                 Assert.That(Gate(),                                                   Does.Contain("no longer believes"));
             });
+
+        }
+
+        #endregion
+
+        #region AConnectionThatIsNoLongerKeyPinned_IsConnectedAgainAtItsNextConnect_UnlessItsKeyIsForgotten(Learned)
+
+        /// <summary>
+        /// A signed SetVariables that makes a connection no longer key-pinned has it connected again, as it
+        /// is written down then: at its next connect, as only an explicit command closes a connection that
+        /// is up - unless it forgot the key pin learned on probation, whose server is believed no longer.
+        /// That connection is hung up at once.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AConnectionThatIsNoLongerKeyPinned_IsConnectedAgainAtItsNextConnect_UnlessItsKeyIsForgotten(Boolean Learned)
+        {
+
+            if (Learned)
+                FirstHandshake();
+
+            var changed   = pinning!.TryChangeKeyPinTrust("csms", new ServerKeyPinSettings(null, "None", null), "the CSMS", Task.CompletedTask, out var error);
+
+            Assert.That(changed, Is.True, error);
+
+            var deadline  = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+
+            while (endpoints!.ConnectedAgain.IsEmpty && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
+
+            Assert.That(endpoints.ConnectedAgain, Is.EqualTo(new[] { !Learned }),
+                        Learned
+                            ? "the connection whose server is believed no longer was left up"
+                            : "the connection that is up was asked to be hung up for a change the station made by itself");
 
         }
 
