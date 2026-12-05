@@ -174,12 +174,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <summary>
         /// The device model component a configuration key is the OCPP 1.6 name
         /// of a variable of, by its first part: "dns.rootPins.3" belongs to the
-        /// DNS client, "ntske.legal.aead" to the network time. The signature
-        /// policy maps the component to a resource, as it does for OCPP 2.1.
+        /// DNS client, "ntske.legal.aead" to the network time. The keys of the
+        /// meter values sampled during a transaction - MeterValueSampleInterval,
+        /// MeterValuesSampledData and its MaxLength - are those of
+        /// SampledDataCtrlr. The signature policy maps the component to a
+        /// resource, as it does for OCPP 2.1.
         /// </summary>
         /// <param name="Key">A configuration key, whatever its case.</param>
         public static String ComponentOfKey(String Key)
         {
+
+            if (String.Equals(Key, ConfigurationKey.Keys.MeterValueSampleInterval,        StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Key, ConfigurationKey.Keys.MeterValuesSampledData,          StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Key, ConfigurationKey.Keys.MeterValuesSampledDataMaxLength, StringComparison.OrdinalIgnoreCase))
+                return "SampledDataCtrlr";
 
             var dot    = Key.IndexOf('.');
             var first  = (dot > 0 ? Key[..dot] : Key).ToLowerInvariant();

@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Diagnostics.CodeAnalysis;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
@@ -26,6 +28,49 @@ using cloud.charging.open.protocols.WWCP;
 
 namespace cloud.charging.open.protocols.OCPPv2_1
 {
+
+    /// <summary>
+    /// Where SampledDataCtrlr reads what a charging station samples during a
+    /// transaction, and how often.
+    /// </summary>
+    /// <remarks>
+    /// The controller keeps no value of its own: whatever holds the station's
+    /// configuration answers each read, so that a change made elsewhere - on
+    /// the page, in the configuration file, by a configuration key of OCPP
+    /// 1.6 that stands for the same setting - is what the next read sees. A
+    /// source that is an <see cref="ISetVariablesSource"/> as well takes the
+    /// writes of a SetVariables request, all of the request's at once.
+    /// </remarks>
+    public interface ISampledDataSource
+    {
+
+        /// <summary>
+        /// The variables this source answers.
+        /// </summary>
+        IEnumerable<String>   Variables            { get; }
+
+        /// <summary>
+        /// The variables this source writes. None, unless it says so.
+        /// </summary>
+        IEnumerable<String>   WritableVariables
+            => [];
+
+        /// <summary>
+        /// The measurands this station can sample, as OCPP 2.1 spells them:
+        /// what the valuesList of the measurand lists lists. Null for every
+        /// measurand of OCPP 2.1.
+        /// </summary>
+        IEnumerable<String>?  Measurands
+            => null;
+
+        /// <summary>
+        /// The value of a variable; null for none.
+        /// </summary>
+        /// <param name="Variable">The name of the variable, in any case.</param>
+        String? Value(String Variable);
+
+    }
+
 
     /// <summary>
     /// Logical Component responsible for configuration relating to the reporting of sampled meter data.
@@ -380,6 +425,114 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
 
         }
+
+        #endregion
+
+        #region SampledDataCtrlr(Source)
+
+        /// <summary>
+        /// The controller of a station that holds these settings itself: every
+        /// value read from the given source at every read, and written to it
+        /// where it writes the variable.
+        /// </summary>
+        /// <remarks>
+        /// The properties of this controller stay null: they are the settings
+        /// of a controller that keeps its own values.
+        /// </remarks>
+        /// <param name="Source">Where the values come from.</param>
+        public SampledDataCtrlr(ISampledDataSource Source)
+
+            : base(nameof(SampledDataCtrlr),
+                   null,
+                   I18NString.Create("Logical Component responsible for configuration relating to the reporting of sampled meter data."),
+                   null)
+
+        {
+
+            var setter     = Source as ISetVariablesSource;
+            var answered   = new HashSet<String>(Source.Variables,                                 StringComparer.OrdinalIgnoreCase);
+            var written    = new HashSet<String>(setter is not null ? Source.WritableVariables : [], StringComparer.OrdinalIgnoreCase);
+            var measurands = Source.Measurands?.ToArray();
+
+            foreach (var variable in SourcedVariables.Where(variable => answered.Contains(variable.Name)))
+                variableConfigs.Add(variable.ToVariableConfig(() => Source.Value(variable.Name),
+                                                              written.Contains(variable.Name),
+                                                              Supported: variable.DataType == DataTypes.MemberList ? measurands : null));
+
+            if (written.Count > 0)
+                SetVariablesSource = setter;
+
+        }
+
+        #endregion
+
+
+        #region (static) TryCheck(Variable, Value, Measurands, out Refusal)
+
+        /// <summary>
+        /// Whether the given variable can be set to the given value by its
+        /// type, its limits and the measurands the station samples alone - or
+        /// why not, as a SetVariables result says it. Whether the value fits
+        /// the rest of the configuration is for the source to ask.
+        /// </summary>
+        /// <param name="Variable">The name of the variable, in any case.</param>
+        /// <param name="Value">The value as it was sent.</param>
+        /// <param name="Measurands">The measurands the station samples, as OCPP 2.1 spells them; null for every one.</param>
+        /// <param name="Refusal">Why the value cannot be set.</param>
+        public static Boolean TryCheck(String                                Variable,
+                                       String?                               Value,
+                                       IEnumerable<String>?                  Measurands,
+                                       [NotNullWhen(false)] out StatusInfo?  Refusal)
+        {
+
+            var variable = SourcedVariables.FirstOrDefault(variable => String.Equals(variable.Name, Variable, StringComparison.OrdinalIgnoreCase));
+
+            if (variable is null)
+            {
+                Refusal = new StatusInfo("NotFound", $"Unknown variable '{Variable}' of component '{nameof(SampledDataCtrlr)}'!");
+                return false;
+            }
+
+            var where = $"{nameof(SampledDataCtrlr)}.{variable.Name}";
+
+            if (!variable.Writable)
+            {
+                Refusal = new StatusInfo("ReadOnly", $"{where} is read-only!");
+                return false;
+            }
+
+            return variable.TryCheck(Value,
+                                     where,
+                                     variable.DataType == DataTypes.MemberList ? Measurands : null,
+                                     out Refusal);
+
+        }
+
+        #endregion
+
+
+        #region (private static) SourcedVariables
+
+        /// <summary>
+        /// Every measurand of OCPP 2.1: what a measurand list may name, where a
+        /// source does not say it samples fewer.
+        /// </summary>
+        private static readonly String[] AllMeasurands = [.. Measurand.Values.Select(measurand => measurand.ToString())];
+
+        /// <summary>
+        /// The variables of a controller that reads them from a source, as
+        /// OCPP 2.1 defines them.
+        /// </summary>
+        private static readonly ControllerVariable[] SourcedVariables = [
+            new ("Enabled",              DataTypes.Boolean,     "If this variable reports a value of true, Sampled Data is enabled.",                                                                                                     Writable: true),
+            new ("Available",            DataTypes.Boolean,     "If this variable reports a value of true, Sampled Data is supported."),
+            new ("SignReadings",         DataTypes.Boolean,     "If set to true, the charging station includes signed meter values in the TransactionEventRequest to the CSMS.",                                                          Writable: true),
+            new ("TxStartedMeasurands",  DataTypes.MemberList,  "Sampled measurand(s) to be taken at the start of any transaction, in the meterValues of its TransactionEventRequest of eventType Started.",            ValuesList: AllMeasurands, Writable: true, MayBeEmpty: true),
+            new ("TxUpdatedMeasurands",  DataTypes.MemberList,  "Sampled measurand(s) to be included in the meterValues of every TransactionEventRequest of eventType Updated, every TxUpdatedInterval seconds from the start of the transaction.", ValuesList: AllMeasurands, Writable: true, MayBeEmpty: true),
+            new ("TxEndedMeasurands",    DataTypes.MemberList,  "Sampled measurand(s) to be taken at the end of any transaction, in the meterValues of its TransactionEventRequest of eventType Ended.",               ValuesList: AllMeasurands, Writable: true, MayBeEmpty: true),
+            new ("TxUpdatedInterval",    DataTypes.Integer,     "Interval in seconds between samples of metering data sent in TransactionEventRequests of eventType Updated, from the start of the transaction. 0: none.",          MinLimit: 0, MaxLimit: UInt32.MaxValue, InSeconds: true, Writable: true),
+            new ("TxEndedInterval",      DataTypes.Integer,     "Interval in seconds between samples of metering data sent in the TransactionEventRequest of eventType Ended. 0: only those at the start and the end.",           MinLimit: 0, MaxLimit: UInt32.MaxValue, InSeconds: true, Writable: true)
+        ];
 
         #endregion
 

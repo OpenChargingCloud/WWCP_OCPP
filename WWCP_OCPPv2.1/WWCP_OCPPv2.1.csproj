@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WWCP_OCPPv2.1_ChargingStation" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="NetworkingNode\HTTPAPI\HTTPRoot\" />
   </ItemGroup>
 

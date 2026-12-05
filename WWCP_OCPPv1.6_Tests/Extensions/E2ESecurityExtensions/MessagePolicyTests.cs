@@ -509,8 +509,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.extensions.E2ESecurityExt
 
         /// <summary>
         /// ChangeConfiguration and GetConfiguration are decided key by key: the keys
-        /// of the DNS client and of the network time belong to "dns" and "nts", every
-        /// other key to "configuration".
+        /// of the DNS client and of the network time belong to "dns" and "nts", those
+        /// of the meter values sampled during a transaction to SampledDataCtrlr, as in
+        /// OCPP 2.1, every other key to "configuration".
         /// </summary>
         [Test]
         public void AConfigurationKeyIsJudgedByWhatItBelongsTo()
@@ -526,6 +527,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.extensions.E2ESecurityExt
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("dns.rootPins.3"),     Is.EqualTo("DNSClientController"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("NTSKE.legal.aead"),   Is.EqualTo("NTSClientController"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("HeartbeatInterval"),  Is.EqualTo("ConfigurationKeys"));
+                Assert.That(ChargePointActionPermissions.ComponentOfKey("MeterValueSampleInterval"),         Is.EqualTo("SampledDataCtrlr"));
+                Assert.That(ChargePointActionPermissions.ComponentOfKey("metervaluessampleddata"),           Is.EqualTo("SampledDataCtrlr"));
+                Assert.That(ChargePointActionPermissions.ComponentOfKey("MeterValuesSampledDataMaxLength"),  Is.EqualTo("SampledDataCtrlr"));
 
                 Assert.That(MayTouch(chargePoint, AChange("dns.servers",       cpo),     "edit", out var dns),        Is.True,  dns);
                 Assert.That(MayTouch(chargePoint, AChange("ntske.legal.aead",  cpo),     "edit", out var nts),        Is.True,  nts);
