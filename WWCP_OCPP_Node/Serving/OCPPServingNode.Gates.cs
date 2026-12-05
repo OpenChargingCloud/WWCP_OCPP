@@ -458,6 +458,17 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return why;
             }
 
+            // A part of a charging session goes to the back end it began at, whatever
+            // that one is now: a primary that was taken over from is a service, and is
+            // sent what is left of its sessions ("CSMS Migration with EVQI Transport
+            // Extensions", section 11, decided 2026-12-05).
+            if (Payload is not null &&
+                (SessionOf(OCPPVersion.OCPP2_1, Action, Payload) ?? SessionOf(OCPPVersion.OCPP1_6, Action, Payload)) is (String session, _) &&
+                HeldBack.IsBound(session, Peer.Id))
+            {
+                return null;
+            }
+
             return WhyMayNotSend(Peer, ConnectionUse.OCPP, Action, Payload);
 
         }

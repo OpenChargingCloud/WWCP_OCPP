@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 using Newtonsoft.Json.Linq;
@@ -67,6 +68,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         private Int32 connectionTestRunning;
 
+        /// <summary>
+        /// When each sender made its CloseConnection and TestConnection
+        /// requests of the last minute, by the kind of request and the sender.
+        /// </summary>
+        private readonly Dictionary<(String Kind, String Sender), Queue<DateTimeOffset>> requestsOfTheLastMinute = [];
+
         #endregion
 
 
@@ -81,6 +88,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             onDemand.TestConnectionProcessor   = (timestamp, sender, connection, request, cancellationToken) => TestConnection (request, connection);
             onDemand.GetConnectionsProcessor   = (timestamp, sender, connection, request, cancellationToken) => GetConnections (request, connection);
             onDemand.CloseConnectionProcessor  = (timestamp, sender, connection, request, cancellationToken) => CloseConnection(request, connection);
+
+            // A network profile of a configuration slot is a peer.
+            if (Node is OCPPv2_1.INetworkProfilesNode networkProfiles)
+                networkProfiles.SetNetworkProfileProcessor = (timestamp, sender, connection, request, cancellationToken) => SetNetworkProfile(request, connection, cancellationToken);
 
         }
 
@@ -190,6 +201,40 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #endregion
 
 
+        #region SetNetworkProfile(Request, Connection, CancellationToken)
+
+        /// <summary>
+        /// Answer a SetNetworkProfile request of OCPP 2.1: the profile of the
+        /// configuration slot is the peer "slot-&lt;n&gt;" - see
+        /// <see cref="OCPPPeerDeviceModel.SetNetworkProfileAsync"/>.
+        /// </summary>
+        public async Task<OCPPv2_1.CS.SetNetworkProfileResponse> SetNetworkProfile(OCPPv2_1.CSMS.SetNetworkProfileRequest  Request,
+                                                                                   IMessageConnection?                     Connection,
+                                                                                   CancellationToken                       CancellationToken = default)
+        {
+
+            var asker = AskerOf(Connection, Request.NetworkPath, out _);
+
+            var (reason, info) = await Peers.SetNetworkProfileAsync(Request.ConfigurationSlot,
+                                                                    Request.NetworkConnectionProfile,
+                                                                    asker?.Id ?? (Request.NetworkPath.Length > 0 ? Request.NetworkPath.Source.ToString() : "?"),
+                                                                    CancellationToken);
+
+            return new OCPPv2_1.CS.SetNetworkProfileResponse(
+                       Request,
+                       reason is null
+                           ? OCPPv2_1.SetNetworkProfileStatus.Accepted
+                           : OCPPv2_1.SetNetworkProfileStatus.Rejected,
+                       reason is not null
+                           ? new OCPPv2_1.StatusInfo(reason, info)
+                           : null
+                   );
+
+        }
+
+        #endregion
+
+
         #region (private) AskerOf(Connection, Path)
 
         /// <summary>
@@ -224,6 +269,65 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (private) WithinLimit(Kind, Sender, PerMinute, out Why)
+
+        /// <summary>
+        /// Whether the sender may make one more request of this kind now: no
+        /// more than the given number in the last minute ("CSMS Migration with
+        /// EVQI Transport Extensions", section 11, decided 2026-12-05). The
+        /// request is counted where it may.
+        /// </summary>
+        private Boolean WithinLimit(String                            Kind,
+                                    String                            Sender,
+                                    UInt32                            PerMinute,
+                                    [NotNullWhen(false)] out String?  Why)
+        {
+
+            var now = node.TimeProvider.GetUtcNow();
+
+            lock (requestsOfTheLastMinute)
+            {
+
+                // Who asked for nothing in the last minute is forgotten.
+                foreach (var key in requestsOfTheLastMinute.Keys.ToArray())
+                {
+
+                    var times = requestsOfTheLastMinute[key];
+
+                    while (times.Count > 0 && times.Peek() <= now - TimeSpan.FromMinutes(1))
+                        times.Dequeue();
+
+                    if (times.Count == 0)
+                        requestsOfTheLastMinute.Remove(key);
+
+                }
+
+                var made = requestsOfTheLastMinute.TryGetValue((Kind, Sender), out var madeBefore)
+                               ? madeBefore.Count
+                               : 0;
+
+                if (made >= PerMinute)
+                {
+                    Why = PerMinute == 0
+                              ? $"This node takes no {Kind} request."
+                              : $"'{Sender}' made {made} {Kind} request{(made == 1 ? "" : "s")} in the last minute, and this node takes {PerMinute} a minute of each sender.";
+                    return false;
+                }
+
+                if (madeBefore is null)
+                    requestsOfTheLastMinute[(Kind, Sender)] = madeBefore = new Queue<DateTimeOffset>();
+
+                madeBefore.Enqueue(now);
+
+                Why = null;
+                return true;
+
+            }
+
+        }
+
+        #endregion
+
         #region (private) BeginConnectionTest(Peer, ConnectionId, Connection, Path, Tell, out Reason, out Why)
 
         private Boolean BeginConnectionTest(String                        Peer,
@@ -253,6 +357,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             {
                 Reason  = "SecurityError";
                 Why     = $"'{asker?.Id ?? Path.Source.ToString()}' tests its own connections only.";
+                return false;
+            }
+
+            if (!WithinLimit("TestConnection", asker?.Id ?? Path.Source.ToString(), node.Connections.TestConnectionsPerMinute, out var tooMany))
+            {
+                Reason  = "RateLimited";
+                Why     = tooMany;
                 return false;
             }
 
@@ -557,6 +668,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             }
 
             var who = asker?.Id ?? Path.Source.ToString();
+
+            if (!WithinLimit("CloseConnection", who, node.Connections.CloseConnectionsPerMinute, out var tooMany))
+            {
+                RefusalCode  = "RateLimited";
+                Why          = tooMany;
+                return false;
+            }
 
             node.Log.Notice($"Peer '{who}' asked over OCPP to close the connection '{ConnectionId}' to peer '{live.Peer.Id}'{(Reason is not null ? $": {Reason}" : ".")}", "peers", "ocpp", "connections");
 

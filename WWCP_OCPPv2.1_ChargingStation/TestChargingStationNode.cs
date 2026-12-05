@@ -2694,23 +2694,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnSetNetworkProfile
 
-            OCPP.IN.OnSetNetworkProfile += (timestamp,
-                                            sender,
-                                            connection,
-                                            request,
-                                            ct) => {
+            OCPP.IN.OnSetNetworkProfile += async (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetNetworkProfile request for configuration slot {request.ConfigurationSlot}!");
 
-                // ConfigurationSlot
-                // NetworkConnectionProfile
+                if (SetNetworkProfileProcessor is OnSetNetworkProfileDelegate processor)
+                    return await processor(timestamp, sender, connection, request, ct);
 
-                return Task.FromResult(
-                           new SetNetworkProfileResponse(
-                               Request:      request,
-                               Status:       SetNetworkProfileStatus.Accepted,
-                               CustomData:   null
-                           )
+                return new SetNetworkProfileResponse(
+                           Request:      request,
+                           Status:       SetNetworkProfileStatus.Accepted,
+                           CustomData:   null
                        );
 
             };

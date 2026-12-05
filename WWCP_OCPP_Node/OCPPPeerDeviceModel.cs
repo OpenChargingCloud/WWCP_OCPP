@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using org.GraphDefined.Vanaheimr.Illias;
@@ -131,7 +132,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => Variable.ToLowerInvariant() switch {
                    "peers"     => String.Join(",", PeerIds),
                    "primary"   => node.Connections.Primaries.TryGetValue(ConnectionUse.OCPP, out var primary) ? primary.Id : "",
-                   "maxpeers"  => MaxPeers.ToString(),
+                   "maxpeers"                   => MaxPeers.ToString(),
+                   "closeconnectionsperminute"  => node.Connections.CloseConnectionsPerMinute.ToString(),
+                   "testconnectionsperminute"   => node.Connections.TestConnectionsPerMinute. ToString(),
                    _           => null
                };
 
@@ -158,7 +161,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        "ocppversion"         => peer.OCPPVersion == OCPPVersion.OCPP1_6 ? "OCPP16" : "OCPP21",
                        "role"                => peer.Role.ToString(),
                        "kind"                => peer.Kind.ToString(),
-                       "enabled"             => peer.Enabled ? "true" : "false",
+                       "enabled"             => peer.Enabled     ? "true" : "false",
+                       "maytakeover"         => peer.MayTakeOver ? "true" : "false",
                        "connectionmode"      => node.Connections.IsPersistent(peer) ? "Persistent" : "OnDemand",
                        "remove"              => "false",
                        "connected"           => live?.State?.Status == ConnectionStatus.Connected ? "true" : "false",
@@ -234,8 +238,30 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 foreach (var entry in Entries)
                 {
 
-                    var peer    = (entry.Component as OCPPPeerController)?.Peer ?? entry.Component.Instance ?? "";
                     var sender  = SenderOf(entry.Request);
+
+                    // OCPPPeersController: the limits of the requests of a sender.
+                    if (entry.Component is OCPPPeersController)
+                    {
+
+                        if (entry.Data.OldAttributeValue is String believedOfAll &&
+                            believedOfAll != (PeersValue(entry.Variable.Name) ?? ""))
+                        {
+                            results.Add(Result(entry, SetVariableStatus.Rejected, "ValueChanged", $"{nameof(OCPPPeersController)}.{entry.Variable.Name} is no longer '{believedOfAll}'."));
+                            continue;
+                        }
+
+                        var (reasonOfAll, infoOfAll) = WritePeers(entry.Variable.Name, entry.Data.AttributeValue ?? "", sender);
+
+                        results.Add(reasonOfAll is null
+                                        ? Result(entry, SetVariableStatus.Accepted)
+                                        : Result(entry, SetVariableStatus.Rejected, reasonOfAll, infoOfAll));
+
+                        continue;
+
+                    }
+
+                    var peer    = (entry.Component as OCPPPeerController)?.Peer ?? entry.Component.Instance ?? "";
 
                     // Set only where it still is what the sender believes it to be.
                     if (entry.Data.OldAttributeValue is String believed &&
@@ -270,6 +296,157 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+
+        #region SetNetworkProfileAsync(Slot, Profile, Sender, CancellationToken = default)
+
+        /// <summary>
+        /// The network profile of a configuration slot as a peer: the peer
+        /// "slot-&lt;n&gt;" - a successor of kind CSMS, connected to always once it
+        /// is enabled, and not enabled - is written where there is none, and its
+        /// endpoint changed where there is ("CSMS Migration with EVQI Transport
+        /// Extensions", section 11, decided 2026-12-05). Nothing is activated:
+        /// NetworkConfigurationPriority and a Reset are not followed. Only the
+        /// primary sends it.
+        /// </summary>
+        /// <returns>Null where it was taken, the reason code and what to say otherwise.</returns>
+        public async Task<(String? ReasonCode, String? AdditionalInfo)> SetNetworkProfileAsync(Int32                     Slot,
+                                                                                              NetworkConnectionProfile  Profile,
+                                                                                              String?                   Sender,
+                                                                                              CancellationToken         CancellationToken = default)
+        {
+
+            var writer = WriterOf(Sender);
+
+            if (Sender is not null && writer is null)
+                return ("SecurityError", $"'{Sender}' is no peer of this node, and sends it no network profile.");
+
+            if (writer is not null && writer.Role != PeerRole.Primary)
+                return ("SecurityError", $"A network profile is not sent by '{writer.Id}', {writer.Role.WithArticle()}: only the primary sends one.");
+
+            if (Slot < 0)
+                return ("InvalidValue", $"There is no configuration slot {Slot}.");
+
+            var url     = Profile.CentralServiceURL.ToString();
+            var scheme  = url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ? "wss" :
+                          url.StartsWith("ws://",  StringComparison.OrdinalIgnoreCase) ? "ws"  : null;
+
+            if (scheme is null)
+                return ("InvalidValue", $"'{url}' is no URL of OCPP over WebSocket.");
+
+            if (Profile.SecurityProfile == SecurityProfiles.SecurityProfile1 && scheme != "ws" ||
+                Profile.SecurityProfile is SecurityProfiles.SecurityProfile2 or SecurityProfiles.SecurityProfile3 && scheme != "wss")
+                return ("InvalidValue", $"'{url}' is not of {Profile.SecurityProfile}: security profile 1 is ws://, 2 and 3 are wss://.");
+
+            var peerId   = $"slot-{Slot}";
+            var version  = Profile.Version == OCPPv2_1.OCPPVersion.OCPP16
+                               ? "OCPP16"
+                               : "OCPP21";
+
+            await oneRequestAtATime.WaitAsync(CancellationToken);
+
+            try
+            {
+
+                var peer   = PeerOf(peerId);
+                var isNew  = peer is null;
+
+                if (peer is not null && peer.EndpointIds.Any(node.IsConnectedNow))
+                    return ("ReadOnly", $"Configuration slot {Slot} is peer '{peer.Id}', which is connected: how a peer is reached is not changed under a connection. " +
+                                        $"Send the profile to another slot, or close this connection first.");
+
+                // Its url first, which adds it where it is new; then what it is
+                // signed in with, and the OCPP it speaks.
+                var writes = new List<(String Variable, String Value)> {
+                                 ("Url", WithoutLogin(url))
+                             };
+
+                if (!isNew)
+                    writes.Add(("OCPPVersion", version));
+
+                if (Profile.Identity is String identity)
+                    writes.Add(("Identity", identity));
+
+                if (Profile.BasicAuthPassword is String password)
+                    writes.Add(("BasicAuthPassword", password));
+
+                foreach (var (variable, value) in writes)
+                {
+
+                    var (reason, info) = await Write(peerId,
+                                                     variable,
+                                                     value,
+                                                     Sender,
+                                                     version == "OCPP16" ? OCPPVersion.OCPP1_6 : OCPPVersion.OCPP2_1);
+
+                    if (reason is not null)
+                    {
+
+                        // Not left half written.
+                        if (isNew && PeerOf(peerId) is not null)
+                            node.Connections.TryRemovePeer(peerId, out _);
+
+                        return (reason, info);
+
+                    }
+
+                }
+
+                log?.Invoke($"The network profile of configuration slot {Slot} is peer '{peerId}' {(isNew ? "now, not enabled yet" : "still, with a new endpoint")}, " +
+                            $"as {(writer is not null ? $"peer '{writer.Id}'" : "this node")} sent it over OCPP: {WithoutLogin(url)}.");
+
+                return (null, null);
+
+            }
+            finally
+            {
+                oneRequestAtATime.Release();
+            }
+
+        }
+
+        #endregion
+
+        #region (internal) WritePeers(Variable, Value, Sender)
+
+        /// <summary>
+        /// Write one variable of OCPPPeersController: how many CloseConnection
+        /// and TestConnection requests one sender may make in a minute. Only the
+        /// primary and the node itself write them.
+        /// </summary>
+        internal (String? ReasonCode, String? AdditionalInfo) WritePeers(String   Variable,
+                                                                         String   Value,
+                                                                         String?  Sender)
+        {
+
+            var where = $"{nameof(OCPPPeersController)}.{Variable}";
+
+            if (!OCPPPeersController.TryCheck(Variable, Value, out var refusal))
+                return (refusal.ReasonCode, refusal.AdditionalInfo);
+
+            var writer = WriterOf(Sender);
+
+            if (Sender is not null && writer is null)
+                return ("SecurityError", $"'{Sender}' is no peer of this node, and writes nothing of its peers.");
+
+            if (writer is not null && writer.Role != PeerRole.Primary)
+                return ("SecurityError", $"{where} is not written by '{writer.Id}', {writer.Role.WithArticle()}: only the primary writes it.");
+
+            if (!UInt32.TryParse(Value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var perMinute))
+                return ("InvalidValue", $"{where}: '{Value}' is no number of requests.");
+
+            var close = Variable.Equals("CloseConnectionsPerMinute", StringComparison.OrdinalIgnoreCase);
+
+            if (!node.Connections.TrySetConnectionRequestLimits(close ? perMinute : null,
+                                                                close ? null      : perMinute,
+                                                                out var error))
+                return ("InvalidValue", $"{where}: {error}");
+
+            log?.Invoke($"{where} is {perMinute} now, as {(writer is not null ? $"peer '{writer.Id}'" : "this node")} wrote over OCPP.");
+            return (null, null);
+
+        }
+
+        #endregion
 
         #region (internal) Write(Peer, Variable, Value, Sender, Version)
 
@@ -519,6 +696,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 }
 
+                case "maytakeover":
+                {
+
+                    var mayTakeOver = Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+
+                    if (!node.Connections.TrySetMayTakeOver(peer.Id, mayTakeOver, out var error))
+                        return ("InvalidValue", $"{where}: {error}");
+
+                    log?.Invoke($"Peer '{Peer}' {(mayTakeOver ? "may" : "may not")} take over now, as {asked} wrote over OCPP.");
+                    return (null, null);
+
+                }
+
                 case "connectionmode":
                 {
 
@@ -533,6 +723,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                         if (!writer.Enabled)
                             return ("InvalidValue", $"{where}: '{writer.Id}' is not enabled, and takes over nothing.");
+
+                        if (!writer.MayTakeOver)
+                            return ("TakeOverNotAllowed", $"{where}: '{writer.Id}' may not take over: the primary said so with {Component}[{writer.Id}].MayTakeOver.");
 
                         if (node.LiveConnections().FirstOrDefault(connection => connection.Peer.Id == writer.Id) is not LiveConnection itsConnection ||
                             itsConnection.State?.Status != ConnectionStatus.Connected ||

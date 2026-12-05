@@ -22,10 +22,14 @@ using NUnit.Framework;
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
+using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
+
+using cloud.charging.open.protocols.OCPPv2_1;
 
 using OCPPVersion = cloud.charging.open.protocols.WWCP.Node.Connections.OCPPVersion;
 
@@ -50,13 +54,14 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
         private sealed class ANode : WWCPNode
         {
 
-            public ANode(String Directory)
+            public ANode(String Directory, TimeProvider? Clock = null)
 
                 : base(AccountsPath:      Path.Combine(Directory, "accounts"),
                        ConfigFile:        new WWCPConfigFile(Path.Combine(Directory, WWCPConfigFile.DefaultFileName)),
                        CertificateKinds:  [],
                        LogToConsole:      false,
-                       BridgeDebugLog:    false)
+                       BridgeDebugLog:    false,
+                       TimeProvider:      Clock)
 
             {
                 SetConnectingOf(ConnectionUse.OCPP, new OCPPConnecting(this, () => null, () => null!));
@@ -152,6 +157,266 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
                 Assert.That(byTheHeir.ReasonCode,         Is.EqualTo("SecurityError"));
                 Assert.That(byTheHeir.AdditionalInfo,     Does.Contain($"'{PeerOf(heir)}', a Successor:"));
 
+            });
+
+        }
+
+        #endregion
+
+
+        #region (private) Peers()
+
+        /// <summary>
+        /// A node with a primary, an observer and an heir - a successor -, and
+        /// the peers of it as OCPP says them.
+        /// </summary>
+        private (ANode Node, ConnectionStore Store, OCPPPeerDeviceModel Model, String Primary, String Watcher, String Heir) Peers(TimeProvider? Clock = null)
+        {
+
+            var node   = new ANode(directory, Clock);
+            var store  = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            node.Keeps(store);
+
+            var primary  = Add(store, "The CSMS");
+            var watcher  = Add(store, "A watcher");
+            var heir     = Add(store, "An heir");
+
+            Assert.That(store.TryUpdatePeer(store.PeerOf(watcher)!.Id, null, null, "Observer",  null, null, out var error), Is.True, error);
+            Assert.That(store.TryUpdatePeer(store.PeerOf(heir)!.   Id, null, null, "Successor", null, null, out error),     Is.True, error);
+
+            return (node, store, new OCPPPeerDeviceModel(node), primary, watcher, heir);
+
+        }
+
+        #endregion
+
+
+        #region AnHeirThePrimarySaidMayNotTakeOver_IsRefusedWithTakeOverNotAllowed()
+
+        /// <summary>
+        /// May an heir take over is the primary's to say: told it may not, it
+        /// is refused with TakeOverNotAllowed - before it is asked whether it is
+        /// registered -, and the primary stays the primary. The heir says nothing
+        /// of it itself, and what was said is kept.
+        /// </summary>
+        [Test]
+        public async Task AnHeirThePrimarySaidMayNotTakeOver_IsRefusedWithTakeOverNotAllowed()
+        {
+
+            var (node, store, model, primary, _, heir) = Peers();
+
+            await using var _node = node;
+
+            var primaryId  = store.PeerOf(primary)!.Id;
+            var heirId     = store.PeerOf(heir)!.Id;
+
+            Assert.That(model.PeerValue(heirId, "MayTakeOver"), Is.EqualTo("true"));
+
+            var byItself   = await model.Write(heirId, "MayTakeOver", "true",  $"connection-{heir}",    OCPPVersion.OCPP2_1);
+            var byPrimary  = await model.Write(heirId, "MayTakeOver", "false", $"connection-{primary}", OCPPVersion.OCPP2_1);
+            var takeOver   = await model.Write(primaryId, "ConnectionMode", "OnDemand", $"connection-{heir}", OCPPVersion.OCPP2_1);
+
+            Assert.Multiple(() => {
+
+                Assert.That(byItself.ReasonCode,               Is.EqualTo("SecurityError"));
+                Assert.That(byPrimary.ReasonCode,              Is.Null, byPrimary.AdditionalInfo);
+                Assert.That(model.PeerValue(heirId, "MayTakeOver"), Is.EqualTo("false"));
+
+                Assert.That(takeOver.ReasonCode,               Is.EqualTo("TakeOverNotAllowed"));
+                Assert.That(store.PeerOf(primary)!.Role,       Is.EqualTo(PeerRole.Primary));
+                Assert.That(store.IsPersistent(store.PeerOf(primary)!), Is.True);
+
+                // Nor does the store let it, asked directly.
+                Assert.That(store.TrySetConnectionMode(primaryId, false, heirId, out var why, out _), Is.False);
+                Assert.That(why, Does.Contain("may not take over"));
+
+            });
+
+            var again = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            Assert.That(again.Peers.First(peer => peer.Id == heirId).MayTakeOver, Is.False, "what the primary said is kept");
+
+        }
+
+        #endregion
+
+        #region TheLimitsOfConnectionRequests_AreWrittenByThePrimaryAlone_AndKept()
+
+        /// <summary>
+        /// How many CloseConnection and TestConnection requests one sender may
+        /// make a minute: 3 and 5 unless the primary says otherwise, which
+        /// nobody else does; kept, in OCPP 2.1 and 1.6 alike.
+        /// </summary>
+        [Test]
+        public async Task TheLimitsOfConnectionRequests_AreWrittenByThePrimaryAlone_AndKept()
+        {
+
+            var (node, store, model, primary, watcher, heir) = Peers();
+
+            await using var _node = node;
+
+            Assert.Multiple(() => {
+                Assert.That(model.PeersValue("CloseConnectionsPerMinute"), Is.EqualTo("3"));
+                Assert.That(model.PeersValue("TestConnectionsPerMinute"),  Is.EqualTo("5"));
+            });
+
+            var byTheWatcher  = model.WritePeers("CloseConnectionsPerMinute", "100", $"connection-{watcher}");
+            var byTheHeir     = model.WritePeers("TestConnectionsPerMinute",  "100", $"connection-{heir}");
+            var noNumber      = model.WritePeers("TestConnectionsPerMinute",  "many", $"connection-{primary}");
+            var close         = model.WritePeers("CloseConnectionsPerMinute", "0",   $"connection-{primary}");
+            var test16        = await model.ChangeAsync("MultiHoming.TestConnectionsPerMinute", "7", $"connection-{primary}");
+            var test16ByHeir  = await model.ChangeAsync("MultiHoming.TestConnectionsPerMinute", "9", $"connection-{heir}");
+
+            Assert.Multiple(() => {
+
+                Assert.That(byTheWatcher.ReasonCode,  Is.EqualTo("SecurityError"));
+                Assert.That(byTheHeir.ReasonCode,     Is.EqualTo("SecurityError"));
+                Assert.That(noNumber.ReasonCode,      Is.Not.Null);
+                Assert.That(close.ReasonCode,         Is.Null, close.AdditionalInfo);
+                Assert.That(test16,                   Is.EqualTo(cloud.charging.open.protocols.OCPPv1_6.ConfigurationStatus.Accepted));
+                Assert.That(test16ByHeir,             Is.EqualTo(cloud.charging.open.protocols.OCPPv1_6.ConfigurationStatus.Rejected));
+
+                Assert.That(store.CloseConnectionsPerMinute,  Is.EqualTo(0));
+                Assert.That(store.TestConnectionsPerMinute,   Is.EqualTo(7));
+                Assert.That(model.Get("MultiHoming.TestConnectionsPerMinute")?.Value, Is.EqualTo("7"));
+
+            });
+
+            var again = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            Assert.Multiple(() => {
+                Assert.That(again.CloseConnectionsPerMinute,  Is.EqualTo(0));
+                Assert.That(again.TestConnectionsPerMinute,   Is.EqualTo(7));
+            });
+
+        }
+
+        #endregion
+
+        #region TestConnectionsBeyondTheLimit_AreRateLimited_PerSender_ForAMinute()
+
+        /// <summary>
+        /// One TestConnection a minute: the second of the primary in that minute
+        /// is refused with RateLimited without a test, the first of the heir is
+        /// not - each sender is counted by itself -, and a minute later the
+        /// primary asks again. Where none is taken, none is.
+        /// </summary>
+        [Test]
+        public async Task TestConnectionsBeyondTheLimit_AreRateLimited_PerSender_ForAMinute()
+        {
+
+            var clock = Serving.TestClock.At(2026, 12, 5);
+
+            var (node, store, _, primary, _, heir) = Peers(clock);
+
+            await using var _node = node;
+
+            var bridge     = new DeviceModelBridge(node, () => [], () => false, () => false);
+            var primaryId  = store.PeerOf(primary)!.Id;
+            var heirId     = store.PeerOf(heir)!.Id;
+
+            Assert.That(store.TrySetConnectionRequestLimits(null, 1, out var error), Is.True, error);
+
+            async Task<String?> Ask(String Sender)
+            {
+
+                var response = await bridge.TestConnection(new cloud.charging.open.protocols.OCPPv2_1.CSMS.TestConnectionRequest(
+                                                               SourceRouting.To(NetworkingNode_Id.Parse("node01")),
+                                                               1,
+                                                               primaryId,
+                                                               NetworkPath: NetworkPath.From(NetworkingNode_Id.Parse(Sender))
+                                                           ),
+                                                           null);
+
+                return response.Status.ToString() == "Accepted" ? null : response.StatusInfo?.ReasonCode;
+
+            }
+
+            var first        = await Ask(primaryId);
+            var second       = await Ask(primaryId);
+            var ofTheHeir    = await Ask(heirId);
+
+            clock.Advance(TimeSpan.FromSeconds(61));
+
+            var aMinuteLater = await Ask(primaryId);
+
+            Assert.That(store.TrySetConnectionRequestLimits(null, 0, out error), Is.True, error);
+            clock.Advance(TimeSpan.FromSeconds(61));
+
+            var noneTaken    = await Ask(heirId);
+
+            Assert.Multiple(() => {
+                Assert.That(first,         Is.Null);
+                Assert.That(second,        Is.EqualTo("RateLimited"));
+                Assert.That(ofTheHeir,     Is.Not.EqualTo("RateLimited"));
+                Assert.That(aMinuteLater,  Is.Not.EqualTo("RateLimited"));
+                Assert.That(noneTaken,     Is.EqualTo("RateLimited"));
+            });
+
+        }
+
+        #endregion
+
+        #region ANetworkProfileOfAnUnusedSlot_IsADisabledSuccessor_AndOfAUsedOneChangesIt()
+
+        /// <summary>
+        /// SetNetworkProfile of a configuration slot no peer is of writes the
+        /// peer "slot-&lt;n&gt;": a successor of kind CSMS, connected to always once
+        /// it is enabled, and not enabled. Sent again, it changes its endpoint.
+        /// Only the primary sends one, and a profile whose security profile its
+        /// URL is not of is refused.
+        /// </summary>
+        [Test]
+        public async Task ANetworkProfileOfAnUnusedSlot_IsADisabledSuccessor_AndOfAUsedOneChangesIt()
+        {
+
+            var (node, store, model, primary, _, heir) = Peers();
+
+            await using var _node = node;
+
+            static NetworkConnectionProfile ProfileOf(String URL, SecurityProfiles SecurityProfile, String? Identity = null)
+
+                => new (cloud.charging.open.protocols.OCPPv2_1.OCPPVersion.OCPP21,
+                        TransportProtocols.JSON,
+                        org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse(URL),
+                        TimeSpan.FromSeconds(30),
+                        SecurityProfile,
+                        NetworkInterface.Wired0,
+                        Identity: Identity);
+
+            var byTheHeir    = await model.SetNetworkProfileAsync(2, ProfileOf("ws://127.0.0.1:1/ocpp", SecurityProfiles.SecurityProfile1), $"connection-{heir}");
+            var notOfIt      = await model.SetNetworkProfileAsync(2, ProfileOf("ws://127.0.0.1:1/ocpp", SecurityProfiles.SecurityProfile2), $"connection-{primary}");
+
+            Assert.Multiple(() => {
+                Assert.That(byTheHeir.ReasonCode,  Is.EqualTo("SecurityError"));
+                Assert.That(notOfIt.ReasonCode,    Is.EqualTo("InvalidValue"));
+                Assert.That(store.Peers.Any(peer => peer.Id == "slot-2"), Is.False, "nothing is left of a refused profile");
+            });
+
+            var written      = await model.SetNetworkProfileAsync(2, ProfileOf("ws://127.0.0.1:1/ocpp", SecurityProfiles.SecurityProfile1, "node01"), $"connection-{primary}");
+            var slot         = store.Peers.FirstOrDefault(peer => peer.Id == "slot-2");
+
+            Assert.Multiple(() => {
+
+                Assert.That(written.ReasonCode,            Is.Null, written.AdditionalInfo);
+                Assert.That(slot,                          Is.Not.Null);
+                Assert.That(slot!.Role,                    Is.EqualTo(PeerRole.Successor));
+                Assert.That(slot.Kind,                     Is.EqualTo(PeerKind.CSMS));
+                Assert.That(slot.Enabled,                  Is.False);
+                Assert.That(store.IsPersistent(slot),      Is.True);
+                Assert.That(model.PeerValue("slot-2", "Url"),       Is.EqualTo("ws://127.0.0.1:1/ocpp"));
+                Assert.That(model.PeerValue("slot-2", "Identity"),  Is.EqualTo("node01"));
+
+            });
+
+            var changed      = await model.SetNetworkProfileAsync(2, ProfileOf("ws://127.0.0.1:2/ocpp", SecurityProfiles.SecurityProfile1), $"connection-{primary}");
+
+            Assert.Multiple(() => {
+                Assert.That(changed.ReasonCode,                     Is.Null, changed.AdditionalInfo);
+                Assert.That(store.Peers.Count(peer => peer.Id.StartsWith("slot-")), Is.EqualTo(1));
+                Assert.That(model.PeerValue("slot-2", "Url"),       Is.EqualTo("ws://127.0.0.1:2/ocpp"));
+                Assert.That(store.Peers.First(peer => peer.Id == "slot-2").Enabled, Is.False, "nothing is activated");
             });
 
         }

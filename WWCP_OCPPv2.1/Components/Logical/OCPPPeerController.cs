@@ -71,7 +71,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             new ("Peers",     DataTypes.String,   "The peers of this node, comma separated, in the order they were written down. A peer is added by writing the Url of a new instance of OCPPPeerController."),
             new ("Primary",   DataTypes.String,   "The id of the primary: the back end in charge of this node."),
-            new ("MaxPeers",  DataTypes.Integer,  "How many peers this node takes.")
+            new ("MaxPeers",                   DataTypes.Integer,  "How many peers this node takes."),
+            new ("CloseConnectionsPerMinute",  DataTypes.Integer,  "How many CloseConnection requests one sender may make of this node in a minute; beyond it one is Rejected with RateLimited. 0 refuses every one. Written by the primary only.", MinLimit: 0, MaxLimit: 1000, Writable: true),
+            new ("TestConnectionsPerMinute",   DataTypes.Integer,  "How many TestConnection requests one sender may make of this node in a minute; beyond it one is Rejected with RateLimited. 0 refuses every one. Written by the primary only.",  MinLimit: 0, MaxLimit: 1000, Writable: true)
 
         ];
 
@@ -91,12 +93,48 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
+            var setter = Source as ISetVariablesSource;
+
             foreach (var variable in Variables)
                 variableConfigs.Add(
                     variable.ToVariableConfig(() => Source.PeersValue(variable.Name),
-                                              false,
+                                              setter is not null && variable.Writable,
                                               Monitored: true)
                 );
+
+            if (setter is not null)
+                SetVariablesSource = setter;
+
+        }
+
+        #endregion
+
+        #region (static) TryCheck(Variable, Value, out Refusal)
+
+        /// <summary>
+        /// Whether the given variable can be set to the given value by its
+        /// type, its limits and its values alone - or why not.
+        /// </summary>
+        public static Boolean TryCheck(String                                Variable,
+                                       String?                               Value,
+                                       [NotNullWhen(false)] out StatusInfo?  Refusal)
+        {
+
+            var variable = Variables.FirstOrDefault(variable => String.Equals(variable.Name, Variable, StringComparison.OrdinalIgnoreCase));
+
+            if (variable is null)
+            {
+                Refusal = new StatusInfo("NotFound", $"Unknown variable '{Variable}' of component '{nameof(OCPPPeersController)}'!");
+                return false;
+            }
+
+            if (!variable.Writable)
+            {
+                Refusal = new StatusInfo("ReadOnly", $"{nameof(OCPPPeersController)}.{variable.Name} is read-only.");
+                return false;
+            }
+
+            return variable.TryCheck(Value, $"{nameof(OCPPPeersController)}.{variable.Name}", out Refusal);
 
         }
 
@@ -135,6 +173,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("Role",                DataTypes.OptionList,  "What the peer is to this node (EVQI Transport, section 11.3.3).",                                                                         ValuesList: [ "Primary", "Successor", "Observer", "EnergyManager", "Service", "Custom" ], Writable: true),
             new ("Kind",                DataTypes.OptionList,  "What is at the other end; a label.",                                                                                                     ValuesList: [ "CSMS", "LocalController", "Gateway", "EnergyManager", "Service" ], Writable: true),
             new ("Enabled",             DataTypes.Boolean,     "Whether the peer is activated: a peer that is not is kept and tested, and not connected to.",                                                                                               Writable: true),
+            new ("MayTakeOver",         DataTypes.Boolean,     "Whether the peer, as a successor, may take over by putting the primary on demand; true unless the primary said otherwise. Written by the primary only.",                                   Writable: true),
             new ("ConnectionMode",      DataTypes.OptionList,  "Persistent: kept connected. OnDemand: connected only when somebody asks for it. A successor that puts the primary on demand takes over.", ValuesList: [ "Persistent", "OnDemand" ], Writable: true),
             new ("Remove",              DataTypes.Boolean,     "True takes the peer and its endpoint away; not the primary.",                                                                                                                               Writable: true, WriteOnly: true),
             new ("Connected",           DataTypes.Boolean,     "Whether the peer is connected now."),

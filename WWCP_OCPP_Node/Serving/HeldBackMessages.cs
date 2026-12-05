@@ -312,6 +312,29 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving
                 return sessions.Values.Count(backEnd => backEnd == BackEnd);
         }
 
+        /// <summary>
+        /// Whether a charging session of the given id - of any station - belongs to the
+        /// given back end and has not ended.
+        /// </summary>
+        public Boolean IsBound(String  Session,
+                               String  BackEnd)
+        {
+            lock (sync)
+                return sessions.Any(entry => entry.Key.Item2 == Session && entry.Value == BackEnd);
+        }
+
+        /// <summary>
+        /// The back ends charging sessions that have not ended belong to.
+        /// </summary>
+        public IReadOnlyList<String> BackEndsWithSessions
+        {
+            get
+            {
+                lock (sync)
+                    return sessions.Values.Distinct(StringComparer.Ordinal).ToArray();
+            }
+        }
+
         #endregion
 
 

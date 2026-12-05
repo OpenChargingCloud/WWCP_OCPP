@@ -40,9 +40,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// primary. Each peer has keys of its own, under its id:
     /// "MultiHoming.&lt;peer&gt;.Url" - which adds a peer that is not there -,
     /// ".Identity", ".AuthorizationKey" (written only), ".SecurityProfile",
-    /// ".OCPPVersion", ".Role", ".Kind", ".Enabled", ".ConnectionMode",
-    /// ".Remove" (written only), ".Connected", ".ConnectionId" and
-    /// ".RegistrationStatus".
+    /// ".OCPPVersion", ".Role", ".Kind", ".Enabled", ".MayTakeOver",
+    /// ".ConnectionMode", ".Remove" (written only), ".Connected",
+    /// ".ConnectionId" and ".RegistrationStatus".
+    /// "MultiHoming.CloseConnectionsPerMinute" and
+    /// "MultiHoming.TestConnectionsPerMinute" say how many such requests one
+    /// sender may make in a minute; only the primary writes them.
     /// </remarks>
     public sealed partial class OCPPPeerDeviceModel : OCPP16.CP.IConfigurationKeySource
     {
@@ -59,6 +62,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public const String PrimaryKey16  = "MultiHoming.Primary";
 
+        /// <summary>
+        /// The keys of OCPPPeersController that are written: by the primary.
+        /// </summary>
+        private static readonly String[] limitKeys16 = [
+            "CloseConnectionsPerMinute",
+            "TestConnectionsPerMinute"
+        ];
+
         // A peer's keys after its id, the variable each stands for, and how it is accessed.
         private static readonly (String Key, String Variable, OCPP16.AccessRights Access)[] peerKeys16 = [
             ("Url",                 "Url",                 OCPP16.AccessRights.ReadWrite),
@@ -70,6 +81,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("Role",                "Role",                OCPP16.AccessRights.ReadWrite),
             ("Kind",                "Kind",                OCPP16.AccessRights.ReadWrite),
             ("Enabled",             "Enabled",             OCPP16.AccessRights.ReadWrite),
+            ("MayTakeOver",         "MayTakeOver",         OCPP16.AccessRights.ReadWrite),
             ("ConnectionMode",      "ConnectionMode",      OCPP16.AccessRights.ReadWrite),
             ("Remove",              "Remove",              OCPP16.AccessRights.WriteOnly),
             ("Connected",           "Connected",           OCPP16.AccessRights.ReadOnly),
@@ -93,6 +105,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             {
 
                 var keys = new List<String> { PeersKey16, PrimaryKey16 };
+
+                foreach (var key in limitKeys16)
+                    keys.Add($"MultiHoming.{key}");
 
                 foreach (var peer in PeerIds)
                     foreach (var (key, _, _) in peerKeys16)
@@ -119,6 +134,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             if (String.Equals(Key, PrimaryKey16, StringComparison.OrdinalIgnoreCase))
                 return new OCPP16.ConfigurationKey(PrimaryKey16, OCPP16.AccessRights.ReadOnly, PeersValue("Primary") ?? "");
+
+            if (LimitKey(Key) is String limit)
+                return new OCPP16.ConfigurationKey($"MultiHoming.{limit}", OCPP16.AccessRights.ReadWrite, PeersValue(limit) ?? "");
 
             if (!TryPeerKey(Key, out var peer, out var name, out var variable, out var access) ||
                 PeerIds.FirstOrDefault(id => String.Equals(id, peer, StringComparison.OrdinalIgnoreCase)) is not String id)
@@ -151,6 +169,31 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 String.Equals(Key, PrimaryKey16, StringComparison.OrdinalIgnoreCase))
                 return OCPP16.ConfigurationStatus.Rejected;
 
+            if (LimitKey(Key) is String limit)
+            {
+
+                await oneRequestAtATime.WaitAsync(CancellationToken);
+
+                try
+                {
+
+                    var (limitReason, limitInfo) = WritePeers(limit, Value, Sender);
+
+                    if (limitReason is not null)
+                        log?.Invoke($"MultiHoming.{limit} was not changed for {Sender ?? "this node"}: {limitInfo}");
+
+                    return limitReason is null
+                               ? OCPP16.ConfigurationStatus.Accepted
+                               : OCPP16.ConfigurationStatus.Rejected;
+
+                }
+                finally
+                {
+                    oneRequestAtATime.Release();
+                }
+
+            }
+
             if (!TryPeerKey(Key, out var peer, out _, out var variable, out var access))
                 return null;
 
@@ -181,6 +224,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+
+        #region (private) LimitKey(Key)
+
+        /// <summary>
+        /// The variable of OCPPPeersController a key of a limit stands for, as
+        /// it is spelled; null where it is none.
+        /// </summary>
+        private static String? LimitKey(String? Key)
+
+            => limitKeys16.FirstOrDefault(limit => String.Equals(Key, $"MultiHoming.{limit}", StringComparison.OrdinalIgnoreCase));
+
+        #endregion
 
         #region (private) TryPeerKey(Key, out Peer, out Name, out Variable, out Access)
 

@@ -88,6 +88,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private          Int32                                                      reevaluating;
         private          HashSet<String>                                            connectedBefore = new (StringComparer.Ordinal);
 
+        /// <summary>
+        /// The back ends this node connected to on demand for the charging sessions
+        /// that belong to them, by their peer, with when nothing was left for one -
+        /// no session, nothing held back -, where it was.
+        /// </summary>
+        private readonly ConcurrentDictionary<String, DateTimeOffset?>             connectedForSessions = new (StringComparer.Ordinal);
+
         #endregion
 
         #region Properties
@@ -249,12 +256,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         !sending.ContainsKey(belongsTo))
                     {
 
-                        if (ends)
-                            HeldBack.Unbind(Station, session);
+                        // It belongs to its back end until the back end answered its end:
+                        // what goes to a back end whose role does not send sessions goes
+                        // there because it does.
+                        Func<JObject?, Task>? ended = ends
+                                                          ? answer => { HeldBack.Unbind(Station, session); return Task.CompletedTask; }
+                                                          : null;
 
                         return withoutTarget
-                                   ? UpstreamResult.Forward(null)
-                                   : UpstreamResult.Forward(SourceRouting.To(NextHopOf(endpoint)));
+                                   ? UpstreamResult.Forward(null, ended)
+                                   : UpstreamResult.Forward(SourceRouting.To(NextHopOf(endpoint)), ended);
 
                     }
 
@@ -264,9 +275,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         Log.Warning(full, "ocpp", "station", "forwarding");
                         return UpstreamResult.Refuse(full);
                     }
-
-                    if (ends)
-                        HeldBack.Unbind(Station, session);
 
                     Log.Info($"'{action}' of the charging station '{Station}' is held back for '{belongsTo}', which its charging session '{session}' began at" +
                              (ConnectedEndpointOf(belongsTo, Version) is null ? " and which is not connected." : ", behind what is held back for it already."),
@@ -688,6 +696,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         Log.Warning($"'{BackEnd}' refused '{message.Action}' of the charging station '{message.Station}', held back since {message.Received:u}: it is given up.",
                                     "ocpp", "station", "forwarding");
 
+                    // The end of a charging session, sent: it belongs to its back end no more.
+                    if (SessionOf(message.Version, message.Action, message.Payload) is (String session, true))
+                        HeldBack.Unbind(message.Station, session);
+
                     HeldBack.RemoveFirst(BackEnd, message);
                     sent++;
 
@@ -785,6 +797,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (connected.Contains(backEnd))
                         await SendWhatIsHeldBack(backEnd);
 
+                await ConnectForSessions(connected);
+
             }
             catch (Exception e)
             {
@@ -793,6 +807,101 @@ namespace cloud.charging.open.protocols.OCPP.Node
             finally
             {
                 Interlocked.Exchange(ref reevaluating, 0);
+            }
+
+        }
+
+        #endregion
+
+
+        #region (private) ConnectForSessions(Connected)
+
+        /// <summary>
+        /// Connects on demand to a back end that charging sessions still belong to,
+        /// or that something is held back for, where it is not connected to by
+        /// itself - a primary that was taken over from, kept for what it began -, and
+        /// hangs it up once the last of them has ended and all of it is delivered
+        /// ("CSMS Migration with EVQI Transport Extensions", section 11, decided
+        /// 2026-12-05). A connection this node did not make for that is left as it is:
+        /// it is closed by an explicit command only.
+        /// </summary>
+        /// <param name="Connected">The back ends connected now, by their keys.</param>
+        private async Task ConnectForSessions(IReadOnlySet<String> Connected)
+        {
+
+            if (Connections is null)
+                return;
+
+            var owed = HeldBack.BackEndsWithSessions.
+                           Concat  (HeldBack.BackEnds).
+                           ToHashSet(StringComparer.Ordinal);
+
+            foreach (var backEnd in owed)
+            {
+
+                if (Connected.Contains(backEnd) ||
+                    Connections.Peers.FirstOrDefault(peer => peer.Id == backEnd) is not PeerEntry peer ||
+                    !peer.Enabled ||
+                    Connections.IsPersistent(peer) ||
+                    peer.EndpointIds.Count == 0)
+                {
+                    if (connectedForSessions.ContainsKey(backEnd))
+                        connectedForSessions[backEnd] = null;
+                    continue;
+                }
+
+                var endpoint = peer.EndpointIds[0];
+
+                // One the other end makes is waited for: there is nothing to connect to.
+                if (Connections.Connections.FirstOrDefault(entry => entry.Id == endpoint) is not { Inbound: false })
+                    continue;
+
+                if (await ConnectOnDemand(endpoint) is String notConnected)
+                {
+                    Log.Warning($"'{backEnd}', which charging sessions or held back messages belong to, could not be connected to on demand: {notConnected}", "ocpp", "forwarding");
+                    continue;
+                }
+
+                if (connectedForSessions.TryAdd(backEnd, null))
+                    Log.Notice($"'{backEnd}' is connected to on demand: {HeldBack.SessionsOf(backEnd)} charging session(s) belong to it, and {HeldBack.CountFor(backEnd)} message(s) are held back for it.",
+                               "ocpp", "forwarding");
+
+            }
+
+            var now = TimeProvider.GetUtcNow();
+
+            foreach (var (backEnd, idleSince) in connectedForSessions.ToArray())
+            {
+
+                if (owed.Contains(backEnd) || sending.ContainsKey(backEnd))
+                {
+                    connectedForSessions[backEnd] = null;
+                    continue;
+                }
+
+                // Nothing left: once it stayed so for a while - the answer to the
+                // last of it may be on its way -, it is hung up.
+                if (idleSince is null)
+                {
+                    connectedForSessions[backEnd] = now;
+                    continue;
+                }
+
+                if (now - idleSince.Value < UpstreamCheckInterval)
+                    continue;
+
+                connectedForSessions.TryRemove(backEnd, out _);
+
+                var endpoint = Connections.Peers.FirstOrDefault(peer => peer.Id == backEnd)?.EndpointIds.FirstOrDefault(IsConnectedOnDemand);
+
+                if (endpoint is null)
+                    continue;
+
+                if (await HangUpOnDemand(endpoint) is String notHungUp)
+                    Log.Warning($"'{backEnd}' was not hung up after its last charging session: {notHungUp}", "ocpp", "forwarding");
+                else
+                    Log.Notice($"'{backEnd}' is hung up: the last charging session that belonged to it has ended, and all of it is delivered.", "ocpp", "forwarding");
+
             }
 
         }
