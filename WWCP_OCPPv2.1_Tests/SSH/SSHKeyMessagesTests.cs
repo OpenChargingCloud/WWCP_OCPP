@@ -133,7 +133,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
             Assert.That(result.IsConnected, Is.True, result.ToString());
 
             var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-            while (!sshServer!.ConnectedNetworkingNodeIds.Contains(station.Id))
+            // On the books of the SSH server first, and routed to by the CSMS only after that.
+            while (!sshServer!.ConnectedNetworkingNodeIds.Contains(station.Id)                  ||
+                   !testCSMS1!.Routing.LookupNetworkingNode(station.Id, out var route) ||
+                   !ReferenceEquals(route?.Server, sshServer))
             {
                 if (DateTimeOffset.UtcNow > until)
                     Assert.Fail($"Registering '{Id}' did not happen within 10 s.");
