@@ -73,6 +73,21 @@ namespace cloud.charging.open.protocols.OCPP.SSH
 
         { }
 
+        /// <summary>
+        /// A server of OCPP over an SSH subsystem, as the given options say: the subsystem, the OCPP versions
+        /// served, the limits - and what a second connection of a networking node that is still connected
+        /// gets (DuplicatePolicy, DuplicateRetryAfter; white paper "EVQI Transport", chapter 12).
+        /// </summary>
+        /// <param name="NetworkingNode">The networking node serving.</param>
+        /// <param name="Options">The subsystem, its subprotocols and limits.</param>
+        public OCPPSshServer(INetworkingNode          NetworkingNode,
+                             SshMessageServerOptions  Options)
+
+            : base(NetworkingNode,
+                   Options)
+
+        { }
+
         #endregion
 
         #region Properties

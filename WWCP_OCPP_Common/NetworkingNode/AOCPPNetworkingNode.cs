@@ -673,32 +673,66 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                     IEnumerable<String>?  Subprotocols     = null,
                                                     UInt64?               MaxMessageSize   = null,
                                                     TimeSpan?             PingEvery        = null)
+
+            => AttachOCPPSshServer(
+                   new OCPPSshServer(
+                       this,
+                       Subsystem,
+                       Subprotocols ?? DefaultOCPPServerSubprotocols,
+                       MaxMessageSize,
+                       PingEvery
+                   )
+               );
+
+        #endregion
+
+        #region AttachOCPPSshSubsystem  (Options)
+
+        /// <summary>
+        /// Serve OCPP over an SSH subsystem, as the given options say: besides the subsystem, the OCPP versions
+        /// (the node's own where they name none) and the limits, what a second connection of a networking node
+        /// that is still connected gets - DuplicatePolicy, DuplicateRetryAfter, ProbeTimeout (white paper
+        /// "EVQI Transport", chapter 12). The SSH server is not this node's: hand the returned server's
+        /// <see cref="WWCPSshServer.Handler"/> to its SshServerOptions.Subsystems.
+        /// </summary>
+        /// <param name="Options">The subsystem, its OCPP versions and limits, and its duplicate policy.</param>
+        public OCPPSshServer AttachOCPPSshSubsystem(SshMessageServerOptions Options)
+
+            => AttachOCPPSshServer(
+                   new OCPPSshServer(
+                       this,
+                       Options.Subprotocols.Count > 0
+                           ? Options
+                           : Options with { Subprotocols = [.. DefaultOCPPServerSubprotocols] }
+                   )
+               );
+
+        #endregion
+
+        #region (private)   AttachOCPPSshServer(Server)
+
+        /// <summary>
+        /// Let the messages of the given server go to this node's OCPP adapter, and keep it.
+        /// </summary>
+        private OCPPSshServer AttachOCPPSshServer(OCPPSshServer Server)
         {
 
-            var sshServer = new OCPPSshServer(
-                                this,
-                                Subsystem,
-                                Subprotocols ?? DefaultOCPPServerSubprotocols,
-                                MaxMessageSize,
-                                PingEvery
-                            );
-
-            sshServer.OnJSONMessageReceived   += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, jsonMessage,   cancellationToken) =>
+            Server.OnJSONMessageReceived      += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, jsonMessage,   cancellationToken) =>
                                                      ProcessIncomingJSONMessage  (connection, messageTimestamp, sourceNodeId, jsonMessage,   eventTrackingId, cancellationToken);
 
             // A binary message that is not CBOR - of the binary format of the BinaryDataStreams extension: CBOR
             // is told of as CBOR, after it.
-            sshServer.OnBinaryMessageReceived += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, binaryMessage, cancellationToken) =>
+            Server.OnBinaryMessageReceived    += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, binaryMessage, cancellationToken) =>
                                                      cloud.charging.open.protocols.OCPP.WebSockets.OCPPSubprotocols.SpeaksCBOR(connection)
                                                          ? Task.CompletedTask
                                                          : ProcessIncomingBinaryMessage(connection, messageTimestamp, sourceNodeId, binaryMessage, eventTrackingId, cancellationToken);
 
-            sshServer.OnCBORMessageReceived   += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, cborMessage,   cancellationToken) =>
+            Server.OnCBORMessageReceived      += (timestamp, transport, connection, messageTimestamp, eventTrackingId, sourceNodeId, cborMessage,   cancellationToken) =>
                                                      ProcessIncomingCBORMessage  (connection, messageTimestamp, sourceNodeId, cborMessage,   eventTrackingId, cancellationToken);
 
-            AttachSshServer(sshServer);
+            AttachSshServer(Server);
 
-            return sshServer;
+            return Server;
 
         }
 
