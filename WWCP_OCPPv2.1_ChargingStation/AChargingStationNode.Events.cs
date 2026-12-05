@@ -27,6 +27,7 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 using ResultCode    = cloud.charging.open.protocols.OCPP.ResultCode;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.SSH;
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
@@ -126,10 +127,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public TimeSpan          MonitorsCheckEvery    { get; set; } = TimeSpan.FromSeconds(10);
 
         /// <summary>
-        /// After how many upgrades in a row answered 409 - another connection
-        /// of this station's identity is alive - the CSMS is told so with the
-        /// security event "DuplicateIdentity", once it can be reached (white
-        /// paper "EVQI Transport", section 12.6). Zero tells it never.
+        /// After how many attempts in a row refused because another connection
+        /// of this station's identity is alive - a WebSocket upgrade answered
+        /// 409, an SSH HELLO refused with "connection-exists" - the CSMS is told
+        /// so with the security event "DuplicateIdentity", once it can be
+        /// reached (white paper "EVQI Transport", section 12.6). Zero tells it
+        /// never.
         /// </summary>
         public UInt32            DuplicateRefusalsToTell  { get; set; } = 3;
 
@@ -425,17 +428,77 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (protected override) WireSshClient(SshClient) / UnwireSshClient(SshClient)
+
+        /// <summary>
+        /// Hear what the server of an SSH client of this station says of
+        /// another connection of the station's identity.
+        /// </summary>
+        /// <param name="SshClient">The SSH client.</param>
+        protected override void WireSshClient(WWCPSshClient SshClient)
+        {
+
+            base.WireSshClient(SshClient);
+
+            SshClient.OnDuplicateSignal += TellOfDuplicateSignal;
+
+        }
+
+        /// <summary>
+        /// No longer hear the server of an SSH client this station let go of.
+        /// </summary>
+        /// <param name="SshClient">The SSH client.</param>
+        protected override void UnwireSshClient(WWCPSshClient SshClient)
+        {
+
+            SshClient.OnDuplicateSignal -= TellOfDuplicateSignal;
+
+            base.UnwireSshClient(SshClient);
+
+        }
+
+        #endregion
+
         #region (private) TellOfDuplicateSignal(...)
+
+        private Task TellOfDuplicateSignal(DateTimeOffset            Timestamp,
+                                           WebSocketClient           Client,
+                                           WebSocketDuplicateSignal  Signal,
+                                           UInt32                    RefusalsInARow,
+                                           TimeSpan?                 NextAttemptIn,
+                                           CancellationToken         CancellationToken)
+
+            => TellOfDuplicateSignal(Timestamp,
+                                     Client.RemoteURL.ToString(),
+                                     "upgrade answered 409",
+                                     Signal,
+                                     RefusalsInARow,
+                                     NextAttemptIn);
+
+        private Task TellOfDuplicateSignal(DateTimeOffset            Timestamp,
+                                           WWCPSshClient             Client,
+                                           WebSocketDuplicateSignal  Signal,
+                                           UInt32                    RefusalsInARow,
+                                           TimeSpan?                 NextAttemptIn,
+                                           CancellationToken         CancellationToken)
+
+            => TellOfDuplicateSignal(Timestamp,
+                                     Client.TransportDescription,
+                                     "HELLO refused with \"connection-exists\"",
+                                     Signal,
+                                     RefusalsInARow,
+                                     NextAttemptIn);
+
 
         /// <summary>
         /// Tell the CSMS, once it can be reached, that another connection of
         /// this station's identity took the place of the station's own - closed
         /// with 4000, the security event "ConnectionSuperseded" - or keeps the
-        /// station out - its upgrade answered 409 for the
-        /// <see cref="DuplicateRefusalsToTell"/>th time in a row, the security
-        /// event "DuplicateIdentity" (white paper "EVQI Transport", section
-        /// 12.6). A 4001 is not told: the station's own connection did not
-        /// answer the server's probe, which is a network problem.
+        /// station out - refused for the <see cref="DuplicateRefusalsToTell"/>th
+        /// time in a row, the security event "DuplicateIdentity" (white paper
+        /// "EVQI Transport", section 12.6). A 4001 is not told: the station's
+        /// own connection did not answer the server's probe, which is a network
+        /// problem.
         /// </summary>
         /// <remarks>
         /// Either is what a stolen password looks like from the station - or a
@@ -443,12 +506,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// noticing, which the server's probe tells apart. The station cannot
         /// tell which; the CSMS sees the other connection's address.
         /// </remarks>
+        /// <param name="Timestamp">When the station heard of it.</param>
+        /// <param name="Where">The server, as the transport names it.</param>
+        /// <param name="Refused">How the transport refuses: "upgrade answered 409", "HELLO refused with "connection-exists"".</param>
+        /// <param name="Signal">What the server said.</param>
+        /// <param name="RefusalsInARow">How many attempts in a row were refused since the last connection.</param>
+        /// <param name="NextAttemptIn">When the station tries again; null where it does not.</param>
         private Task TellOfDuplicateSignal(DateTimeOffset            Timestamp,
-                                           WebSocketClient           Client,
+                                           String                    Where,
+                                           String                    Refused,
                                            WebSocketDuplicateSignal  Signal,
                                            UInt32                    RefusalsInARow,
-                                           TimeSpan?                 NextAttemptIn,
-                                           CancellationToken         CancellationToken)
+                                           TimeSpan?                 NextAttemptIn)
         {
 
             var nextAttempt = NextAttemptIn is TimeSpan nextAttemptIn
@@ -459,12 +528,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 WebSocketDuplicateSignal.Superseded
                     => (SecurityEventType.ConnectionSuperseded,
-                        $"{Client.RemoteURL}: closed with 4000, a newer connection of this identity took its place; {nextAttempt}"),
+                        $"{Where}: closed with 4000, a newer connection of this identity took its place; {nextAttempt}"),
 
                 WebSocketDuplicateSignal.Refused when DuplicateRefusalsToTell > 0 &&
                                                       RefusalsInARow == DuplicateRefusalsToTell
                     => (SecurityEventType.DuplicateIdentity,
-                        $"{Client.RemoteURL}: upgrade answered 409 {RefusalsInARow} times in a row, another connection of this identity is alive; {nextAttempt}"),
+                        $"{Where}: {Refused} {RefusalsInARow} times in a row, another connection of this identity is alive; {nextAttempt}"),
 
                 _   => null
 

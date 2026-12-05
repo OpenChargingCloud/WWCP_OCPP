@@ -508,10 +508,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 true);
 
         /// <summary>
-        /// The station's upgrade was answered 409 three times in a row: another connection of its identity is alive (EVQI Transport, section 12.6).
+        /// The station was refused three times in a row - its WebSocket upgrade answered 409, its SSH HELLO refused with "connection-exists": another connection of its identity is alive (EVQI Transport, section 12.6).
         /// </summary>
         public readonly static SecurityEventType DuplicateIdentity                      = new ("DuplicateIdentity",
-                                                                                               "The station's upgrade was answered 409 three times in a row: another connection of its identity is alive (EVQI Transport, section 12.6).",
+                                                                                               "The station was refused three times in a row - its WebSocket upgrade answered 409, its SSH HELLO refused with \"connection-exists\": another connection of its identity is alive (EVQI Transport, section 12.6).",
                                                                                                 true);
 
         #endregion
