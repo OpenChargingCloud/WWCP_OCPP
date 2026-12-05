@@ -422,8 +422,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// What the node's connection test said, as ConnectionTestType of the
-        /// white paper: its steps with their level and text - the node gives
-        /// them no stage yet -, and whether it went through.
+        /// white paper: its steps with their stage, level and text, whether it
+        /// went through, and the stage it ended at where it did not.
         /// </summary>
         private static ConnectionTest ConnectionTestOf(String           Peer,
                                                        ConnectionEntry  Endpoint,
@@ -434,7 +434,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             OfType<JObject>().
                             Select(step => new ConnectionTestStep(
                                                (step.Value<Int64?>("at_ms") ?? 0) / 1000m,
-                                               null,
+                                               step.Value<String>("stage"),
                                                (step.Value<String>("level") ?? "info") switch {
                                                    "notice"   => "Notice",
                                                    "warning"  => "Warning",
@@ -446,14 +446,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             ToArray();
 
             var subprotocol = (Said["ocpp"] as JObject)?.Value<String>("subprotocol");
+            var ok          =  Said.Value<Boolean?>("ok") ?? false;
 
             return new ConnectionTest(
                        Peer,
                        Endpoint.Id,
                        WithoutCredentials(Endpoint.URL.ToString()),
-                       Said.Value<Boolean?>("ok") ?? false,
+                       ok,
                        (Said.Value<Int64?>("runtime_ms") ?? 0) / 1000m,
                        steps,
+                       FailedAt:      ok ? null : Said.Value<String>("failedAt"),
                        Subprotocol:   subprotocol,
                        ServerKeyPin:  Said.Value<String>("serverKeyPin") is String pin ? "spki:" + pin : null
                    );
