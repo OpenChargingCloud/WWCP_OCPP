@@ -442,7 +442,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                      // EVQI Transport Extensions", section 3.3, decided by Achim 2026-12-02).
                      "SetVariables:" + PeersComponent, "ChangeConfiguration:MultiHoming", "TestConnection", "CloseConnection", "GetConnections" ],
                    [ "*:read", .. copiesOfTransactions, "SignCertificate" ],
-                   I18NString.Create("The back end taking over: what the station reports as copies, reading, and its own certificates."));
+                   I18NString.Create("The back end taking over: what the station reports as copies, reading, and its own certificates.")) {
+
+                // What it said before the CSMS migration: a station that wrote it
+                // then, and did not change it, is given the one above in its place.
+                Replaces = [
+                    new ([ "*:read", "TriggerMessage", "ExtendedTriggerMessage", "CertificateSigned", "InstallCertificate" ],
+                         [ "*:read", .. copiesOfTransactions, "SignCertificate" ])
+                ]
+
+            };
 
         /// <summary>
         /// "peer.observer": a back end that watches - status, security events,

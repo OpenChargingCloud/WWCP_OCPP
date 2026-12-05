@@ -417,6 +417,56 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         }
 
         /// <summary>
+        /// A station that wrote peer.successor before the CSMS migration, and
+        /// did not change it, is given what a successor needs to take over at
+        /// its next start; one that changed it keeps what it made of it.
+        /// </summary>
+        [Test]
+        public void ASuccessorPresetWrittenBeforeTheMigration_IsBroughtUpToDate_UnlessChanged()
+        {
+
+            var earlier  = OCPPActionPermissions.PeerSuccessor.Replaces.Single();
+            var before   = OCPPActionPermissions.PeerSuccessor with { Inbound = earlier.Inbound, Outbound = earlier.Outbound, Replaces = [] };
+
+            var directory = Path.Combine(Path.GetTempPath(), $"successorPreset-{Guid.NewGuid():N}");
+
+            try
+            {
+
+                var unchanged  = new ConnectionStore(Path.Combine(directory, "unchanged"), Rules: OCPPConnecting.Rules);
+                var changed    = new ConnectionStore(Path.Combine(directory, "changed"),   Rules: OCPPConnecting.Rules);
+
+                Assert.That(unchanged.WritePeerPresets([ before ]), Is.Null);
+                Assert.That(changed.  WritePeerPresets([ before ]), Is.Null);
+                Assert.That(changed.TryAddOrUpdatePeerRightsProfile(before with { Inbound = [ "*:read" ] }, out var error), Is.True, error);
+
+                Assert.That(Asks(before, "CloseConnection"), Is.Not.Null, "the successor of before the migration closes connections");
+
+                // The next start: the presets as OCPP brings them now.
+                var unchangedAgain  = new ConnectionStore(unchanged.Path, Rules: OCPPConnecting.Rules);
+                var changedAgain    = new ConnectionStore(changed.Path,   Rules: OCPPConnecting.Rules);
+
+                Assert.That(unchangedAgain.WritePeerPresets(OCPPActionPermissions.PeerPresets), Is.Null);
+                Assert.That(changedAgain.  WritePeerPresets(OCPPActionPermissions.PeerPresets), Is.Null);
+
+                Assert.Multiple(() => {
+                    Assert.That(unchangedAgain.GetPeerRightsProfile(ConnectionUse.OCPP, "peer.successor")!.Inbound,
+                                Is.EquivalentTo(OCPPActionPermissions.PeerSuccessor.Inbound));
+                    Assert.That(Asks(unchangedAgain.GetPeerRightsProfile(ConnectionUse.OCPP, "peer.successor")!, "CloseConnection"),
+                                Is.Null);
+                    Assert.That(changedAgain.GetPeerRightsProfile(ConnectionUse.OCPP, "peer.successor")!.Inbound,
+                                Is.EqualTo(new[] { "*:read" }));
+                });
+
+            }
+            finally
+            {
+                try { Directory.Delete(directory, true); } catch { }
+            }
+
+        }
+
+        /// <summary>
         /// A DataTransfer is a variant per vendor: "DataTransfer:com.vendor"
         /// allows the vendorId "com.vendor" alone, both ways, and is known to
         /// the catalogue; "DataTransfer" allows every vendor
