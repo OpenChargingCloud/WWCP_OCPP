@@ -474,6 +474,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                                                            "A name server over SSH did not take the station's key (DNS-over-SSH, section 7.4).",
                                                                                             false);
 
+        /// <summary>
+        /// The charge point's connection was closed with 4000 (Superseded): a newer connection of its identity took its place, which is not the charge point's own where it has none (EVQI Transport, section 12.6).
+        /// </summary>
+        public readonly static SecurityEvent ConnectionSuperseded                   = new ("ConnectionSuperseded",
+                                                                                           "The charge point's connection was closed with 4000 (Superseded): a newer connection of its identity took its place, which is not the charge point's own where it has none (EVQI Transport, section 12.6).",
+                                                                                            true);
+
+        /// <summary>
+        /// The charge point was refused three times in a row - its WebSocket upgrade answered 409, its SSH HELLO refused with "connection-exists": another connection of its identity is alive (EVQI Transport, section 12.6).
+        /// </summary>
+        public readonly static SecurityEvent DuplicateIdentity                      = new ("DuplicateIdentity",
+                                                                                           "The charge point was refused three times in a row - its WebSocket upgrade answered 409, its SSH HELLO refused with \"connection-exists\": another connection of its identity is alive (EVQI Transport, section 12.6).",
+                                                                                            true);
+
         #endregion
 
 
