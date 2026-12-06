@@ -61,7 +61,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// OCPP 1.6 changes one key at a time, so minInterval and maxInterval each
     /// set the one interval the node checks at, where 2.1 has to set both at
     /// once. Keys of the paper the node does not have - the common
-    /// "ntp.reboot.*" - are not listed, and a change of one is NotSupported.
+    /// "ntp.reboot.allowJumps", as the node never steps its clock - are not
+    /// listed, and a change of one is NotSupported. The common
+    /// "ntp.reboot.noCertTimeCheck" is every server's
+    /// NoCertTimeCheckAfterReboot: true where every server over TLS has it,
+    /// and set on every one of them, whichever group it is in.
     /// "ntp.&lt;group&gt;.signedResponses" is the group's, where 2.1 has each
     /// server's SignedResponses: true where every server is asked, and set on
     /// every server. "ntske.&lt;group&gt;.servers" is a list like "aead": an
@@ -189,6 +193,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private const String clientKeyKey16 = "ntske.sshClientPublicKey";
 
         /// <summary>
+        /// The common key of NoCertTimeCheckAfterReboot of every server over
+        /// TLS, whichever group it is in.
+        /// </summary>
+        private const String noCertTimeCheckKey16 = "ntp.reboot.noCertTimeCheck";
+
+        /// <summary>
         /// The modes a server's key exchange goes in, as 2.1 writes them.
         /// </summary>
         private static readonly IReadOnlyList<String> modes16 = TimeServerModes.All;
@@ -216,7 +226,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     keys.Add(thresholdKey16);
 
                 if (Groups.Any())
+                {
                     keys.Add(clientKeyKey16);
+                    keys.Add(noCertTimeCheckKey16);
+                }
 
                 foreach (var group in Groups)
                 {
@@ -262,6 +275,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (IsClientKeyKey(Key))
                 return Groups.Any()
                            ? new OCPP16.ConfigurationKey(clientKeyKey16, OCPP16.AccessRights.ReadOnly, node.NTSKEClientPublicKey ?? "")
+                           : null;
+
+            // Every server's, of every group: true where every server over TLS
+            // has it.
+            if (IsNoCertTimeCheckKey(Key))
+                return Groups.Any()
+                           ? new OCPP16.ConfigurationKey(noCertTimeCheckKey16,
+                                                         OCPP16.AccessRights.ReadWrite,
+                                                         OverTLS() is { Length: > 0 } overTLS &&
+                                                         overTLS.All(client => ClientValue(client, "NoCertTimeCheckAfterReboot") == "true") ? "true" : "false")
                            : null;
 
             if (!TryKey(Key, out var group, out var name, out var variable, out var perServer, out var number))
@@ -344,6 +367,30 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return Get(Key) is null
                            ? null
                            : OCPP16.ConfigurationStatus.Rejected;
+
+            // Set on every server over TLS, of every group, as 2.1 sets each
+            // one; a server over SSH or without TLS shows no certificate.
+            if (IsNoCertTimeCheckKey(Key))
+            {
+
+                if (Get(Key) is null)
+                    return null;
+
+                if (Value.Trim().ToLowerInvariant() is not ("true" or "false"))
+                    return OCPP16.ConfigurationStatus.Rejected;
+
+                var overTLS = OverTLS();
+
+                if (overTLS.Length == 0)
+                    return Value.Trim().ToLowerInvariant() == "true"
+                               ? OCPP16.ConfigurationStatus.Rejected
+                               : OCPP16.ConfigurationStatus.Accepted;
+
+                return await SetAsync([ .. overTLS.Select(client => ClientEntry(client, "NoCertTimeCheckAfterReboot", Value.Trim().ToLowerInvariant())) ],
+                                      Sender,
+                                      CancellationToken);
+
+            }
 
             if (Get(Key) is null ||
                 !TryKey(Key, out var group, out _, out var variable, out var perServer, out var number))
@@ -815,6 +862,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 "RootPins"        or "TrustOnFirstUse"                       =>  mode is TimeServerModes.NTS or TimeServerModes.NTPTLS,
                 "AEADAlgorithm"   or "MinRefresh"      or
                 "MaxRefresh"      or "SignedResponses"                       =>  withNTS,
+                "NoCertTimeCheckAfterReboot"                                 =>  mode is TimeServerModes.NTS or TimeServerModes.NTPTLS,
                 "ServerPort"                                                 =>  mode != TimeServerModes.NTPSSH,
                 "SSHConnection"                                              =>  overSSH,
                 "SSHPort"         or "SSHUserName"    or
@@ -836,6 +884,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static Boolean IsClientKeyKey(String Key)
 
             => String.Equals(Key.Trim(), clientKeyKey16, StringComparison.OrdinalIgnoreCase);
+
+        private static Boolean IsNoCertTimeCheckKey(String Key)
+
+            => String.Equals(Key.Trim(), noCertTimeCheckKey16, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The servers over TLS of every group, whose certificate's validity
+        /// can wait for a time found.
+        /// </summary>
+        private String[] OverTLS()
+
+            => [.. Groups.SelectMany(ClientsOf).Where(client => AppliesTo(client, "NoCertTimeCheckAfterReboot"))];
 
         #endregion
 
