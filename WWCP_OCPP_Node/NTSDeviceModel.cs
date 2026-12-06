@@ -52,9 +52,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <para>
     /// Every variable of the paper that the node can answer is here; the rest
     /// (Preflight, the delay asymmetries, a separate NTS-KE server,
-    /// NoCertTimeCheckAfterReboot, MinRefresh and MaxRefresh, signed
-    /// responses) is not, so that a CSMS asking for them learns they are
-    /// unknown rather than reading an empty value as an answer.
+    /// MinRefresh and MaxRefresh, signed responses) is not, so that a CSMS
+    /// asking for them learns they are unknown rather than reading an empty
+    /// value as an answer.
     /// NTS-DeviceModel-Concept.md B.6 to B.9 say where each value comes from.
     /// </para>
     /// <para>
@@ -121,6 +121,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // "" where the server is its own key exchange server.
             ("NTSKEServerURL",          server       => HostOf     (server["ntsKEHostname"])),
             ("SignedResponses",         server       => server["signedResponses"]?.Value<Boolean>() == true ? "true" : "false"),
+            // Whether the validity of its certificate waits for the first time
+            // the legal time finds since the node started, and is asked at the
+            // time found from then on (white paper "NTS Client Configuration",
+            // section 4.8): false over SSH and without TLS, where there is no
+            // certificate.
+            ("NoCertTimeCheckAfterReboot", server    => server["noCertTimeCheckAfterReboot"]?.Value<Boolean>() == true ? "true" : "false"),
             // How its key exchange goes over SSH: the usual where it goes over TLS.
             ("SSHPort",                 server       => IntegerOf  (Child(server["ssh"], "port")) is { Length: > 0 } sshPort ? sshPort : NTSServerSSH.DefaultPort.ToString()),
             ("SSHUserName",             server       => TextOf     (Child(server["ssh"], "user")) is { Length: > 0 } sshUser ? sshUser : UsualSSHUserOf(server)),

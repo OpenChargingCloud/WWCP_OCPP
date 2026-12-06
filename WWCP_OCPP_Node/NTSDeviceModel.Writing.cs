@@ -114,7 +114,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         private static readonly String[] writableClientVariables = [
             "Enabled", "ServerURL", "ServerPort", "NTSKEServerPort", "Priority", "CertificatePins", "RootPins", "OnPinMismatch", "TrustOnFirstUse",
-            "RootCAs", "AEADAlgorithm", "MinRefresh", "MaxRefresh", "DelayAsymmetry", "DelayVarAsymmetry", "NTSKEServerURL", "SignedResponses",
+            "RootCAs", "AEADAlgorithm", "MinRefresh", "MaxRefresh", "DelayAsymmetry", "DelayVarAsymmetry", "NTSKEServerURL", "SignedResponses", "NoCertTimeCheckAfterReboot",
             "Mode", "Versions", "SSHPort", "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection"
         ];
 
@@ -1413,6 +1413,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public Decimal?      DelayVarAsymmetry { get; private set; }
             public String?       NTSKEHostname    { get; private set; }
             public Boolean       SignedResponses  { get; private set; }
+            public Boolean       NoCertTimeCheck  { get; private set; }
             public List<String>  Versions         { get; private set; } = [];
             public Boolean       OverSSH          { get; private set; }
             public NTPProtection Protection       { get; private set; } = NTPProtection.NTS;
@@ -1480,6 +1481,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                  NTSKEHostname    = JSON["ntsKEHostname"]?.Value<String>() is { Length: > 0 } keyExchange ? keyExchange.TrimEnd('.') : null,
                                  // And whether its responses are to be signed.
                                  SignedResponses  = JSON["signedResponses"]?.Value<Boolean>() == true,
+                                 // And whether the validity of its certificate
+                                 // waits for a time found.
+                                 NoCertTimeCheck  = JSON["noCertTimeCheckAfterReboot"]?.Value<Boolean>() == true,
                                  // And the versions of NTP it is asked in, "v5"
                                  // and "v4", where its entry names them.
                                  Versions         = JSON["versions"] is JArray versions ? [.. versions.Values<String>().OfType<String>()] : [],
@@ -1543,6 +1547,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        DelayVarAsymmetry = DelayVarAsymmetry,
                        NTSKEHostname    = NTSKEHostname,
                        SignedResponses  = SignedResponses,
+                       NoCertTimeCheck  = NoCertTimeCheck,
                        Versions         = [.. Versions],
                        OverSSH          = OverSSH,
                        Protection       = Protection,
@@ -1600,6 +1605,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // "NTS Key Establishment over SSH".
                 if (OverSSH && (variable is "ntskeserverport" ||
                                 variable is "certificatepins" or "rootpins" or "rootcas" or "ntskeserverurl" && Value.Length > 0 ||
+                                variable is "nocerttimecheckafterreboot" && String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase) ||
                                 variable is "trustonfirstuse" && !String.Equals(Value, "None", StringComparison.OrdinalIgnoreCase)))
                 {
                     Problem = variable == "trustonfirstuse"
@@ -1625,6 +1631,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                      variable is "signedresponses" && String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase)                         ||
                      variable is "serverport" && Protection == NTPProtection.NTPOverSSH                                                         ||
                      Protection == NTPProtection.None && (variable is "certificatepins" or "rootpins" or "rootcas" && Value.Length > 0 ||
+                                                          variable is "nocerttimecheckafterreboot" && String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase) ||
                                                           variable is "trustonfirstuse" && !String.Equals(Value, "None",   StringComparison.OrdinalIgnoreCase) ||
                                                           variable is "onpinmismatch"   && !String.Equals(Value, "Refuse", StringComparison.OrdinalIgnoreCase))))
                 {
@@ -1680,6 +1687,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             RootGroup        = null;
                             TrustOnFirstUse  = null;
                             OnMismatch       = "refuse";
+                            NoCertTimeCheck  = false;
                         }
                         else if (!overSSH && OverSSH)
                         {
@@ -1716,6 +1724,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             RootGroup        = null;
                             TrustOnFirstUse  = null;
                             OnMismatch       = "refuse";
+                            NoCertTimeCheck  = false;
                         }
                         if ((protection == NTPProtection.NTPOverTLS) != (Protection == NTPProtection.NTPOverTLS))
                             NTPPort          = null;
@@ -1878,6 +1887,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         SignedResponses = String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase);
                         break;
 
+                    // Whether the validity of its certificate waits for a time
+                    // found: over TLS alone, as the checks above have it.
+                    case "nocerttimecheckafterreboot":
+                        NoCertTimeCheck = String.Equals(Value, "true", StringComparison.OrdinalIgnoreCase);
+                        break;
+
                     // The versions of NTP it is asked in, the preferred one first,
                     // as the SequenceList writes them: "v5,v4". Each once - which
                     // the node refuses otherwise - and as the node writes them, in
@@ -1969,6 +1984,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (DelayVarAsymmetry is Decimal asymmetry)                    json["delayVarAsymmetry"] = asymmetry;
                 if (NTSKEHostname is not null)                                 json["ntsKEHostname"]     = NTSKEHostname;
                 if (SignedResponses)                                           json["signedResponses"]   = true;
+                if (NoCertTimeCheck)                                           json["noCertTimeCheckAfterReboot"] = true;
                 if (Protection != NTPProtection.NTS)                           json["mode"]              = Mode;
                 // NTPv4 alone, the default, is written as nothing.
                 if (Versions.Count > 0 && !(Versions.Count == 1 && Versions[0] == "v4")) json["versions"] = new JArray(Versions);

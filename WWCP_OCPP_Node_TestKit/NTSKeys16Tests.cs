@@ -127,6 +127,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 Assert.That(Keys.Get("NTP.LEGAL.MINSERVERS")?.Key,  Is.EqualTo("ntp.legal.minServers"));
                 Assert.That(Keys.Get("ntp.reboot.allowJumps"),      Is.Null);
+                Assert.That(keys,                                   Has.Some.EqualTo("ntp.reboot.noCertTimeCheck"));
                 Assert.That(Keys.Get("ntske.legal.rootPins.5"),     Is.Null);
                 Assert.That(Keys.Get("ntp.grid.minServers"),        Is.Null,  "a group the station does not have");
 
@@ -373,6 +374,43 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(refused,                                Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
                 Assert.That(cleared,                                Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
                 Assert.That(Value("ntp.legal.signedResponses"),     Is.EqualTo("false"));
+            });
+
+        }
+
+        #endregion
+
+        #region NoCertTimeCheckIsEveryServersInOnePointSix()
+
+        /// <summary>
+        /// "ntp.reboot.noCertTimeCheck" is every server's
+        /// NoCertTimeCheckAfterReboot, of every group: "true" sets it on every
+        /// server over TLS, and reads "true" only where every one has it;
+        /// anything but true or false is refused.
+        /// </summary>
+        [Test]
+        public async Task NoCertTimeCheckIsEveryServersInOnePointSix()
+        {
+
+            var before   = Value("ntp.reboot.noCertTimeCheck");
+            var set      = await Change("ntp.reboot.noCertTimeCheck", "true");
+            var after    = Value("ntp.reboot.noCertTimeCheck");
+            var file     = JObject.Parse(File.ReadAllText(station!.Node.ConfigFile.Path))["nts"]?["groups"];
+            var legal    = file?["legal"]?["servers"]?.Select(server => server is JObject entry && entry.Value<Boolean>("noCertTimeCheckAfterReboot")).ToArray();
+            var local    = file?["local"]?["servers"]?.Select(server => server is JObject entry && entry.Value<Boolean>("noCertTimeCheckAfterReboot")).ToArray();
+            var one      = await Change("ntp.reboot.noCertTimeCheck", "yes");
+            var cleared  = await Change("ntp.reboot.noCertTimeCheck", "false");
+
+            Assert.Multiple(() => {
+                Assert.That(before,                                  Is.EqualTo("false"));
+                Assert.That(set,                                     Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(after,                                   Is.EqualTo("true"));
+                Assert.That(legal,                                   Has.All.True,  "every server of the legal group");
+                Assert.That(local,                                   Has.All.True,  "every server of the other group");
+                Assert.That(one,                                     Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
+                Assert.That(cleared,                                 Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(Value("ntp.reboot.noCertTimeCheck"),     Is.EqualTo("false"));
+                Assert.That(Keys.Get("NTP.REBOOT.NOCERTTIMECHECK")?.Key,  Is.EqualTo("ntp.reboot.noCertTimeCheck"));
             });
 
         }

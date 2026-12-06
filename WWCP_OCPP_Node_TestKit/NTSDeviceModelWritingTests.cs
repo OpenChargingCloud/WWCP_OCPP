@@ -729,6 +729,54 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region AServersCertificateWaitsForATimeFoundAsNoCertTimeCheckAfterRebootSays()
+
+        /// <summary>
+        /// NoCertTimeCheckAfterReboot has the validity of a server's certificate
+        /// wait for the first time the legal time finds: in effect, written
+        /// down, read back, kept by a change of anything else of the server,
+        /// and taken back by "false". Over SSH there is no certificate: it is
+        /// refused there, saying why, and goes with a switch to SSH.
+        /// </summary>
+        [Test]
+        public async Task AServersCertificateWaitsForATimeFoundAsNoCertTimeCheckAfterRebootSays()
+        {
+
+            var before   = model.ClientValue("ptb-a", "NoCertTimeCheckAfterReboot");
+            var set      = await Set(null, Client("ptb-a", "NoCertTimeCheckAfterReboot", "true"));
+            var read     = model.ClientValue("ptb-a", "NoCertTimeCheckAfterReboot");
+            var written  = OnDisk("legal")?["servers"]?[0]?.Value<Boolean>("noCertTimeCheckAfterReboot");
+
+            var other    = await Set(null, Client("ptb-a", "Priority", "2"));
+            var kept     = OnDisk("legal")?["servers"]?[0]?.Value<Boolean>("noCertTimeCheckAfterReboot");
+
+            var unset    = await Set(null, Client("ptb-a", "NoCertTimeCheckAfterReboot", "false"));
+
+            await Set(null, Client("legal-2", "NoCertTimeCheckAfterReboot", "true"));
+            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"), Client("legal-2", "SSHHostCAs", APin));
+
+            var overSSH  = OnDisk("legal")?["servers"]?[1]?["noCertTimeCheckAfterReboot"];
+            var refused  = await Set(null, Client("legal-2", "NoCertTimeCheckAfterReboot", "true"));
+
+            Assert.Multiple(() => {
+                Assert.That(before,                                         Is.EqualTo("false"));
+                Assert.That(StatusesOf(set),                                Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(read,                                           Is.EqualTo("true"));
+                Assert.That(written,                                        Is.True);
+                Assert.That(StatusesOf(other),                              Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(kept,                                           Is.True,  "a change of the server's priority took it away");
+                Assert.That(StatusesOf(unset),                              Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(OnDisk("legal")?["servers"]?[0]?["noCertTimeCheckAfterReboot"],  Is.Null);
+                Assert.That(model.ClientValue("ptb-a", "NoCertTimeCheckAfterReboot"),  Is.EqualTo("false"));
+                Assert.That(overSSH,                                        Is.Null,  "a switch to SSH kept it");
+                Assert.That(refused.Single().AttributeStatus,               Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(refused.Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("does not apply in the mode NTSSSH"));
+            });
+
+        }
+
+        #endregion
+
         #region BothIntervalsAreTheOneTheNodeChecksAt()
 
         /// <summary>
