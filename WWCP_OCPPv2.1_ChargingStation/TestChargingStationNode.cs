@@ -103,6 +103,36 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Func<CSMS.UnlockConnectorRequest, CancellationToken, Task<CS.UnlockConnectorResponse?>>?  OnUnlockConnectorByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a NotifyWebPaymentStarted - the owner of this node shows
+        /// that somebody is paying at an EVSE, and lets nobody else start
+        /// there meanwhile - or null to leave it to this node, which only
+        /// says it heard.
+        /// </summary>
+        public Func<CSMS.NotifyWebPaymentStartedRequest, CancellationToken, Task<CS.NotifyWebPaymentStartedResponse?>>?  OnNotifyWebPaymentStartedByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a NotifyWebPaymentFailed, the DataTransfer that says a web
+        /// payment came to nothing - the owner of this node gives the EVSE
+        /// free again - or null to leave it to this node and its answer to
+        /// any other DataTransfer.
+        /// </summary>
+        public Func<CSMS.NotifyWebPaymentFailedRequest, CancellationToken, Task<DataTransferResponse?>>?  OnNotifyWebPaymentFailedByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a RequestStartTransaction - the owner of this node has the
+        /// sessions and the transactions, and starts one of its own - or null
+        /// to leave it to this node, which pretends to charge on its EVSEs.
+        /// </summary>
+        public Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>>?  OnRequestStartTransactionByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a RequestStopTransaction - the owner of this node knows
+        /// which of its transactions that is, and ends it - or null to leave
+        /// it to this node and the EVSEs it pretends to charge on.
+        /// </summary>
+        public Func<CSMS.RequestStopTransactionRequest, CancellationToken, Task<CS.RequestStopTransactionResponse?>>?  OnRequestStopTransactionByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a TriggerMessage before this node does - the owner of this
         /// node knows how its EVSEs stand, and whom it registered with - or
         /// null to leave it to this node and to the owner's other answers.
@@ -954,19 +984,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnNotifyWebPaymentStarted
 
-            OCPP.IN.OnNotifyWebPaymentStarted += (timestamp,
-                                                  sender,
-                                                  connection,
-                                                  request,
-                                                  ct) => {
+            OCPP.IN.OnNotifyWebPaymentStarted += async (timestamp,
+                                                        sender,
+                                                        connection,
+                                                        request,
+                                                        ct) => {
+
+                // The owner's to answer, where it has an answer: this node
+                // has no display to show a payment on.
+                if (OnNotifyWebPaymentStartedByOwner is Func<CSMS.NotifyWebPaymentStartedRequest, CancellationToken, Task<CS.NotifyWebPaymentStartedResponse?>> owner &&
+                    await owner(request, ct) is CS.NotifyWebPaymentStartedResponse answered)
+                    return answered;
 
                 DebugX.Log($"Charging station '{Id}': Incoming NotifyWebPaymentStarted request (EVSE id: {request.EVSEId}, timeout: '{request.Timeout.TotalSeconds} secs)!");
 
-                return Task.FromResult(
-                           new NotifyWebPaymentStartedResponse(
-                               Request:     request,
-                               CustomData:  null
-                           )
+                return new NotifyWebPaymentStartedResponse(
+                           Request:     request,
+                           CustomData:  null
                        );
 
             };
@@ -975,11 +1009,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnRequestStartTransaction
 
-            OCPP.IN.OnRequestStartTransaction += (timestamp,
-                                                  sender,
-                                                  connection,
-                                                  request,
-                                                  ct) => {
+            OCPP.IN.OnRequestStartTransaction += async (timestamp,
+                                                        sender,
+                                                        connection,
+                                                        request,
+                                                        ct) => {
+
+                // The owner's to answer, where it has an answer: its sessions
+                // are the ones that charge, not the EVSEs this node pretends on.
+                if (OnRequestStartTransactionByOwner is Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>> owner &&
+                    await owner(request, ct) is CS.RequestStartTransactionResponse answered)
+                    return answered;
 
                 RequestStartTransactionResponse? response = null;
 
@@ -1082,7 +1122,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                    RequestStartStopStatus.Rejected
                                );
 
-                return Task.FromResult(response);
+                return response;
 
             };
 
@@ -1090,11 +1130,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnRequestStopTransaction
 
-            OCPP.IN.OnRequestStopTransaction += (timestamp,
-                                                 sender,
-                                                 connection,
-                                                 request,
-                                                 ct) => {
+            OCPP.IN.OnRequestStopTransaction += async (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       ct) => {
+
+                // The owner's to answer, where it has an answer: it knows its
+                // transactions, this node only the ones it made up.
+                if (OnRequestStopTransactionByOwner is Func<CSMS.RequestStopTransactionRequest, CancellationToken, Task<CS.RequestStopTransactionResponse?>> owner &&
+                    await owner(request, ct) is CS.RequestStopTransactionResponse answered)
+                    return answered;
 
                 RequestStopTransactionResponse? response = null;
 
@@ -1184,7 +1230,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                    RequestStartStopStatus.Rejected
                                );
 
-                return Task.FromResult(response);
+                return response;
 
             };
 
@@ -1823,11 +1869,44 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnDataTransfer
 
-            OCPP.IN.OnDataTransfer += (timestamp,
-                                       sender,
-                                       connection,
-                                       request,
-                                       ct) => {
+            OCPP.IN.OnDataTransfer += async (timestamp,
+                                             sender,
+                                             connection,
+                                             request,
+                                             ct) => {
+
+                // A web payment that came to nothing is the owner's to hear
+                // of, where it listens: it is the one that showed the payment.
+                if (OnNotifyWebPaymentFailedByOwner is Func<CSMS.NotifyWebPaymentFailedRequest, CancellationToken, Task<DataTransferResponse?>> owner &&
+                    request.VendorId.TextId       == "cloud.charging.open"    &&
+                    request.MessageId?.TextId      == "NotifyWebPaymentFailed")
+                {
+
+                    String? why = "The data is no JSON object.";
+
+                    if (request.Data is not JObject data ||
+                        !CSMS.NotifyWebPaymentFailedRequest.TryParse(data,
+                                                                      request.RequestId,
+                                                                      request.Destination,
+                                                                      request.NetworkPath,
+                                                                      out var failed,
+                                                                      out why,
+                                                                      request.RequestTimestamp,
+                                                                      request.RequestTimeout,
+                                                                      request.EventTrackingId))
+                        return new DataTransferResponse(
+                                   Request:       request,
+                                   NetworkPath:   NetworkPath.From(Id),
+                                   Status:        DataTransferStatus.Rejected,
+                                   Data:          null,
+                                   StatusInfo:    new StatusInfo(ReasonCode: "FormatViolation", AdditionalInfo: why),
+                                   CustomData:    null
+                               );
+
+                    if (await owner(failed, ct) is DataTransferResponse answered)
+                        return answered;
+
+                }
 
                 DebugX.Log($"Charging Station '{Id}': Incoming DataTransfer: {request.VendorId}.{request.MessageId?.ToString() ?? "-"}: {request.Data?.ToString() ?? "-"}!");
 
@@ -1892,7 +1971,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                       );
 
 
-                return Task.FromResult(response);
+                return response;
 
             };
 
