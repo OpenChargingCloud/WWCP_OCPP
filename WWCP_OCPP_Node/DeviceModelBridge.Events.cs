@@ -23,6 +23,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Certificates;
+using cloud.charging.open.protocols.WWCP.Node.Configuration;
 
 using OCPPv1_6 = cloud.charging.open.protocols.OCPPv1_6;
 using OCPPv2_1 = cloud.charging.open.protocols.OCPPv2_1;
@@ -37,8 +38,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// asking: the security events of the Secure Time Synchronization white
     /// paper (section 3.2.6), of the Secure DNS white paper (section 3.1.4)
     /// and, for name servers over SSH, of the white paper "DNS-over-SSH"
-    /// (section 7.4), and the events of the monitors it set (NTS concept B.12,
-    /// SecureDNS concept B.11).
+    /// (section 7.4), of the energy meters' certificates (white paper "Secure
+    /// Modbus", section 9.3), and the events of the monitors it set (NTS
+    /// concept B.12, SecureDNS concept B.11).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -191,6 +193,70 @@ namespace cloud.charging.open.protocols.OCPP.Node
             };
 
             node.OnNameServerSSHNews += WhenNameServerSSHNews;
+
+        }
+
+        #endregion
+
+        #region (private) FollowMeterEvents()
+
+        /// <summary>
+        /// Tell the CSMS what the node says of the certificates of the energy
+        /// meters it reads, over Modbus/TLS and over wss://: the security
+        /// events of the white paper "Secure Modbus" (section 9.3), as for name
+        /// servers and time servers. Each is told once per news: a meter is
+        /// read once a second, and the same verdict at the next connection is
+        /// not news.
+        /// </summary>
+        private void FollowMeterEvents()
+        {
+
+            node.OnServerNews += (judgement, news) => {
+
+                if (judgement.Service != CertificateUsages.Meter)
+                    return;
+
+                var meter = node.DescribeServer(judgement.Service, judgement.Server);
+
+                switch (news)
+                {
+
+                    case ServerNews.Refused:
+                        TellCSMS("InvalidEnergyMeterCertificate",
+                                 $"{meter}: {judgement.Outcome}, certificate {judgement.CertificateFingerprint ?? "none"}, root {judgement.RootFingerprint ?? "none"}",
+                                 CertificateUsages.Meter);
+                        break;
+
+                    case ServerNews.Tolerated:
+                    case ServerNews.Recorded:
+                        TellCSMS("EnergyMeterPinMismatchTolerated",
+                                 $"{meter}: {judgement.Outcome}, certificate {judgement.CertificateFingerprint ?? "none"}, root {judgement.RootFingerprint ?? "none"}, " +
+                                 $"held to {judgement.HeldTo?.Text ?? "nothing"}",
+                                 CertificateUsages.Meter);
+                        break;
+
+                    case ServerNews.CertificateChanged:
+                        TellCSMS("EnergyMeterCertificateChanged",
+                                 $"{meter}: certificate {judgement.Previously?.Certificate} -> {judgement.CertificateFingerprint}, " +
+                                 $"root {judgement.Previously?.Root ?? "unknown"} -> {judgement.RootFingerprint ?? "unknown"}",
+                                 CertificateUsages.Meter);
+                        break;
+
+                    // A pin learned on first use changes CertificatePins or
+                    // RootPins without a request of the CSMS (section 9.1):
+                    // told once, as a change of the configuration by "tofu".
+                    case ServerNews.Learned:
+                        TellCSMS("ReconfigurationOfSecurityParameters",
+                                 $"{meter}: held to its {judgement.Learned.AsText()} " +
+                                 $"{(judgement.Learned == TrustOnFirstUse.Root ? judgement.RootFingerprint : judgement.CertificateFingerprint)} from now on (by tofu)",
+                                 CertificateUsages.Meter);
+                        break;
+
+                }
+
+                CheckMonitors();
+
+            };
 
         }
 

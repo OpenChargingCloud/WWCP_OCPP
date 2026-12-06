@@ -503,6 +503,27 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                                                             false);
 
         /// <summary>
+        /// The certificate of an energy meter read over Modbus/TLS or over wss:// was refused: wrong name, untrusted chain, no certificate, or a pin mismatch with OnPinMismatch = Refuse (Secure Modbus, section 9.3).
+        /// </summary>
+        public readonly static SecurityEvent InvalidEnergyMeterCertificate          = new ("InvalidEnergyMeterCertificate",
+                                                                                           "The certificate of an energy meter read over Modbus/TLS or over wss:// was refused: wrong name, untrusted chain, no certificate, or a pin mismatch with OnPinMismatch = Refuse (Secure Modbus, section 9.3).",
+                                                                                            true);
+
+        /// <summary>
+        /// An energy meter was read despite a pin mismatch, as OnPinMismatch = Record or Accept says (Secure Modbus, section 9.3).
+        /// </summary>
+        public readonly static SecurityEvent EnergyMeterPinMismatchTolerated        = new ("EnergyMeterPinMismatchTolerated",
+                                                                                           "An energy meter was read despite a pin mismatch, as OnPinMismatch = Record or Accept says (Secure Modbus, section 9.3).",
+                                                                                            false);
+
+        /// <summary>
+        /// An energy meter was believed with another certificate or root CA than before (Secure Modbus, section 9.3).
+        /// </summary>
+        public readonly static SecurityEvent EnergyMeterCertificateChanged          = new ("EnergyMeterCertificateChanged",
+                                                                                           "An energy meter was believed with another certificate or root CA than before (Secure Modbus, section 9.3).",
+                                                                                            true);
+
+        /// <summary>
         /// The charge point's connection was closed with 4000 (Superseded): a newer connection of its identity took its place, which is not the charge point's own where it has none (EVQI Transport, section 12.6).
         /// </summary>
         public readonly static SecurityEvent ConnectionSuperseded                   = new ("ConnectionSuperseded",

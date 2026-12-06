@@ -101,6 +101,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// A CSMS only chooses which of them is shown to which meter, for reading
     /// and for writing.
     /// </para>
+    /// <para>
+    /// What a meter's certificate is held to - CertificatePins, RootPins,
+    /// RootCAs, OnPinMismatch, TrustOnFirstUse - and how it was judged at its
+    /// last handshake are variables of its instance as they are of a name
+    /// server's DNSServerController: of the meter's own entry where it is read
+    /// over mbaps://, of the connection it is read over where that is wss://
+    /// (white paper "Secure Modbus", section 9.1).
+    /// </para>
     /// </remarks>
     public class ModbusTLSClientController : ALogicalComponentConfig
     {
@@ -125,7 +133,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("WriteIdentity",  DataTypes.String,   "The id of the TLS identity shown to the meter to write to it; empty: nothing is written to it.",                                         MaxLimit: 64,  Writable: true, MayBeEmpty: true),
             new ("ReadRole",       DataTypes.String,   "The SunSpec role of the identity the meter is read with right now; empty where there is none.",                                                         MayBeEmpty: true),
             new ("WriteRole",      DataTypes.String,   "The SunSpec role of the identity the meter is written with right now; empty where there is none.",                                                      MayBeEmpty: true),
-            new ("State",          DataTypes.String,   "How the meter stands: notRead, connecting, reading, noIdentity, untrusted, refused, unreachable, notSunSpec or failed.")
+            new ("State",          DataTypes.String,   "How the meter stands: notRead, connecting, reading, noIdentity, untrusted, refused, unreachable, notSunSpec or failed."),
+
+            // What the meter's certificate is held to, and how it was judged at
+            // the last handshake - over mbaps:// and over wss:// alike - as for
+            // a name server (white paper "Secure Modbus", section 9.1).
+            new ("CertificatePins",         DataTypes.String,      "Comma separated SHA-256 fingerprints of the certificates the meter may show, or pins of their keys.",                      MaxItems: 16,                                   Writable: true, MayBeEmpty: true),
+            new ("RootPins",                DataTypes.String,      "Comma separated SHA-256 fingerprints of the root CA certificates the meter's chain may end at, or pins of their keys.",   MaxItems: 16,                                   Writable: true, MayBeEmpty: true),
+            new ("RootCAs",                 DataTypes.String,      "The certificate group of EnergyMeterRootCertificate root CAs the meter's chain must end at; empty for any root kept for meters.", MaxLimit: 24,                       Writable: true, MayBeEmpty: true),
+            new ("OnPinMismatch",           DataTypes.OptionList,  "What a certificate matching none of the pins leads to; only for a meter held to a pin or learning one.",                 ValuesList: [ "Refuse", "Record", "Accept" ],   Writable: true),
+            new ("TrustOnFirstUse",         DataTypes.OptionList,  "What is learned as a pin at the first handshake without a mismatch.",                                                     ValuesList: [ "None", "Root", "Certificate" ],  Writable: true),
+            new ("Problem",                 DataTypes.Boolean,     "True while the last TLS handshake with the meter was refused."),
+            new ("CertificateStatus",       DataTypes.OptionList,  "The verdict of the last TLS handshake; empty before the first one and where the meter is read without TLS.",            ValuesList: [ "Accepted", "Recorded", "Tolerated", "PinMismatch", "Untrusted", "WrongName", "NoCertificate" ]),
+            new ("CertificateFingerprint",  DataTypes.String,      "The SHA-256 fingerprint of the certificate the meter showed at its last handshake."),
+            new ("RootFingerprint",         DataTypes.String,      "The SHA-256 fingerprint of the root CA its chain ended at."),
+            new ("KnownSince",              DataTypes.DateTime,    "Since when the meter is believed with its current certificate.")
+
         ];
 
         #endregion

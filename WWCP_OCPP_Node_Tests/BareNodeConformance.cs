@@ -36,6 +36,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
     [TestFixture] public class SSHPeerKeys16OnABareNode : SSHPeerKeys16Tests { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSEquivalenceOnABareNode         : DNSEquivalenceTests          { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSEventsOnABareNode              : DNSEventsTests               { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
+    [TestFixture] public class MeterEventsOnABareNode            : MeterEventsTests             { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSKeys16OnABareNode              : DNSKeys16Tests               { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSOverSSHDeviceModelOnABareNode  : DNSOverSSHDeviceModelTests   { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSRootCertificatesOnABareNode    : DNSRootCertificatesTests     { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
