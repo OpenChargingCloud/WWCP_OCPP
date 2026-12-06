@@ -459,6 +459,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 true);
 
         /// <summary>
+        /// A time server was used despite a pin mismatch, as OnPinMismatch = Record or Accept says (Secure Time Synchronization, section 3.2.6).
+        /// </summary>
+        public readonly static SecurityEventType TimeServerPinMismatchTolerated         = new ("TimeServerPinMismatchTolerated",
+                                                                                               "A time server was used despite a pin mismatch, as OnPinMismatch = Record or Accept says (Secure Time Synchronization, section 3.2.6).",
+                                                                                                false);
+
+        /// <summary>
+        /// A time server over SSH showed a host key that neither a pin nor a CA vouches for, or an invalid host certificate (Secure Time Synchronization, section 3.2.6).
+        /// </summary>
+        public readonly static SecurityEventType InvalidTimeServerHostKey               = new ("InvalidTimeServerHostKey",
+                                                                                               "A time server over SSH showed a host key that neither a pin nor a CA vouches for, or an invalid host certificate (Secure Time Synchronization, section 3.2.6).",
+                                                                                                true);
+
+        /// <summary>
+        /// A time server over SSH was believed with another host key than before (Secure Time Synchronization, section 3.2.6).
+        /// </summary>
+        public readonly static SecurityEventType TimeServerHostKeyChanged               = new ("TimeServerHostKeyChanged",
+                                                                                               "A time server over SSH was believed with another host key than before (Secure Time Synchronization, section 3.2.6).",
+                                                                                                false);
+
+        /// <summary>
         /// A TLS handshake with a name server was refused: wrong name, untrusted chain, no certificate, or a pin mismatch with OnPinMismatch = Refuse (Secure Name Resolution, section 3.1.4).
         /// </summary>
         public readonly static SecurityEventType InvalidNameServerCertificate           = new ("InvalidNameServerCertificate",

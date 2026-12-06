@@ -114,6 +114,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                  $"{judgement.Server}: {judgement.Outcome}, certificate {judgement.CertificateFingerprint ?? "none"}, root {judgement.RootFingerprint ?? "none"}");
                         break;
 
+                    case ServerNews.Tolerated:
+                    case ServerNews.Recorded:
+                        TellCSMS("TimeServerPinMismatchTolerated",
+                                 $"{judgement.Server}: {judgement.Outcome}, certificate {judgement.CertificateFingerprint ?? "none"}, root {judgement.RootFingerprint ?? "none"}, " +
+                                 $"held to {judgement.HeldTo?.Text ?? "nothing"}");
+                        break;
+
                     case ServerNews.CertificateChanged:
                         TellCSMS("TimeServerCertificateChanged",
                                  $"{judgement.Server}: certificate {judgement.Previously?.Certificate} -> {judgement.CertificateFingerprint}, " +
@@ -125,6 +132,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 CheckMonitors();
 
             };
+
+            node.OnTimeServerSSHNews += WhenTimeServerSSHNews;
 
         }
 
@@ -242,6 +251,53 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     TellCSMS("InvalidSSHAlgorithms",
                              $"{server}: {State.Why}",
                              CertificateUsages.DNS);
+                    break;
+
+            }
+
+            CheckMonitors();
+
+        }
+
+        #endregion
+
+        #region (internal) WhenTimeServerSSHNews(Hostname, Judgement, News)
+
+        /// <summary>
+        /// A time server asked over an SSH connection of its own showed a host
+        /// key that came to another verdict than the one before, or was
+        /// believed with another host key than before: the security events of
+        /// the Secure Time Synchronization white paper (section 3.2.6) for SSH,
+        /// each with the server and the host key it showed.
+        /// </summary>
+        /// <remarks>
+        /// The node says it once per change of the verdict, so this does not
+        /// count. A host key nothing vouches for is InvalidTimeServerHostKey
+        /// whether it was refused or - by OnPinMismatch Record or Accept - used
+        /// all the same, as for name servers. Of its own, so that a test can say
+        /// it without an SSH server.
+        /// </remarks>
+        internal void WhenTimeServerSSHNews(DomainName                  Hostname,
+                                            TimeServerHostKeyJudgement  Judgement,
+                                            TimeServerSSHNews           News)
+        {
+
+            switch (News)
+            {
+
+                case TimeServerSSHNews.HostKeyRefused:
+                    TellCSMS("InvalidTimeServerHostKey",
+                             $"ssh://{Hostname.Trimmed}: host key {Judgement.Shown}, refused: {Judgement.Why}");
+                    break;
+
+                case TimeServerSSHNews.HostKeyTolerated:
+                    TellCSMS("InvalidTimeServerHostKey",
+                             $"ssh://{Hostname.Trimmed}: host key {Judgement.Shown}, used although nothing vouches for it: {Judgement.Why}");
+                    break;
+
+                case TimeServerSSHNews.HostKeyChanged:
+                    TellCSMS("TimeServerHostKeyChanged",
+                             $"ssh://{Hostname.Trimmed}: host key {Judgement.Previously ?? "unknown"} -> {Judgement.Shown}");
                     break;
 
             }

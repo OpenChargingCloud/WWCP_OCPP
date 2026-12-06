@@ -29,6 +29,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.Node;
+using cloud.charging.open.protocols.WWCP.Node.Certificates;
 
 using OCPPC  = cloud.charging.open.protocols.OCPP;
 using OCPP21 = cloud.charging.open.protocols.OCPPv2_1;
@@ -266,6 +267,106 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region AFingerprintThatDoesNotMatchIsTold(OnMismatch, Type, Outcome)
+
+        /// <summary>
+        /// A time server whose certificate is not the one it is held to is told
+        /// as refused where it is refused for it, and as used all the same where
+        /// its configuration says so - recorded or not: TimeServerPinMismatchTolerated,
+        /// naming the server, what it showed and what it is held to.
+        /// </summary>
+        [TestCase("refuse",  "InvalidTimeServerCertificate",    "pinMismatch")]
+        [TestCase("accept",  "TimeServerPinMismatchTolerated",  "tolerated")]
+        [TestCase("record",  "TimeServerPinMismatchTolerated",  "recorded")]
+        public void AFingerprintThatDoesNotMatchIsTold(String  OnMismatch,
+                                                       String  Type,
+                                                       String  Outcome)
+        {
+
+            using var key      = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var leaf     = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=ptbtime1.example.invalid", key, HashAlgorithmName.SHA256).
+                                     CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+            using var another  = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=ptbtime1.example.invalid", key, HashAlgorithmName.SHA256).
+                                     CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(30));
+
+            ChangeOnThePage($$"""
+                            { "servers": [ { "hostname": "ptbtime1.example.invalid", "certificateFingerprint": "{{Fingerprint(another)}}", "onMismatch": "{{OnMismatch}}" },
+                                           "ptbtime2.example.invalid" ] }
+                            """);
+
+            ConfigureConnection("2.1");
+            ConfigureConnection("1.6");
+
+            using var chain = new X509Chain();
+
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            chain.Build(leaf);
+
+            var server = DomainName.Parse("ptbtime1.example.invalid");
+
+            station!.Node.JudgeTimeServer(server, leaf, chain, SslPolicyErrors.None);
+            station.Node.JudgeTimeServer(server, leaf, chain, SslPolicyErrors.None);
+
+            var told21 = Security(station.OCPPv2_1Node.OfflineQueue).Where(one => one.Type != "ReconfigurationOfSecurityParameters").ToArray();
+            var told16 = Security(station.OCPPv1_6Node.OfflineQueue).Where(one => one.Type != "ReconfigurationOfSecurityParameters").ToArray();
+
+            Assert.Multiple(() => {
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { Type }), "once, and not again for the same verdict");
+                Assert.That(told21.Single().TechInfo,        Does.StartWith($"ptbtime1.example.invalid: {Outcome}, certificate {Fingerprint(leaf)}"));
+                Assert.That(told16,                          Is.EqualTo(told21));
+                Assert.That(OCPP21.SecurityEventType.TimeServerPinMismatchTolerated.IsCritical,  Is.False);
+            });
+
+        }
+
+        #endregion
+
+        #region WhatAHostKeyOverSSHCameToIsToldAsItsSecurityEvent()
+
+        /// <summary>
+        /// The security events of a time server over an SSH connection of its
+        /// own, to each version that is connected: a host key nothing vouches
+        /// for is InvalidTimeServerHostKey whether it was refused or used all
+        /// the same, and a host key that changed is TimeServerHostKeyChanged -
+        /// each naming the server, and the key it showed.
+        /// </summary>
+        [Test]
+        public void WhatAHostKeyOverSSHCameToIsToldAsItsSecurityEvent()
+        {
+
+            ConfigureConnection("2.1");
+            ConfigureConnection("1.6");
+
+            var server  = DomainName.Parse("ptbtime3.example.invalid");
+            var at      = DateTimeOffset.UtcNow;
+            var pinA    = "SHA256:" + new String('A', 43);
+            var pinB    = "SHA256:" + new String('B', 43);
+
+            station!.Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, false, false, "its host key is none it is held to"),       TimeServerSSHNews.HostKeyRefused);
+            station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, false, true,  "its host key is none it is held to"),       TimeServerSSHNews.HostKeyTolerated);
+            station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, true,  true,  "its host key is pinned",              pinA), TimeServerSSHNews.HostKeyChanged);
+
+            var told21 = Security(station.OCPPv2_1Node.OfflineQueue);
+            var told16 = Security(station.OCPPv1_6Node.OfflineQueue);
+
+            Assert.Multiple(() => {
+
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "InvalidTimeServerHostKey", "InvalidTimeServerHostKey", "TimeServerHostKeyChanged" }));
+                Assert.That(told16,                          Is.EqualTo(told21));
+
+                Assert.That(told21[0].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinB}, refused: its host key is none it is held to"));
+                Assert.That(told21[1].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinB}, used although nothing vouches for it: its host key is none it is held to"));
+                Assert.That(told21[2].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinA} -> {pinB}"));
+
+                Assert.That(OCPP21.SecurityEventType.InvalidTimeServerHostKey.IsCritical,  Is.True);
+                Assert.That(OCPP21.SecurityEventType.TimeServerHostKeyChanged.IsCritical,  Is.False);
+
+            });
+
+        }
+
+        #endregion
+
         #region AMonitorOnAGroupTellsAChangeMadeOnThePage()
 
         /// <summary>
@@ -324,6 +425,13 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                         Is.True,
                         error);
         }
+
+        /// <summary>
+        /// The SHA-256 fingerprint of a certificate, as a pin is written.
+        /// </summary>
+        private static String Fingerprint(X509Certificate2 Certificate)
+
+            => CertificateEntry.ThumbprintOf(Certificate);
 
         /// <summary>
         /// The security events waiting in a queue, with their techInfo.
