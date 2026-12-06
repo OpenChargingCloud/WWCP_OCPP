@@ -221,9 +221,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         /// <summary>
         /// The same through the configuration keys of OCPP 1.6, one key at a
         /// time: the key the station signs in with is the common
-        /// "ntske.sshClientPublicKey"; an SSH key before the mode is refused;
-        /// the mode, the port and the n-th server's host key, in that order -
-        /// and the station's next check of the time goes over SSH.
+        /// "ntske.sshClientPublicKey"; an SSH port, and the mode alone, before
+        /// what the server is held to are refused; the n-th server's host key
+        /// puts it over SSH, then its port - and the station's next check of
+        /// the time goes over SSH.
         /// </summary>
         [Test]
         public async Task ACentralSystemOfOCPP16SwitchesATimeServerToNTSSSH()
@@ -249,16 +250,19 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
             var hostKey    = SshFingerprint.Sha256(server.SSHHostKeys[0].PublicKeyBlob);
 
             var early      = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
-            var mode       = await keys.ChangeAsync("ntp.local.mode",               "NTSSSH",         "CS-16");
-            var port       = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
+            var alone      = await keys.ChangeAsync("ntp.local.mode",               "NTSSSH",           "CS-16");
             var pin        = await keys.ChangeAsync("ntske.local.sshHostKeyPins.1", hostKey,            "CS-16");
+            var mode       = keys.Get("ntp.local.mode")?.Value;
+            var port       = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
 
             var after      = await node!.SyncTimeAsync(node.NTSGroupOf("local")!);
 
             Assert.Multiple(() => {
 
                 Assert.That(early,                                                         Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "an SSH key before the mode");
-                Assert.That((mode, port, pin),                                             Is.EqualTo((OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted)));
+                Assert.That(alone,                                                         Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "a server over SSH held to nothing");
+                Assert.That((pin, port),                                                   Is.EqualTo((OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted)));
+                Assert.That(mode,                                                          Is.EqualTo("NTSSSH"), "its host key did not put it over SSH");
 
                 Assert.That(after.Value<Boolean>("ok"),                                    Is.True,  after.ToString());
                 Assert.That(keys.Get("ntp.local.mode")?.Value,                             Is.EqualTo("NTSSSH"));

@@ -100,6 +100,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// as 2.1 refuses those variables outside it. A server's own key of one
     /// that does not apply to it may be emptied, which changes nothing.
     /// </para>
+    /// <para>
+    /// A server over SSH on a connection of its own is held to a host key or
+    /// a CA, and a key is one change: so, as "DNS-over-SSH" (section 7.5) has
+    /// it for name servers, a host key or a CA pinned by
+    /// "ntske.&lt;group&gt;.sshHostKeyPins.n" or "sshHostCAs.n" on a server
+    /// not asked over SSH makes it one that is - NTSSSH where it had NTS,
+    /// NTPSSH where it had NTPTLS or NTP - on a connection of its own, also
+    /// where it shared one; Shared in "ntske.&lt;group&gt;.sshConnection" on
+    /// such a server makes it one over SSH as well. "ntp.&lt;group&gt;.mode"
+    /// alone cannot put a server over SSH on a connection of its own: it
+    /// would be one nothing authenticates. A server added by
+    /// "ntp.&lt;group&gt;.servers" goes over SSH as the last one goes only
+    /// on the shared connection or with the last one's CAs.
+    /// </para>
     /// </remarks>
     public sealed partial class NTSDeviceModel : OCPP16.CP.IConfigurationKeySource
     {
@@ -345,16 +359,33 @@ namespace cloud.charging.open.protocols.OCPP.Node
             var entries  = new List<OCPP21.SetVariableData>();
 
             // The n-th server's own key: refused where it does not apply in its
-            // mode, as 2.1 refuses it - but emptied, it changes nothing.
+            // mode, as 2.1 refuses it - but emptied, it changes nothing. A host
+            // key or a CA pinned on a server not asked over SSH on a connection
+            // of its own makes it one that is: a key is one change, and a server
+            // over SSH is never held to nothing (as "DNS-over-SSH", section 7.5,
+            // has it for name servers).
             if (number is Int32 n)
             {
 
-                if (!AppliesTo(clients[n - 1], variable))
-                    return Value.Trim().Length == 0
-                               ? OCPP16.ConfigurationStatus.Accepted
-                               : OCPP16.ConfigurationStatus.Rejected;
+                var client = clients[n - 1];
 
-                entries.Add(ClientEntry(clients[n - 1], variable, Value.Trim()));
+                if (!AppliesTo(client, variable))
+                {
+
+                    if (Value.Trim().Length == 0)
+                        return OCPP16.ConfigurationStatus.Accepted;
+
+                    if (variable is not ("SSHHostKeyPins" or "SSHHostCAs"))
+                        return OCPP16.ConfigurationStatus.Rejected;
+
+                    if (OverSSHMode(ClientValue(client, "Mode")) is String overSSH)
+                        entries.Add(ClientEntry(client, "Mode",          overSSH));
+                    else
+                        entries.Add(ClientEntry(client, "SSHConnection", "Dedicated"));
+
+                }
+
+                entries.Add(ClientEntry(client, variable, Value.Trim()));
 
             }
 
@@ -436,8 +467,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     values = [.. values.Select(value => String.Join(",", value.Split(' ', StringSplitOptions.RemoveEmptyEntries)))];
 
                 // Written for the servers it applies to in their mode, and
-                // refused where that is none of them.
+                // refused where that is none of them. Shared on a server not
+                // asked over SSH makes it one that is, on that connection (as
+                // "DNS-over-SSH", section 7.5, has it for name servers).
                 var applies = clients.Select(client => AppliesTo(client, variable)).ToArray();
+
+                if (variable == "SSHConnection")
+                    for (var index = 0; index < clients.Length; index++)
+                        if (!applies[index] && values[index] == "Shared" &&
+                            OverSSHMode(ClientValue(clients[index], "Mode")) is String overSSH)
+                        {
+                            entries.Add(ClientEntry(clients[index], "Mode", overSSH));
+                            applies[index] = true;
+                        }
 
                 if (clients.Length > 0 && !applies.Any(applying => applying))
                     return OCPP16.ConfigurationStatus.Rejected;
@@ -550,21 +592,39 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // whose host certificates for its own name it believes -
                     // but no host key the last one is pinned to.
                     // In the last one's mode.
-                    var lastMode = ClientValue(Clients[^1], "Mode") ?? TimeServerModes.NTS;
+                    var lastMode    = ClientValue(Clients[^1], "Mode") ?? TimeServerModes.NTS;
+                    var lastOverSSH = lastMode is TimeServerModes.NTSSSH or TimeServerModes.NTPSSH;
+                    var lastShared  = lastOverSSH && ClientValue(Clients[^1], "SSHConnection") == "Shared";
+                    var lastCAs     = lastOverSSH && !lastShared && ClientValue(Clients[^1], "SSHHostCAs") is { Length: > 0 };
 
-                    if (lastMode != TimeServerModes.NTS)
+                    // Over SSH on a connection of its own only with the last
+                    // one's CAs to be held to: it has no host key of its own to
+                    // be believed by yet, and goes as a new server goes until
+                    // its own keys say otherwise (as "DNS-over-SSH", section
+                    // 7.5, has it for name servers).
+                    var asLast      = !lastOverSSH || lastShared || lastCAs;
+
+                    if (asLast && lastMode != TimeServerModes.NTS)
                     {
 
                         Entries.Add(ClientEntry(id, "Mode", lastMode));
 
-                        if (lastMode is TimeServerModes.NTSSSH or TimeServerModes.NTPSSH &&
-                            ClientValue(Clients[^1], "SSHConnection") == "Shared")
+                        if (lastShared)
                             Entries.Add(ClientEntry(id, "SSHConnection", "Shared"));
 
                     }
 
+                    // What a mismatch comes to only where it gets something a
+                    // mismatch can be found against: the last one's CAs, or
+                    // what it is to learn on first use - not its pins.
+                    var somethingToMismatch = lastCAs ||
+                                              (!lastOverSSH && ClientValue(Clients[^1], "TrustOnFirstUse") is String learning &&
+                                               learning.Length > 0 && !String.Equals(learning, "None", StringComparison.OrdinalIgnoreCase));
+
                     foreach (var variable in new[] { "ServerPort", "NTSKEServerPort", "Priority", "RootCAs", "OnPinMismatch", "TrustOnFirstUse", "SSHPort", "SSHUserName", "SSHHostCAs" })
                         if (AppliesTo(Clients[^1], variable) &&
+                            (asLast || variable is not ("SSHPort" or "SSHUserName" or "SSHHostCAs" or "OnPinMismatch")) &&
+                            (variable != "OnPinMismatch" || somethingToMismatch) &&
                             ClientValue(Clients[^1], variable) is String last && last.Length > 0 &&
                             (variable is not ("SSHPort" or "SSHUserName") || last != DefaultOf(variable, lastMode)))
                         {
@@ -698,6 +758,24 @@ namespace cloud.charging.open.protocols.OCPP.Node
             return false;
 
         }
+
+        #endregion
+
+        #region (private static) OverSSHMode(Mode)
+
+        /// <summary>
+        /// The mode over SSH a server in the given mode goes to where a key of
+        /// SSH puts it there - its key exchange over SSH where it had NTS, its
+        /// NTP over SSH where it had none - or null where it is over SSH
+        /// already.
+        /// </summary>
+        private static String? OverSSHMode(String? Mode)
+
+            => Mode switch {
+                   TimeServerModes.NTSSSH or TimeServerModes.NTPSSH  => null,
+                   TimeServerModes.NTPTLS or TimeServerModes.NTP     => TimeServerModes.NTPSSH,
+                   _                                                 => TimeServerModes.NTSSSH
+               };
 
         #endregion
 

@@ -540,7 +540,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// "ntp.&lt;group&gt;.mode" is a list per server that takes NTSSSH as
         /// well, read as one value where every server has the same mode. A
         /// server switched leaves behind what only the other mode has, as in
-        /// 2.1, and the servers left as they were keep theirs.
+        /// 2.1, and the servers left as they were keep theirs. Alone it puts no
+        /// server over SSH on a connection of its own - one held to nothing -
+        /// but switches one over SSH between NTSSSH and NTPSSH.
         /// </summary>
         [Test]
         public async Task TheModeIsAListPerServerThatTakesNTSSSH()
@@ -548,8 +550,17 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             var before      = Value("ntp.legal.mode");
 
+            var alone       = await Change("ntp.legal.mode", "NTS, NTSSSH");
+            var afterAlone  = Value("ntp.legal.mode");
+
+            foreach (var n in new[] { 2, 3, 4 })
+                await Change($"ntske.legal.sshHostKeyPins.{n}", AHostKey);
+
             var mixed       = await Change("ntp.legal.mode", "NTS, NTSSSH");
             var afterMixed  = Value("ntp.legal.mode");
+            var ntpOverSSH  = await Change("ntp.legal.mode", "NTS,NTPSSH,NTSSSH");
+            var afterNTP    = Value("ntp.legal.mode");
+            var pinKept     = Value("ntske.legal.sshHostKeyPins.2");
             var overSSH     = OnDisk()?["servers"]?.Select(server => server is JObject entry && entry["ssh"] is JObject).ToArray();
             var rootOfFirst = Value("ntske.legal.rootPins.1");
             var keyPorts    = OnDisk()?["servers"]?.Select(server => server is JObject entry ? entry["ntsKEPort"]?.Value<Int32>() : null).ToArray();
@@ -560,7 +571,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
 
                 Assert.That(before,                       Is.EqualTo("NTS"));
+                Assert.That(alone,                        Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "servers over SSH held to nothing");
+                Assert.That(afterAlone,                   Is.EqualTo("NTS"));
                 Assert.That(mixed,                        Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(ntpOverSSH,                   Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(afterNTP,                     Is.EqualTo("NTS,NTPSSH,NTSSSH,NTSSSH"));
+                Assert.That(pinKept,                      Is.EqualTo(AHostKey), "its host key, from NTSSSH to NTPSSH");
                 Assert.That(afterMixed,                   Is.EqualTo("NTS,NTSSSH,NTSSSH,NTSSSH"),  "the last value holds for the rest");
                 Assert.That(overSSH,                      Is.EqualTo(new[] { false, true, true, true }));
                 Assert.That(rootOfFirst,                  Is.EqualTo(ARoot),  "the server left over TLS lost its pin");
@@ -582,21 +598,20 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// <summary>
         /// A list of SSH is written for the servers over SSH, and a list of TLS
         /// for the servers over TLS, an entry for any other left alone; the
-        /// n-th server's host key pins are refused where it goes over TLS, as
-        /// its certificate pins are where it goes over SSH - but emptied, they
-        /// change nothing.
+        /// n-th server's certificate pins are refused where it goes over SSH -
+        /// but emptied, a key that does not apply changes nothing.
         /// </summary>
         [Test]
         public async Task TheKeysOfSSHApplyToTheServersOverSSH()
         {
 
-            await Change("ntp.legal.mode", ",NTSSSH");
+            foreach (var n in new[] { 2, 3, 4 })
+                await Change($"ntske.legal.sshHostCAs.{n}", AHostCA);
 
             var port        = await Change("ntske.legal.sshPorts",           "2222");
             var user        = await Change("ntske.legal.sshUserNames",       "time");
             var tlsPorts    = await Change("ntske.legal.ports",              "4470");
             var pin         = await Change("ntske.legal.sshHostKeyPins.2",   AHostKey);
-            var pinOfTLS    = await Change("ntske.legal.sshHostKeyPins.1",   AHostKey);
             var emptied     = await Change("ntske.legal.sshHostKeyPins.1",   "");
             var certOfSSH   = await Change("ntske.legal.certificatePins.2",  APin);
 
@@ -606,7 +621,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 Assert.That((port, user, tlsPorts, pin, emptied), Is.EqualTo((OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted,
                                                                               OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted)));
-                Assert.That((pinOfTLS, certOfSSH),                Is.EqualTo((OCPP16.ConfigurationStatus.Rejected, OCPP16.ConfigurationStatus.Rejected)));
+                Assert.That(certOfSSH,                            Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
+                Assert.That(Value("ntp.legal.mode"),              Is.EqualTo("NTS,NTSSSH,NTSSSH,NTSSSH"), "emptied, a pin of SSH put a server over SSH");
 
                 Assert.That(Value("ntske.legal.sshPorts"),        Is.EqualTo("22,2222,2222,2222"));
                 Assert.That(Value("ntske.legal.sshUserNames"),    Is.EqualTo("ntske,time,time,time"));
@@ -630,19 +646,61 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         /// <summary>
         /// A list of SSH for a group whose servers all go over TLS changes
-        /// nothing and is refused: the mode first, as 2.1 refuses those
-        /// variables outside NTSSSH.
+        /// nothing and is refused: a host key or a CA first, as 2.1 refuses
+        /// those variables outside NTSSSH.
         /// </summary>
         [Test]
         public async Task AKeyOfSSHIsRefusedWhereNoServerGoesOverSSH()
         {
 
             var port    = await Change("ntske.legal.sshPorts",             "2222");
-            var shared  = await Change("ntske.legal.sshConnection", "Shared");
+            var user    = await Change("ntske.legal.sshUserNames",         "time");
 
             Assert.Multiple(() => {
-                Assert.That((port, shared),  Is.EqualTo((OCPP16.ConfigurationStatus.Rejected, OCPP16.ConfigurationStatus.Rejected)));
+                Assert.That((port, user),  Is.EqualTo((OCPP16.ConfigurationStatus.Rejected, OCPP16.ConfigurationStatus.Rejected)));
                 Assert.That(OnDisk()?["servers"]?.OfType<JObject>().Where(entry => entry["ssh"] is not null), Is.Empty);
+            });
+
+        }
+
+        #endregion
+
+        #region AHostKeyOrACAPutsAServerOverSSH()
+
+        /// <summary>
+        /// A host key or a CA pinned on a server over TLS puts it over SSH on a
+        /// connection of its own - NTSSSH where it had NTS - and one on a shared
+        /// connection on one of its own; Shared puts a server over TLS over SSH
+        /// on the shared connection. A Dedicated for a server over TLS is left
+        /// alone (as "DNS-over-SSH", section 7.5, has it for name servers).
+        /// </summary>
+        [Test]
+        public async Task AHostKeyOrACAPutsAServerOverSSH()
+        {
+
+            var pinned   = await Change("ntske.legal.sshHostKeyPins.1",  AHostKey);
+            var withCA   = await Change("ntske.legal.sshHostCAs.2",      AHostCA);
+            var modes    = Value("ntp.legal.mode");
+            var shared   = await Change("ntske.legal.sshConnection",     "Dedicated,Shared,Dedicated,Shared");
+            var after    = Value("ntske.legal.sshConnection");
+            var back     = await Change("ntske.legal.sshHostKeyPins.2",  AHostKey);
+
+            var servers  = OnDisk()?["servers"]?.OfType<JObject>().ToArray() ?? [];
+
+            Assert.Multiple(() => {
+
+                Assert.That((pinned, withCA, shared, back),            Is.EqualTo((OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted,
+                                                                                   OCPP16.ConfigurationStatus.Accepted, OCPP16.ConfigurationStatus.Accepted)));
+                Assert.That(modes,                                     Is.EqualTo("NTSSSH,NTSSSH,NTS,NTS"));
+                Assert.That(after,                                     Is.EqualTo("Dedicated,Shared,Dedicated,Shared"));
+                Assert.That(Value("ntp.legal.mode"),                   Is.EqualTo("NTSSSH,NTSSSH,NTS,NTSSSH"), "Dedicated for a server over TLS was not left alone");
+
+                Assert.That(servers[0]["ssh"]?["hostKeyPins"]?.Values<String>(),         Is.EqualTo(new[] { AHostKey }));
+                Assert.That(servers[0]["rootFingerprint"],                               Is.Null, "the root it was pinned to over TLS");
+                Assert.That(servers[1]["ssh"]?["connection"],                            Is.Null, "a host key of its own, on the shared connection");
+                Assert.That(servers[1]["ssh"]?["hostKeyPins"]?.Values<String>(),         Is.EqualTo(new[] { AHostKey }));
+                Assert.That(servers[3]["ssh"]?.ToString(Newtonsoft.Json.Formatting.None), Is.EqualTo("""{"connection":"shared"}"""));
+
             });
 
         }
@@ -661,9 +719,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         public async Task TheSharedConnectionIsAListPerServer()
         {
 
-            await Change("ntp.legal.mode",                "NTSSSH");
-            await Change("ntske.legal.sshHostKeyPins.1",  AHostKey);
-            await Change("ntske.legal.sshHostKeyPins.2",  AHostKey);
+            foreach (var n in new[] { 1, 2, 3, 4 })
+                await Change($"ntske.legal.sshHostKeyPins.{n}", AHostKey);
 
             var shared   = await Change("ntske.legal.sshConnection", "SHARED,dedicated");
             var notBool  = await Change("ntske.legal.sshConnection", "yes");
@@ -731,9 +788,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         public async Task ANewServerGoesAsTheLastOneGoes()
         {
 
-            await Change("ntp.legal.mode",                ",,,NTSSSH");
-            await Change("ntske.legal.sshPorts",          "2222");
             await Change("ntske.legal.sshHostKeyPins.4",  AHostKey);
+            await Change("ntske.legal.sshPorts",          "2222");
             await Change("ntske.legal.sshHostCAs.4",      AHostCA);
 
             var grown  = await Change("ntp.legal.servers", "ptbtime1.example.invalid,ptbtime2.example.invalid,ptbtime3.example.invalid,ptbtime4.example.invalid,ptbtime5.example.invalid");
@@ -744,6 +800,36 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(Value("ntske.legal.sshPorts"),         Is.EqualTo("22,22,22,2222,2222"));
                 Assert.That(Value("ntske.legal.sshHostCAs.5"),     Is.EqualTo(AHostCA));
                 Assert.That(Value("ntske.legal.sshHostKeyPins.5"), Is.EqualTo(""),  "the new server took the last one's host key");
+            });
+
+        }
+
+        #endregion
+
+        #region ANewServerAfterOneHeldToItsHostKeyGoesOverTLS()
+
+        /// <summary>
+        /// A server added after one over SSH held to its host key alone has
+        /// nothing to be held to over SSH - it does not take the last one's
+        /// host key - and goes over TLS, as a new server goes, until its own
+        /// keys say otherwise.
+        /// </summary>
+        [Test]
+        public async Task ANewServerAfterOneHeldToItsHostKeyGoesOverTLS()
+        {
+
+            await Change("ntske.legal.sshHostKeyPins.4",  AHostKey);
+            await Change("ntske.legal.sshPorts",          "2222");
+            await Change("ntske.legal.onPinMismatch",     ",,,Record");
+
+            var grown  = await Change("ntp.legal.servers", "ptbtime1.example.invalid,ptbtime2.example.invalid,ptbtime3.example.invalid,ptbtime4.example.invalid,ptbtime5.example.invalid");
+            var fifth  = OnDisk()?["servers"]?[4];
+
+            Assert.Multiple(() => {
+                Assert.That(grown,                                 Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(Value("ntp.legal.mode"),               Is.EqualTo("NTS,NTS,NTS,NTSSSH,NTS"));
+                Assert.That(fifth?["ssh"],                         Is.Null);
+                Assert.That(fifth?["onMismatch"],                  Is.Null, "what a mismatch comes to, with nothing to mismatch");
             });
 
         }

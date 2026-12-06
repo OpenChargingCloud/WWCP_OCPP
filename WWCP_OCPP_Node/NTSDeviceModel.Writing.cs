@@ -692,6 +692,45 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!byGroup.Any(item => item.Kind == Kind.Client && item.Is("CertificatePins") && String.Equals(item.Client, server.Id, StringComparison.OrdinalIgnoreCase)))
                         server.Certificates.Clear();
 
+                // What a mismatch comes to, said of a server held to nothing a
+                // mismatch could be found against, would not be kept: the file
+                // refuses it, and so does a CSMS's request. Taking the last pin
+                // away lets it go, as the page does.
+                foreach (var item in byGroup.Where(item => item.Kind == Kind.Client &&
+                                                           item.Is("OnPinMismatch") &&
+                                                           !String.Equals(item.Value, "Refuse", StringComparison.OrdinalIgnoreCase)))
+                {
+
+                    var server = servers.First(server => String.Equals(server.Id, item.Client, StringComparison.OrdinalIgnoreCase));
+
+                    if (server.HeldToNothing)
+                    {
+                        Refuse(Change, [ item ], Results, Atomic, "InvalidValue",
+                               $"'{Where(item.Entry)}' says what a mismatch comes to, but the server is held to nothing a mismatch could be found against: set it together with " +
+                               (server.OverSSH ? "SSHHostKeyPins or SSHHostCAs!" : "CertificatePins, RootPins or TrustOnFirstUse!"));
+                        return;
+                    }
+
+                }
+
+                // A server over SSH on a connection of its own this change says
+                // anything about must be believable: held to a host key or a CA.
+                // The node refuses it as well; this names the reason as for name
+                // servers ("DNS-over-SSH", section 7.2).
+                foreach (var server in servers.Where(server => server.OverSSH && !server.SSHShared && server.SSHHostKeyPins.Count == 0 && server.SSHHostCAs.Count == 0))
+                {
+
+                    var its = byGroup.Where(item => item.Kind == Kind.Client && String.Equals(item.Client, server.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+                    if (its.Length == 0)
+                        continue;
+
+                    Refuse(Change, its, Results, Atomic, DNSDeviceModel.InvalidSSHHostKeyConfig,
+                           $"'NTPClientController[{server.Id}]' would be asked over SSH with neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared: a time server without a way to authenticate it is never stored!");
+                    return;
+
+                }
+
                 #endregion
 
                 var patch = patches.TryGetValue(byGroup.Key, out var existing) ? existing : patches[byGroup.Key] = new JObject();
@@ -1371,6 +1410,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public Boolean       SSHShared        { get; private set; }
             public JObject?      Shown            { get; private set; }
             public Boolean       Renamed          { get; private set; }
+
+            /// <summary>
+            /// Whether it is held to nothing a mismatch could be found against -
+            /// over SSH no host key and no CA, else no pin and nothing to learn -
+            /// so that what a mismatch comes to would not be kept.
+            /// </summary>
+            public Boolean       HeldToNothing
+                => OverSSH
+                       ? SSHHostKeyPins.Count == 0 && SSHHostCAs.Count == 0
+                       : Certificates.Count == 0 && Roots.Count == 0 && TrustOnFirstUse is null;
 
             /// <summary>
             /// What tells servers apart within one change: the id, or for a new

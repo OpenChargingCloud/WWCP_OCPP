@@ -471,7 +471,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
             var model   = new NTSDeviceModel(node!, Log: null);
 
-            var ssh     = await Set(model, "time", ("Mode", "NTSSSH"), ("SSHPort", sshPort.ToString()));
+            var ssh     = await Set(model, "time", ("Mode", "NTSSSH"), ("SSHPort", sshPort.ToString()), ("SSHHostCAs", "SHA256:" + new String('A', 43)));
             var nowSSH  = model.ClientValue("time", "Mode");
 
             var tls     = await Set(model, "time", ("Mode", "NTPTLS"));
@@ -506,10 +506,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
         /// <summary>
         /// The same through the configuration keys of OCPP 1.6, one key at a
-        /// time: "ntp.local.mode" NTPSSH, then the SSH port and the first
-        /// server's host key, and "ntp.local.versions" - read back as the
-        /// paper writes them; a port of NTS-KE applies to no server of the
-        /// group now, and is refused.
+        /// time: the first server's host key, which puts it over SSH,
+        /// "ntp.local.mode" NTPSSH, which keeps it, then the SSH port and
+        /// "ntp.local.versions" - read back as the paper writes them; a port
+        /// of NTS-KE applies to no server of the group now, and is refused.
         /// </summary>
         [Test]
         public async Task ACentralSystemOfOCPP16SwitchesATimeServerToNTPSSH()
@@ -522,9 +522,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
             var hostKey    = SshFingerprint.Sha256(server.SSHHostKeys[0].PublicKeyBlob);
 
+            var pin        = await keys.ChangeAsync("ntske.local.sshHostKeyPins.1", hostKey,            "CS-16");
             var mode       = await keys.ChangeAsync("ntp.local.mode",               "NTPSSH",           "CS-16");
             var port       = await keys.ChangeAsync("ntske.local.sshPorts",         sshPort.ToString(), "CS-16");
-            var pin        = await keys.ChangeAsync("ntske.local.sshHostKeyPins.1", hostKey,            "CS-16");
             var versions   = await keys.ChangeAsync("ntp.local.versions",           "v5 v4",            "CS-16");
             var keyPorts   = await keys.ChangeAsync("ntske.local.ports",            "4460",             "CS-16");
 

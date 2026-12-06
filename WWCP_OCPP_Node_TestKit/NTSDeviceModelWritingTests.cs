@@ -366,7 +366,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                                     Client("ptb-a",    "SSHPort",         "2222"),
                                     Client("ptb-a",    "OnPinMismatch",   "Record"),
                                     Client("ptb-a",    "Mode",            "NTSSSH"),
-                                    Client("legal-3",  "Mode",            "NTSSSH"));
+                                    Client("legal-3",  "Mode",            "NTSSSH"),
+                                    Client("legal-3",  "SSHHostCAs",      APin));
 
             var servers = (JArray) OnDisk("legal")!["servers"]!;
             var ptbA    = (JObject) servers.Single(server => server["id"]?.Value<String>() == "ptb-a");
@@ -417,7 +418,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             var ofSSH    = await Set(null, Client("legal-2", "SSHPort", "2222"));
 
-            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"));
+            await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"), Client("legal-2", "SSHHostCAs", APin));
 
             var pins     = await Set(null, Client("legal-2", "CertificatePins", new String('a', 64)));
             var port     = await Set(null, Client("legal-2", "NTSKEServerPort", "4461"));
@@ -439,6 +440,81 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 Assert.That(model.ClientValue("legal-2", "SSHHostKeyPins"),        Is.EqualTo(""));
                 Assert.That(model.ClientValue("legal-2", "CertificatePins"),       Is.EqualTo(""));
+
+            });
+
+        }
+
+        #endregion
+
+        #region AServerOverSSHHeldToNothingIsRefused()
+
+        /// <summary>
+        /// A server over SSH on a connection of its own is held to a host key
+        /// or a CA: Mode NTSSSH alone is refused with InvalidSSHHostKeyConfig,
+        /// as a name server is ("DNS-over-SSH", section 7.2) and as the file
+        /// refuses such a server, and so is taking away the last of what it is
+        /// held to - the mode is switched together with what it is held to.
+        /// </summary>
+        [Test]
+        public async Task AServerOverSSHHeldToNothingIsRefused()
+        {
+
+            var alone    = await Set(null, Client("legal-2", "Mode", "NTSSSH"));
+            var modeLeft = model.ClientValue("legal-2", "Mode");
+
+            var withCA   = await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "Mode", "NTSSSH"), Client("legal-2", "SSHHostCAs", APin));
+            var lastCA   = await Set(null, Client("legal-2", "SSHHostCAs", ""));
+
+            Assert.Multiple(() => {
+
+                Assert.That(alone.   Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(alone.   Single().AttributeStatusInfo?.ReasonCode,     Is.EqualTo("InvalidSSHHostKeyConfig"));
+                Assert.That(alone.   Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared"));
+                Assert.That(modeLeft,                                              Is.EqualTo("NTS"), "switched all the same");
+
+                Assert.That(StatusesOf(withCA),                                    Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+
+                Assert.That(lastCA.  Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(lastCA.  Single().AttributeStatusInfo?.ReasonCode,     Is.EqualTo("InvalidSSHHostKeyConfig"));
+                Assert.That(model.ClientValue("legal-2", "SSHHostCAs"),            Is.EqualTo(APin), "the last CA was taken away");
+
+            });
+
+        }
+
+        #endregion
+
+        #region OnPinMismatchWithoutAPinIsRefused()
+
+        /// <summary>
+        /// What a mismatch comes to, said of a server held to nothing a mismatch
+        /// could be found against, is refused, as the file refuses it - instead
+        /// of being accepted and not kept. Together with a pin it is taken, and
+        /// Refuse, the usual, is taken anyway.
+        /// </summary>
+        [Test]
+        public async Task OnPinMismatchWithoutAPinIsRefused()
+        {
+
+            var alone     = await Set(null, Client("legal-2", "OnPinMismatch", "Record"));
+            var left      = model.ClientValue("legal-2", "OnPinMismatch");
+            var usual     = await Set(null, Client("legal-2", "OnPinMismatch", "Refuse"));
+
+            var together  = await Set(OCPP21.DataConsistencyModel.ACID, Client("legal-2", "CertificatePins", AnotherPin), Client("legal-2", "OnPinMismatch", "Accept"));
+            var kept      = model.ClientValue("legal-2", "OnPinMismatch");
+            var onDisk    = ((JArray) OnDisk("legal")!["servers"]!)[1]?["onMismatch"]?.Value<String>();
+
+            Assert.Multiple(() => {
+
+                Assert.That(alone.   Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(alone.   Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("held to nothing a mismatch could be found against").And.Contain("CertificatePins, RootPins or TrustOnFirstUse"));
+                Assert.That(left,                                                  Is.EqualTo("Refuse"));
+                Assert.That(usual.   Single().AttributeStatus,                     Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
+
+                Assert.That(StatusesOf(together),                                  Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(kept,                                                  Is.EqualTo("Accept"));
+                Assert.That(onDisk,                                                Is.EqualTo("accept"));
 
             });
 
