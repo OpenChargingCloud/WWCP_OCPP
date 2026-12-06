@@ -79,6 +79,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region Data
 
         /// <summary>
+        /// The reasonCode of a change refused because the legal time would
+        /// believe or reach fewer of its servers than its quorum afterwards,
+        /// while it meets it now: a root of its servers deleted, or its
+        /// servers changed (white paper "NTS Client Configuration", section 8).
+        /// </summary>
+        public const String QuorumLost = "QuorumLost";
+
+        /// <summary>
+        /// The reasonCode of a change accepted although servers of the legal
+        /// time are lost by it, while its quorum is kept.
+        /// </summary>
+        public const String TimeServersLost = "TimeServersLost";
+
+        /// <summary>
         /// The most characters of the additionalInfo of a result (OCPP 2.1).
         /// </summary>
         private const Int32 MaxAdditionalInfo = 1024;

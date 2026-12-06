@@ -189,18 +189,42 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #region (private) CheckDeletion(Hashes)
 
+        /// <remarks>
+        /// The legal time must not lose its quorum by it: what its servers
+        /// showed last is judged again without the root, without a connection
+        /// - see WWCPNode.TimeServersWithout. A root that stays in the store
+        /// for other services still anchors a server held to it by its pins.
+        /// </remarks>
         private CertificateAnswer? CheckDeletion(CertificateHashes Hashes)
         {
 
             if (Named(Hashes) is not CertificateEntry entry)
                 return null;
 
-            return entry.Usages is null
-                       ? CertificateAnswer.Failed("ForEveryUse",
-                                                  $"The root '{entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the time servers alone.")
-                       : CertificateAnswer.Accepted;
+            if (entry.Usages is null)
+                return CertificateAnswer.Failed("ForEveryUse",
+                                                $"The root '{entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the time servers alone.");
+
+            var loss = Node.TimeServersWithout(entry, HeldToStays: OthersOf(entry).Length > 0);
+
+            if (loss.Refusal is String refusal)
+                return CertificateAnswer.Failed(NTSDeviceModel.QuorumLost, refusal);
+
+            if (loss.Note is String note)
+                return new CertificateAnswer(CertificateAnswerStatus.Accepted, NTSDeviceModel.TimeServersLost, note);
+
+            return CertificateAnswer.Accepted;
 
         }
+
+        /// <summary>
+        /// What the root is kept for beside the time servers.
+        /// </summary>
+        private static String[] OthersOf(CertificateEntry Entry)
+
+            => Entry.Usages?.Select(usage => usage.ToString()).
+                             Where (usage => usage != CertificateUsages.NTS && !usage.StartsWith(markPrefix, StringComparison.Ordinal)).
+                             ToArray() ?? [];
 
         #endregion
 
@@ -215,13 +239,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (Named(Hashes) is not CertificateEntry entry)
                 return Task.FromResult(CertificateAnswer.NotFound);
 
-            if (entry.Usages is null)
-                return Task.FromResult(CheckDeletion(Hashes)!);
+            // Asked again: a deletion is checked before it is made, by
+            // whoever asks for it.
+            if (CheckDeletion(Hashes) is CertificateAnswer { Status: not CertificateAnswerStatus.Accepted } refused)
+                return Task.FromResult(refused);
 
             var store   = Node.Certificates;
-            var others  = entry.Usages.Select(usage => usage.ToString()).
-                                       Where (usage => usage != CertificateUsages.NTS && !usage.StartsWith(markPrefix, StringComparison.Ordinal)).
-                                       ToArray();
+            var others  = OthersOf(entry);
 
             String?  error;
             Boolean  notSaved;

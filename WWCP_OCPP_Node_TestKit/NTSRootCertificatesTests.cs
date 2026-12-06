@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -237,6 +238,126 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(Metrological(before),  Has.Exactly(2).Contains("deleted by ocpp:CSMS"));
 
             });
+
+        }
+
+        #endregion
+
+        #region TheRootTheLegalTimeRestsOnIsNotDeleted()
+
+        /// <summary>
+        /// Two servers of the legal time on two roots, a quorum of one: the
+        /// first root is deleted, and the answer names the server lost by it
+        /// (TimeServersLost); the second would leave no legal time, and is
+        /// Failed (QuorumLost) and kept (white paper "NTS Client
+        /// Configuration", section 8).
+        /// </summary>
+        [Test]
+        public async Task TheRootTheLegalTimeRestsOnIsNotDeleted()
+        {
+
+            var legal = TestNodes.TemporaryDirectory("nts-root-quorum");
+
+            try
+            {
+
+                var configuration = TestNodes.Offline;
+
+                configuration["nts"] = JObject.Parse("""
+                                           { "groups": { "legal": { "minServers": 1, "servers": [ "time-a.example.invalid", "time-b.example.invalid" ] } } }
+                                           """);
+
+                await using var node = Nodes.New(legal, configuration);
+
+                using var caA   = RootWithKey("Time CA A");
+                using var caB   = RootWithKey("Time CA B");
+                using var leafA = LeafOf("time-a.example.invalid", caA);
+                using var leafB = LeafOf("time-b.example.invalid", caB);
+
+                foreach (var ca in new[] { caA, caB })
+                    Assert.That(node.Node.Certificates.Import(Encoding.ASCII.GetBytes(ca.ExportCertificatePem()), CertificateKind.TLSRoot, null, null, [ "nts" ], out _, out var error),
+                                Is.True,
+                                error);
+
+                foreach (var (host, leaf) in new[] { ("time-a.example.invalid", leafA), ("time-b.example.invalid", leafB) })
+                {
+
+                    using var chain = new X509Chain();
+
+                    chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+
+                    var judgement = node.Node.JudgeTimeServer(org.GraphDefined.Vanaheimr.Hermod.DNS.DomainName.Parse(host), leaf, chain,
+                                                              chain.Build(leaf) ? SslPolicyErrors.None : SslPolicyErrors.RemoteCertificateChainErrors);
+
+                    Assert.That(judgement.Accepted, Is.True, String.Join(" | ", judgement.Steps.Select(step => step.Text)));
+
+                }
+
+                var sources = node.OCPPv2_1Node.CertificateSources;
+                var first   = await sources.DeleteAsync(OCPPC.CertificateHashes.Of(caA), "CSMS");
+                var second  = await sources.DeleteAsync(OCPPC.CertificateHashes.Of(caB), "CSMS");
+
+                Assert.Multiple(() => {
+
+                    Assert.That(first.Status,          Is.EqualTo(OCPPC.CertificateAnswerStatus.Accepted));
+                    Assert.That(first.ReasonCode,      Is.EqualTo(NTSDeviceModel.TimeServersLost));
+                    Assert.That(first.AdditionalInfo,  Does.Contain("time-a.example.invalid"));
+
+                    Assert.That(second.Status,         Is.EqualTo(OCPPC.CertificateAnswerStatus.Failed));
+                    Assert.That(second.ReasonCode,     Is.EqualTo(NTSDeviceModel.QuorumLost));
+                    Assert.That(second.AdditionalInfo, Does.Contain("time-b.example.invalid").And.Contain("no legal time"));
+
+                    Assert.That(node.Node.Certificates.ByKind(CertificateKind.TLSRoot).Any(entry => entry.Thumbprint == CertificateEntry.ThumbprintOf(caA)),  Is.False, "the first root kept");
+                    Assert.That(node.Node.Certificates.ByKind(CertificateKind.TLSRoot).Any(entry => entry.Thumbprint == CertificateEntry.ThumbprintOf(caB)),  Is.True,  "the second root deleted");
+
+                });
+
+            }
+            finally
+            {
+                TestNodes.Remove(legal);
+            }
+
+        }
+
+        /// <summary>
+        /// A root with its key, to issue a leaf with.
+        /// </summary>
+        private static X509Certificate2 RootWithKey(String Name)
+        {
+
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+            var request = new CertificateRequest($"CN={Name}", key, HashAlgorithmName.SHA256);
+
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+
+            return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(365));
+
+        }
+
+        /// <summary>
+        /// A server certificate for the name, issued by the root.
+        /// </summary>
+        private static X509Certificate2 LeafOf(String            Name,
+                                               X509Certificate2  Issuer)
+        {
+
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+            var request = new CertificateRequest($"CN={Name}", key, HashAlgorithmName.SHA256);
+            var names   = new SubjectAlternativeNameBuilder();
+
+            names.AddDnsName(Name);
+
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([ new Oid("1.3.6.1.5.5.7.3.1") ], false));
+            request.CertificateExtensions.Add(names.Build());
+
+            using var made = request.Create(Issuer, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(90), Guid.NewGuid().ToByteArray());
+
+            return X509CertificateLoader.LoadCertificate(made.RawData);
 
         }
 
