@@ -549,7 +549,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
             Assert.Multiple(() => {
 
                 foreach (var action in new[] { "Reset", "ChangeAvailability", "UpdateFirmware", "SignedUpdateFirmware", "SetNetworkProfile",
-                                               "DeleteCertificate", "AddSignerRole", "SetSignaturePolicy", "InstallSSHKey" })
+                                               "DeleteCertificate", "AddSignerRole", "SetSignaturePolicy", "InstallSSHKey",
+                                               "SetTicketIssuers", "SetTicketStatus" })
                     Assert.That(OCPPActionPermissions.WhyPrimaryOnly(action, null), Does.Contain(action), action);
 
                 foreach (var action in new[] { "GetVariables", "GetLog", "TriggerMessage", "GetCompositeSchedule", "SetChargingProfile", "CertificateSigned" })

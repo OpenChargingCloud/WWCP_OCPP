@@ -208,6 +208,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             = Register("Central");
 
         /// <summary>
+        /// A charging ticket: its id as 32 lower-case hexadecimal characters, with the EMSP
+        /// that issued it in additionalInfo (white paper "Charging Tickets", section 10).
+        /// </summary>
+        public static IdTokenType  ChargingTicket     { get; }
+            = Register("ChargingTicket");
+
+        /// <summary>
         /// An electro-mobility account identification, as defined in ISO 15118.
         /// </summary>
         public static IdTokenType  eMAID              { get; }

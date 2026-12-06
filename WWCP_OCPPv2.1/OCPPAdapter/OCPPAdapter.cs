@@ -219,6 +219,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<CS.DeleteSSHKeyResponse>?                           CustomDeleteSSHKeyResponseSerializer                    { get; set; }
         public CustomJObjectSerializerDelegate<CS.InstallSSHKeyResponse>?                           CustomInstallSSHKeyResponseSerializer                    { get; set; }
         public CustomJObjectSerializerDelegate<CS.SSHKeySignedResponse>?                           CustomSSHKeySignedResponseSerializer                    { get; set; }
+        public CustomJObjectSerializerDelegate<CS.SetTicketIssuersResponse>?                            CustomSetTicketIssuersResponseSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CS.SetTicketStatusResponse>?                             CustomSetTicketStatusResponseSerializer                      { get; set; }
         public CustomJObjectSerializerDelegate<CS.InstallCertificateResponse>?                          CustomInstallCertificateResponseSerializer                   { get; set; }
         public CustomJObjectSerializerDelegate<CS.GetInstalledCertificateIdsResponse>?                  CustomGetInstalledCertificateIdsResponseSerializer           { get; set; }
         public CustomJObjectSerializerDelegate<CS.DeleteCertificateResponse>?                           CustomDeleteCertificateResponseSerializer                    { get; set; }
@@ -290,6 +292,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<CSMS.DeleteSSHKeyRequest>?                       CustomDeleteSSHKeyRequestSerializer                     { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.InstallSSHKeyRequest>?                       CustomInstallSSHKeyRequestSerializer                     { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.SSHKeySignedRequest>?                       CustomSSHKeySignedRequestSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.SetTicketIssuersRequest>?                        CustomSetTicketIssuersRequestSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.SetTicketStatusRequest>?                         CustomSetTicketStatusRequestSerializer                       { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.InstallCertificateRequest>?                      CustomInstallCertificateRequestSerializer                    { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.GetInstalledCertificateIdsRequest>?              CustomGetInstalledCertificateIdsRequestSerializer            { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.DeleteCertificateRequest>?                       CustomDeleteCertificateRequestSerializer                     { get; set; }
@@ -697,11 +701,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectParserDelegate<CSMS.DeleteSSHKeyRequest>?                    CustomDeleteSSHKeyRequestParser                     { get; set; }
         public CustomJObjectParserDelegate<CSMS.InstallSSHKeyRequest>?                    CustomInstallSSHKeyRequestParser                     { get; set; }
         public CustomJObjectParserDelegate<CSMS.SSHKeySignedRequest>?                    CustomSSHKeySignedRequestParser                     { get; set; }
+        public CustomJObjectParserDelegate<CSMS.SetTicketIssuersRequest>?                     CustomSetTicketIssuersRequestParser                      { get; set; }
+        public CustomJObjectParserDelegate<CSMS.SetTicketStatusRequest>?                      CustomSetTicketStatusRequestParser                       { get; set; }
         public CustomJObjectParserDelegate<CS.  CertificateSignedResponse>?                   CustomCertificateSignedResponseParser                    { get; set; }
         public CustomJObjectParserDelegate<CS.  GetInstalledSSHKeysResponse>?                   CustomGetInstalledSSHKeysResponseParser                    { get; set; }
         public CustomJObjectParserDelegate<CS.  DeleteSSHKeyResponse>?                   CustomDeleteSSHKeyResponseParser                    { get; set; }
         public CustomJObjectParserDelegate<CS.  InstallSSHKeyResponse>?                   CustomInstallSSHKeyResponseParser                    { get; set; }
         public CustomJObjectParserDelegate<CS.  SSHKeySignedResponse>?                   CustomSSHKeySignedResponseParser                    { get; set; }
+        public CustomJObjectParserDelegate<CS.  SetTicketIssuersResponse>?                    CustomSetTicketIssuersResponseParser                     { get; set; }
+        public CustomJObjectParserDelegate<CS.  SetTicketStatusResponse>?                     CustomSetTicketStatusResponseParser                      { get; set; }
         public CustomJObjectParserDelegate<CSMS.DeleteCertificateRequest>?                    CustomDeleteCertificateRequestParser                     { get; set; }
         public CustomJObjectParserDelegate<CS.  DeleteCertificateResponse>?                   CustomDeleteCertificateResponseParser                    { get; set; }
         public CustomJObjectParserDelegate<CSMS.GetInstalledCertificateIdsRequest>?           CustomGetInstalledCertificateIdsRequestParser            { get; set; }

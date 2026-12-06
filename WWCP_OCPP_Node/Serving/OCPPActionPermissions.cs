@@ -290,6 +290,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("InstallSSHKey",                     "ssh:edit"),
             ActionPermission.Needs("DeleteSSHKey",                      "ssh:edit"),
             ActionPermission.Needs("SSHKeySigned",                      "ssh:edit"),
+            ActionPermission.Needs("SetTicketIssuers",                  "tickets:edit"),
+            ActionPermission.Needs("SetTicketStatus",                   "tickets:edit"),
             ActionPermission.Needs("SetDisplayMessage",                 "display:edit"),
             ActionPermission.Needs("ClearDisplayMessage",               "display:edit"),
             ActionPermission.Needs("SetDefaultTariff",                  "tariffs:edit"),
@@ -539,7 +541,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             "DeleteSignerRole",
             "SetSignaturePolicy",
             "InstallSSHKey",
-            "DeleteSSHKey"
+            "DeleteSSHKey",
+            "SetTicketIssuers",
+            "SetTicketStatus"
         }.ToFrozenSet(StringComparer.Ordinal);
 
         /// <summary>
