@@ -65,6 +65,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                             CancellationToken      CancellationToken)
         {
 
+            // Until its back end accepted it, a node sends nothing of its own but
+            // its BootNotification (OCPP 2.1, B02; strict for OCPP 1.6 as well):
+            // its names wait, and its other name servers are asked meanwhile. A
+            // connection that registers nothing asks as it is.
+            if (WWCPNode is OCPPServingNode serving &&
+                serving.RegistrationStateOf(Connection.Id) is String registration &&
+                registration != nameof(RegistrationState.Accepted))
+            {
+                return DNSOverConnectionAnswer.Failed(DNSOverConnectionStatus.NotConnected,
+                                                      $"The back end of '{Connection.Id}' has not accepted this {WWCPNode.NodeNoun} yet ({registration}), and nothing but its BootNotification is sent until it has.");
+            }
+
             var destination  = SourceRouting.To(WWCPNode.NextHopOf(Connection));
             var seconds      = (Byte) Math.Clamp(Math.Ceiling(Timeout.TotalSeconds), ResolveDNSWire.MinTimeoutSeconds, ResolveDNSWire.MaxTimeoutSeconds);
 
