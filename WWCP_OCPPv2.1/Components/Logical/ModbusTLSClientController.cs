@@ -109,6 +109,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// over mbaps://, of the connection it is read over where that is wss://
     /// (white paper "Secure Modbus", section 9.1).
     /// </para>
+    /// <para>
+    /// The connection a meter is read over - ws://, wss:// or ssh:// - is
+    /// configured through its instance as well: who the station signs in as,
+    /// with what, and which host key it believes over SSH (section 9.8). A URL
+    /// no connection goes to yet makes one; a connection two EVSEs are read
+    /// over is one, whichever instance changes it. Password and TOTPSecret are
+    /// written and never read.
+    /// </para>
     /// </remarks>
     public class ModbusTLSClientController : ALogicalComponentConfig
     {
@@ -147,7 +155,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("CertificateStatus",       DataTypes.OptionList,  "The verdict of the last TLS handshake; empty before the first one and where the meter is read without TLS.",            ValuesList: [ "Accepted", "Recorded", "Tolerated", "PinMismatch", "Untrusted", "WrongName", "NoCertificate" ]),
             new ("CertificateFingerprint",  DataTypes.String,      "The SHA-256 fingerprint of the certificate the meter showed at its last handshake."),
             new ("RootFingerprint",         DataTypes.String,      "The SHA-256 fingerprint of the root CA its chain ended at."),
-            new ("KnownSince",              DataTypes.DateTime,    "Since when the meter is believed with its current certificate.")
+            new ("KnownSince",              DataTypes.DateTime,    "Since when the meter is believed with its current certificate."),
+
+            // The connection the meter is read over - ws://, wss:// or ssh:// -
+            // as a CSMS configures it (white paper "Secure Modbus", section 9.8).
+            new ("Login",                   DataTypes.String,      "The name the station signs in with over a WebSocket; over SSH the user name of URL, which is set there. Empty takes the credentials away.", MaxLimit: 64,  Writable: true, MayBeEmpty: true),
+            new ("Password",                DataTypes.String,      "The password it signs in with, over a WebSocket by HTTP Basic Authentication, or over SSH; empty takes it away. Written, never read.", MaxLimit: 128, Writable: true, MayBeEmpty: true, WriteOnly: true),
+            new ("TOTPSecret",              DataTypes.String,      "The shared secret of the time-based one-time passwords it signs in with; empty takes it away. Written, never read.",                   MaxLimit: 128, Writable: true, MayBeEmpty: true, WriteOnly: true),
+            new ("ClientIdentity",          DataTypes.String,      "Over wss://: the id of the TLS identity shown as client certificate; empty for none.",                                               MaxLimit: 64,  Writable: true, MayBeEmpty: true),
+            new ("SSHHostKeyPins",          DataTypes.String,      "Comma separated SHA-256 fingerprints, or public-key lines, of the host keys the meter may show over SSH.",                          MaxItems: 16,  Writable: true, MayBeEmpty: true),
+            new ("SSHTrustOnFirstUse",      DataTypes.OptionList,  "Whether a meter over SSH whose host key is not pinned is believed with the first one: learned on probation, or written down to be confirmed.", ValuesList: [ "None", "HostKey", "Ask" ], Writable: true),
+            new ("SSHOnPinMismatch",        DataTypes.OptionList,  "What a host key matching none of the pins leads to.",                                                                                ValuesList: [ "Refuse", "Record", "Accept" ], Writable: true),
+            new ("SSHProbationTime",        DataTypes.Integer,     "How long a host key learned on first use waits for a signed pin set that confirms it.",                                            MinLimit: 1, MaxLimit: 604800, InSeconds: true, Writable: true),
+            new ("SSHClientPublicKey",      DataTypes.String,      "The public key the station signs in with over SSH, in the authorized_keys format of OpenSSH: to be entered at the meter."),
+            new ("SSHHostKeyFingerprint",   DataTypes.String,      "The SHA-256 fingerprint of the host key the meter showed at the last connection."),
+            new ("SSHHostKeyAwaiting",      DataTypes.String,      "The host key written down under SSHTrustOnFirstUse Ask, waiting to be confirmed by writing it into SSHHostKeyPins."),
+            new ("ConnectionStatus",        DataTypes.String,      "What the connection is up over - WebSocket, WebSocket TLS or SSH -; empty while it is down, and where the meter is read over Modbus/TLS.")
 
         ];
 
