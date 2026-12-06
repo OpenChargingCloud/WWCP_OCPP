@@ -97,6 +97,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("UDPPayloadSize",    dns    => IntegerOf  (Child(dns["fixed"],    "udpPayloadSize"))),
             ("ClientSubnet",      dns    => TextOf     (Child(dns["fixed"],    "clientSubnet"))),
             ("EncryptedOnly",     dns    => BooleanOf  (Child(dns["settings"], "encryptedOnly"))),
+            ("ServeStale",        dns    => IntegerOf  (Child(dns["settings"], "serveStaleSeconds"))),
             ("MulticastEnabled",           dns => BooleanOf(Child(dns["multicast"], "enabled"))),
             ("MulticastInterfaces",        dns => TextsOf  (Child(dns["multicast"], "interfaces"))),
             ("MulticastIPv4",              dns => BooleanOf(Child(dns["multicast"], "ipv4"))),
@@ -106,8 +107,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
         ];
 
         private static readonly (String Name, Func<JObject, String> Value)[] serverVariables = [
-            ("Address",                 server => TextOf     (server["address"])),
-            ("Port",                    server => IntegerOf  (server["port"])),
+            // Over OCPP (white paper "DNS over OCPP", section 7.1), the connection asked over;
+            // a port does not apply.
+            ("Address",                 server => TextOf     (IsOverOCPP(server) ? Child(server["ocpp"], "connection") : server["address"])),
+            ("Port",                    server => IsOverOCPP(server) ? "" : IntegerOf(server["port"])),
             ("Transport",               server => TextOf     (server["transport"])),
             ("QueryTimeout",            server => SecondsOf  (server["queryTimeoutSeconds"])),
             ("CertificatePins",         server => PinsOf     (server, "certificateFingerprint")),
@@ -116,8 +119,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("OnPinMismatch",           server => OptionOf   (IsOverSSH(server) ? Child(server["ssh"], "onMismatch") : server["onMismatch"], "Refuse")),
             ("TrustOnFirstUse",         server => OptionOf   (server["trustOnFirstUse"], "None")),
             ("RootCAs",                 server => TextOf     (server["rootGroup"])),
-            // Over SSH, while the last attempt came to anything but Accepted.
-            ("Problem",                 server => IsOverSSH(server) ? SSHProblemOf(server["sshStatus"]) : ProblemOf(server["judgement"])),
+            // Over SSH and over OCPP, while the last attempt came to anything but Accepted.
+            ("Problem",                 server => IsOverSSH (server) ? SSHProblemOf(server["sshStatus"])
+                                               : IsOverOCPP(server) ? SSHProblemOf(server["ocppStatus"])
+                                               : ProblemOf(server["judgement"])),
             ("CertificateStatus",       server => OptionOf   (Child(server["judgement"], "outcome"), "")),
             ("CertificateFingerprint",  server => TextOf     (Child(server["judgement"], "certificate"))),
             ("RootFingerprint",         server => TextOf     (Child(server["judgement"], "root"))),
@@ -133,7 +138,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("SSHConnection",           server => IsShared(server) ? "Shared" : "Dedicated"),
             ("SSHClientPublicKey",      server => TextOf     (server["sshClientPublicKey"])),
             ("SSHHostKeyFingerprint",   server => TextOf     (server["sshHostKey"])),
-            ("SSHStatus",               server => TextOf     (server["sshStatus"]))
+            ("SSHStatus",               server => TextOf     (server["sshStatus"])),
+            // The transport OCPP (white paper "DNS over OCPP", section 7.1): what the last
+            // ResolveDNS came to, and the timeout of its requests - 10 seconds where the
+            // entry says none; both empty for every other transport.
+            ("OCPPStatus",              server => TextOf     (server["ocppStatus"])),
+            ("OCPPTimeout",             server => IsOverOCPP(server) ? (IntegerOf(Child(server["ocpp"], "timeoutSeconds")) is { Length: > 0 } timeout ? timeout : "10") : "")
         ];
 
         private static readonly Dictionary<String, Func<JObject, String>> clientVariableNamed
@@ -456,6 +466,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static Boolean IsOverSSH(JObject Server)
 
             => String.Equals(TextOf(Server["transport"]), "SSH", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether the server's entry has it asked over an OCPP connection of the node
+        /// (white paper "DNS over OCPP").
+        /// </summary>
+        private static Boolean IsOverOCPP(JObject Server)
+
+            => String.Equals(TextOf(Server["transport"]), "OCPP", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Whether the server's entry has it asked on the SSH connection the

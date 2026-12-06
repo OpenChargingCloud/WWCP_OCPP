@@ -421,6 +421,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<NTSKERequest>?                                          CustomNTSKERequestSerializer                                 { get; set; }
         public CustomJObjectSerializerDelegate<NTSKEResponse>?                                         CustomNTSKEResponseSerializer                                { get; set; }
         public CustomJObjectSerializerDelegate<NTS.NTSKE_ServerInfo>?                                  CustomNTSKEServerInfoSerializer                              { get; set; }
+        public CustomJObjectSerializerDelegate<ResolveDNSRequest>?                                     CustomResolveDNSRequestSerializer                            { get; set; }
+        public CustomJObjectSerializerDelegate<ResolveDNSResponse>?                                    CustomResolveDNSResponseSerializer                           { get; set; }
 
 
         // Advanced Diagnostics Extensions
@@ -928,6 +930,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectParserDelegate<NTSKERequest>?                                              CustomNTSKERequestParser                                 { get; set; }
         public CustomJObjectParserDelegate<NTSKEResponse>?                                             CustomNTSKEResponseParser                                { get; set; }
         public CustomJObjectParserDelegate<NTS.NTSKE_ServerInfo>?                                      CustomNTSKEServerInfoParser                              { get; set; }
+        public CustomJObjectParserDelegate<ResolveDNSRequest>?                                         CustomResolveDNSRequestParser                            { get; set; }
+        public CustomJObjectParserDelegate<ResolveDNSResponse>?                                        CustomResolveDNSResponseParser                           { get; set; }
 
 
         // Advanced Diagnostics Extensions

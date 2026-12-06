@@ -58,7 +58,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             new ("Address",                 DataTypes.String,      "The IP address or the domain name of the name server.",                                           MaxLimit: 253,                                      Writable: true),
             new ("Port",                    DataTypes.Integer,     "The port of the name server; by default the one of its transport.",                               MinLimit: 1, MaxLimit: 65535,                       Writable: true, MayBeEmpty: true),
-            new ("Transport",               DataTypes.OptionList,  "How the name server is asked.",                                                                    ValuesList: [ "UDP", "TCP", "TLS", "HTTPS", "HTTPS_GET", "SSH" ], Writable: true),
+            new ("Transport",               DataTypes.OptionList,  "How the name server is asked.",                                                                    ValuesList: [ "UDP", "TCP", "TLS", "HTTPS", "HTTPS_GET", "SSH", "OCPP" ], Writable: true),
             new ("QueryTimeout",            DataTypes.Decimal,     "How long one query to this server may take; empty for the one of DNSClientController.",           MinLimit: 0.1m, MaxLimit: 120, InSeconds: true,     Writable: true, MayBeEmpty: true),
             new ("CertificatePins",         DataTypes.String,      "Comma separated SHA-256 fingerprints of the certificates this server may show.",                  MaxItems: 16,                                       Writable: true),
             new ("RootPins",                DataTypes.String,      "Comma separated SHA-256 fingerprints of the root CA certificates this server's chain may end at.", MaxItems: 16,                                      Writable: true),
@@ -81,7 +81,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("SSHConnection",           DataTypes.OptionList,  "Dedicated: an SSH connection of the name server's own. Shared: one more channel of the SSH connection the station keeps to the SSH peer its Address names.", ValuesList: [ "Dedicated", "Shared" ], Writable: true),
             new ("SSHClientPublicKey",      DataTypes.String,      "The public key the charging station authenticates with, in the authorized_keys format of OpenSSH."),
             new ("SSHHostKeyFingerprint",   DataTypes.String,      "The SHA-256 fingerprint of the host key the server showed at its last handshake."),
-            new ("SSHStatus",               DataTypes.OptionList,  "The outcome of the last attempt to ask the server over SSH; empty before the first one.",         ValuesList: [ "Accepted", "PinMismatch", "Untrusted", "WeakAlgorithms", "AuthenticationFailed", "SubsystemRefused", "NoSSHPeer" ])
+            new ("SSHStatus",               DataTypes.OptionList,  "The outcome of the last attempt to ask the server over SSH; empty before the first one.",         ValuesList: [ "Accepted", "PinMismatch", "Untrusted", "WeakAlgorithms", "AuthenticationFailed", "SubsystemRefused", "NoSSHPeer" ]),
+
+            // Transport OCPP, section 7.1 of the white paper "DNS over OCPP": Address names the
+            // OCPP connection asked over, and Port does not apply.
+            new ("OCPPStatus",              DataTypes.OptionList,  "The outcome of the last ResolveDNS over the OCPP connection: answered; the connection is down; the other node does not know ResolveDNS; it refused; no response in time; the connection's key is on probation. Empty before the first.", ValuesList: [ "Accepted", "NotConnected", "NotImplemented", "Refused", "TimedOut", "OnProbation" ]),
+            new ("OCPPTimeout",             DataTypes.Integer,     "The timeout of a ResolveDNS over the OCPP connection.",                                           MinLimit: 1, MaxLimit: 30, InSeconds: true,         Writable: true)
 
         ];
 

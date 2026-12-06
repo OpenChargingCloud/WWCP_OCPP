@@ -61,6 +61,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("UDPPayloadSize",   DataTypes.Integer,     "The EDNS(0) UDP payload size this charging station announces."),
             new ("ClientSubnet",     DataTypes.String,      "The EDNS Client Subnet sent with queries (RFC 7871), or empty for none."),
             new ("EncryptedOnly",    DataTypes.Boolean,     "Whether only the name servers reached over TLS or HTTPS are asked: one over an unencrypted transport is not asked, and none can be added.",                     Writable: true),
+            // White paper "DNS over OCPP", section 7.4: serving stale data (RFC 8767).
+            new ("ServeStale",       DataTypes.Integer,     "How long an answer may still be used after its time to live has run out while no configured name server answers; 0 for never. A stale answer is handed on with a time to live of 30 seconds.", MinLimit: 0, MaxLimit: 604800, InSeconds: true, Writable: true),
             new ("ServerSource",     DataTypes.OptionList,  "System: the name servers of the operating system or the network. Manual: those of DNSServerController.", ValuesList: [ "System", "Manual" ], Writable: true),
 
             // Multicast DNS (mDNS-Concept.md, B.7), beyond the paper: names

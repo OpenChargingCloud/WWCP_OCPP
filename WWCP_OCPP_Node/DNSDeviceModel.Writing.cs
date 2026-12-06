@@ -178,6 +178,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public const String NTSKEUnreachable = "NTSKEUnreachable";
 
         /// <summary>
+        /// The Address of a name server over OCPP in OCPP 1.6: the connection to the
+        /// central system, the one there is (white paper "DNS over OCPP", section 7.5).
+        /// </summary>
+        public const String CentralSystem = "CentralSystem";
+
+        /// <summary>
         /// The reason code of a name server over SSH that nothing would
         /// authenticate: neither a pinned host key, nor an SSH CA, nor the SSH
         /// peer whose connection it shares - the reason code of the white paper
@@ -197,7 +203,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private const String ClientUnit = "client";
 
         private static readonly String[] writableClientVariables = [
-            "Enabled", "QueryTimeout", "MaxRetries", "RecursionDesired", "UseCache", "DNSSECOK", "FollowCNAMEs", "MaxCNAMEFollows", "EncryptedOnly", "ServerSource", "Servers",
+            "Enabled", "QueryTimeout", "MaxRetries", "RecursionDesired", "UseCache", "DNSSECOK", "FollowCNAMEs", "MaxCNAMEFollows", "EncryptedOnly", "ServeStale", "ServerSource", "Servers",
             "MulticastEnabled", "MulticastInterfaces", "MulticastIPv4", "MulticastIPv6", "MulticastResponderEnabled", "MulticastHostName"
         ];
 
@@ -216,7 +222,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         private static readonly String[] writableServerVariables = [
             "Address", "Port", "Transport", "QueryTimeout", "CertificatePins", "RootPins", "OnPinMismatch", "TrustOnFirstUse", "RootCAs",
-            "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection"
+            "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection",
+            "OCPPTimeout"
         ];
 
         /// <summary>
@@ -232,7 +239,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ["DNSSECOK"]         = "dnssecOK",
             ["FollowCNAMEs"]     = "followCNAMEs",
             ["MaxCNAMEFollows"]  = "maxCNAMEFollows",
-            ["EncryptedOnly"]    = "encryptedOnly"
+            ["EncryptedOnly"]    = "encryptedOnly",
+            ["ServeStale"]       = "serveStaleSeconds"
         };
 
         private static readonly Regex serverInError = new (@"dns\.servers\[(\d*)\]", RegexOptions.CultureInvariant);
@@ -720,6 +728,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         server.QueryTimeout    = item.Value.Length > 0 ? Decimal.Parse(item.Value, CultureInfo.InvariantCulture) : null;
                         break;
 
+                    // The timeout of its ResolveDNS requests (white paper "DNS over OCPP",
+                    // section 7.1); empty for the default of 10 seconds.
+                    case "ocpptimeout":
+                        server.OCPPTimeout     = item.Value.Trim().Length > 0 ? Byte.Parse(item.Value.Trim(), CultureInfo.InvariantCulture) : null;
+                        break;
+
                     case "certificatepins":
                         server.CertificatePins = ListOf(item.Value);
                         break;
@@ -780,6 +794,56 @@ namespace cloud.charging.open.protocols.OCPP.Node
                            $"'{ServerComponent}[{id}].Transport' cannot change away from SSH while SSHUserName, SSHHostKeyPins, SSHHostCAs or SSHConnection Shared is set: clear them in the same request!");
                     return;
                 }
+
+            // Over OCPP a server has no port, and nothing of a certificate or of SSH: the
+            // port goes with the switch, and what it was held to must be cleared in the
+            // same change, as a switch away from SSH must (white paper "DNS over OCPP",
+            // section 7.1). Away from OCPP, its timeout goes.
+            foreach (var (id, before) in transported)
+                if (candidate.FirstOrDefault(server => Is(server.Id, id)) is TableServer server)
+                {
+
+                    if (server.IsOverOCPP)
+                    {
+
+                        server.Port = null;
+
+                        if (server.HeldToMoreThanItsConnection)
+                        {
+                            Refuse(Change, [ .. Change.Where(item => Is(item.Server, id) && item.Is("Transport")) ], Results, Atomic, "InvalidValue",
+                                   $"'{ServerComponent}[{id}].Transport' cannot change to OCPP while CertificatePins, RootPins, RootCAs, TrustOnFirstUse or a variable of SSH is set: a name server over OCPP is held to what its OCPP connection is held to - clear them in the same request!");
+                            return;
+                        }
+
+                    }
+
+                    else if (String.Equals(before, "OCPP", StringComparison.OrdinalIgnoreCase))
+                        server.OCPPTimeout = null;
+
+                }
+
+            // Every name server over OCPP this change says anything about must name an
+            // OCPP connection of the station - in OCPP 1.6 "CentralSystem", the one there
+            // is (white paper "DNS over OCPP", section 7.2).
+            var ocppConnections = (this.section()["ocppConnections"] as JArray ?? []).Values<String>().
+                                                                                    OfType<String>().
+                                                                                    ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var server in candidate.Where(server => server.IsOverOCPP && Change.Any(item => Is(item.Server, server.Id))))
+            {
+
+                var connection = server.Address.Trim();
+
+                if (!ocppConnections.Contains(connection) &&
+                    !(String.Equals(connection, CentralSystem, StringComparison.OrdinalIgnoreCase) && ocppConnections.Count > 0))
+                {
+                    Refuse(Change, [ .. Change.Where(item => Is(item.Server, server.Id)) ], Results, Atomic, "InvalidValue",
+                           $"'{ServerComponent}[{server.Id}].Address': '{connection}' is no OCPP connection of this charging station" +
+                           (ocppConnections.Count > 0 ? $" - it has {String.Join(", ", ocppConnections.Order().Select(name => $"'{name}'"))}!" : ", which has none!"));
+                    return;
+                }
+
+            }
 
             // Every name server over SSH this change says anything about must be
             // believable, and one on a shared connection must name an SSH peer.
@@ -1169,6 +1233,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                    "querytimeout"      => new JValue(Decimal.Parse(Value, CultureInfo.InvariantCulture)),
                    "maxretries"        => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
                    "maxcnamefollows"   => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
+                   "servestale"        => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
 
                    "recursiondesired"  => Value.ToLowerInvariant() switch {
                                               "set"    => new JValue(true),
@@ -1271,6 +1336,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public IPPort?       Port             { get; set; }
             public String        Transport        { get; set; } = "UDP";
             public Decimal?      QueryTimeout     { get; set; }
+
+            /// <summary>
+            /// Over OCPP, the timeout of its ResolveDNS requests, or null for the
+            /// default; its Address is the OCPP connection.
+            /// </summary>
+            public Byte?         OCPPTimeout      { get; set; }
             public List<String>  CertificatePins  { get; set; } = [];
             public List<String>  RootPins         { get; set; } = [];
             public String        OnMismatch       { get; set; } = "refuse";
@@ -1299,6 +1370,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// </summary>
             public Boolean       HasSSHSettings
                 => SSHUser is not null || SSHHostKeyPins.Count > 0 || SSHHostCAs.Count > 0 || SSHShared;
+
+            /// <summary>
+            /// Whether it is asked over an OCPP connection (white paper "DNS over OCPP").
+            /// </summary>
+            public Boolean       IsOverOCPP
+                => String.Equals(Transport, "OCPP", StringComparison.OrdinalIgnoreCase);
+
+            /// <summary>
+            /// Whether it is held to anything a server over OCPP cannot be held to:
+            /// a certificate, roots, a pin to be learned, or anything of SSH.
+            /// </summary>
+            public Boolean       HeldToMoreThanItsConnection
+                => CertificatePins.Count > 0 || RootPins.Count > 0 || RootGroup is not null || TrustOnFirstUse != "none" || HasSSHSettings;
 
             /// <summary>
             /// The group of roots the server is held to, which no variable
@@ -1332,7 +1416,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // nothing authenticates.
                     var ssh    = json["ssh"] as JObject;
 
-                    var server = new TableServer(json.Value<String>("id") ?? "", json.Value<String>("address") ?? "") {
+                    // Over OCPP, the connection takes the place of the address.
+                    var ocpp   = String.Equals(json.Value<String>("transport"), "OCPP", StringComparison.OrdinalIgnoreCase)
+                                     ? json["ocpp"] as JObject ?? new JObject()
+                                     : null;
+
+                    var server = new TableServer(json.Value<String>("id") ?? "", (ocpp is not null ? ocpp.Value<String>("connection") : json.Value<String>("address")) ?? "") {
+                                     OCPPTimeout      = ocpp?["timeoutSeconds"]?.Type == JTokenType.Integer ? ocpp.Value<Byte>("timeoutSeconds") : null,
                                      Port             = json["port"]?.Type == JTokenType.Integer ? IPPort.Parse(json.Value<UInt16>("port")) : null,
                                      Transport        = json.Value<String>("transport") ?? "UDP",
                                      QueryTimeout     = json["queryTimeoutSeconds"]?.Type is JTokenType.Integer or JTokenType.Float ? json["queryTimeoutSeconds"]!.AsDecimal() : null,
@@ -1363,6 +1453,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        Port             = Port,
                        Transport        = Transport,
                        QueryTimeout     = QueryTimeout,
+                       OCPPTimeout      = OCPPTimeout,
                        CertificatePins  = [.. CertificatePins],
                        RootPins         = [.. RootPins],
                        OnMismatch       = OnMismatch,
@@ -1404,6 +1495,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
                      (variable is "sshconnection" && String.Equals(value, "Shared", StringComparison.OrdinalIgnoreCase))))
                 {
                     return $"'{Where}' applies to a name server whose Transport is SSH only, and this one is asked over {Transport}: set its Transport to SSH in the same request!";
+                }
+
+                // The timeout of ResolveDNS belongs to servers over OCPP.
+                if (!IsOverOCPP && variable is "ocpptimeout" && value.Length > 0)
+                    return $"'{Where}' applies to a name server whose Transport is OCPP only, and this one is asked over {Transport}: set its Transport to OCPP in the same request!";
+
+                // Over OCPP the server is held to what its OCPP connection is held to, and has no
+                // port of its own (white paper "DNS over OCPP", section 7.1).
+                if (IsOverOCPP &&
+                    ((variable is "port" or "certificatepins" or "rootpins" or "rootcas" && value.Length > 0) ||
+                     (variable is "trustonfirstuse" && !String.Equals(value, "None",   StringComparison.OrdinalIgnoreCase)) ||
+                     (variable is "onpinmismatch"   && !String.Equals(value, "Refuse", StringComparison.OrdinalIgnoreCase))))
+                {
+                    return $"'{Where}' does not apply to a name server asked over OCPP: it is held to what its OCPP connection is held to, and has no port of its own!";
                 }
 
                 if (!IsOverSSH)
@@ -1474,6 +1579,29 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// </summary>
             public JObject ToJSON()
             {
+
+                // Over OCPP: the connection and the timeout, and nothing it could be held to
+                // beside its connection.
+                if (IsOverOCPP)
+                {
+
+                    var ocpp = new JObject(new JProperty("connection", Address.Trim()));
+
+                    if (OCPPTimeout.HasValue)
+                        ocpp["timeoutSeconds"] = OCPPTimeout.Value;
+
+                    var overOCPP = new JObject(
+                                       new JProperty("id",         Id),
+                                       new JProperty("transport",  Transport),
+                                       new JProperty("ocpp",       ocpp)
+                                   );
+
+                    if (QueryTimeout.HasValue)
+                        overOCPP["queryTimeoutSeconds"] = QueryTimeout.Value;
+
+                    return overOCPP;
+
+                }
 
                 var json = new JObject(
                                new JProperty("id",         Id),

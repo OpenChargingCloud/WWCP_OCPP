@@ -108,6 +108,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("dns.followCNAMEs",      "FollowCNAMEs",      false,  ""),
             ("dns.maxCNAMEFollows",   "MaxCNAMEFollows",   false,  ""),
             ("dns.encryptedOnly",     "EncryptedOnly",     false,  ""),
+            ("dns.serveStale",        "ServeStale",        false,  ""),
+            ("dns.ocppStatus",        "OCPPStatus",        true,   ""),
             ("dns.onPinMismatch",     "OnPinMismatch",     true,   "Refuse"),
             ("dns.trustOnFirstUse",   "TrustOnFirstUse",   true,   "None"),
             ("dns.rootCAs",           "RootCAs",           true,   ""),
@@ -125,7 +127,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// The keys that are read, and not written.
         /// </summary>
-        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints" ];
+        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints", "dns.ocppStatus" ];
 
         /// <summary>
         /// The pins of the n-th server, numbered from 1.
@@ -200,7 +202,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 value = n >= 1 && n <= ids.Count ? ServerValueIn(now, ids[n - 1], variable) : null;
 
             else if (perServer)
-                value = String.Join(",", ids.Select(id => ServerValueIn(now, id, variable) ?? ""));
+                value = String.Join(",", ids.Select(id => Value16In(now, id, variable) ?? ""));
 
             else
                 value = ClientValueIn(now, variable);
@@ -360,6 +362,22 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                         break;
 
+                    // "CentralSystem" in "dns.servers": a name server over the OCPP connection
+                    // (white paper "DNS over OCPP", section 7.5) - and nothing it was held to
+                    // beside it, which a server over OCPP cannot be held to.
+                    case "address" when String.Equals(value, CentralSystem, StringComparison.OrdinalIgnoreCase) &&
+                                        !String.Equals(ServerValueIn(Section, server, "Transport"), "OCPP", StringComparison.OrdinalIgnoreCase):
+
+                        if (!Says(server, "Transport"))
+                            Entries.Add(ServerEntry(server, "Transport", "OCPP"));
+
+                        foreach (var (variable, cleared) in new[] { ("CertificatePins", ""), ("RootPins", ""), ("RootCAs", ""), ("TrustOnFirstUse", "None"), ("OnPinMismatch", "Refuse"), ("Port", ""),
+                                                                    ("SSHConnection", "Dedicated"), ("SSHUserName", ""), ("SSHHostKeyPins", ""), ("SSHHostCAs", "") })
+                            if (!Says(server, variable) && ServerValueIn(Section, server, variable) is String had && had.Length > 0 && had != cleared)
+                                Entries.Add(ServerEntry(server, variable, cleared));
+
+                        break;
+
                     case "transport" when overSSH && !String.Equals(value, "SSH", StringComparison.OrdinalIgnoreCase):
 
                         foreach (var (variable, cleared) in new[] { ("SSHConnection", "Dedicated"), ("SSHUserName", ""), ("SSHHostKeyPins", ""), ("SSHHostCAs", "") })
@@ -407,7 +425,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 if (at < Ids.Count)
                 {
-                    if (!String.Equals(ServerValueIn(Section, ids[at], "Address"), addresses[at], StringComparison.OrdinalIgnoreCase))
+                    if (!String.Equals(Value16In(Section, ids[at], "Address"), addresses[at], StringComparison.OrdinalIgnoreCase))
                         Entries.Add(ServerEntry(ids[at], "Address", addresses[at]));
                 }
 
@@ -527,6 +545,24 @@ namespace cloud.charging.open.protocols.OCPP.Node
             return false;
 
         }
+
+        #endregion
+
+        #region (private static) Value16In(Section, Server, Variable)
+
+        /// <summary>
+        /// A value of a server as OCPP 1.6 says it: the Address of a server over OCPP is
+        /// "CentralSystem", the one connection there is (white paper "DNS over OCPP",
+        /// section 7.5).
+        /// </summary>
+        private static String? Value16In(JObject  Section,
+                                         String   Server,
+                                         String   Variable)
+
+            => Variable == "Address" &&
+               String.Equals(ServerValueIn(Section, Server, "Transport"), "OCPP", StringComparison.OrdinalIgnoreCase)
+                   ? CentralSystem
+                   : ServerValueIn(Section, Server, Variable);
 
         #endregion
 

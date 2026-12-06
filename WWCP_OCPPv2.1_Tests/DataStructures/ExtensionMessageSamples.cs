@@ -80,6 +80,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             { "NTSKERequest",                         $$"""{ "aeadAlgorithm": "AES_256_GCM", "customData": {{Custom}} }""" },
             { "NTSKEResponse",                        $$"""{ "serverInfos": [ { "c2sKey": "AQID", "s2cKey": "BAUG", "cookies": [ "BwgJ" ], "urls": [ "https://time.example" ], "aeadAlgorithm": "AES_256_GCM" } ], "status": "Accepted", "statusInfo": {{StatusInfo}}, "customData": {{Custom}} }""" },
 
+            // DNS over OCPP
+            { "ResolveDNSRequest",                    $$"""{ "queries": [ "AAABAAABAAAAAAABB2V4YW1wbGUDY29tAAABAAEAACkQAAAAAAAAAA==", "AAABAAABAAAAAAABB2V4YW1wbGUDY29tAAAcAAEAACkQAAAAAAAAAA==" ], "timeout": 5, "via": [ "lc-17" ], "customData": {{Custom}} }""" },
+            { "ResolveDNSResponse",                   $$"""{ "answers": [ "AACBgAABAAEAAAABB2V4YW1wbGUDY29tAAABAAHADAABAAEAAA4QAARduNgiAAApEAAAAAAAAAA=", "AACBgAABAAAAAAABB2V4YW1wbGUDY29tAAAcAAEAACkQAAAAAAAAAA==" ], "customData": {{Custom}} }""" },
+
             // NTS: SyncNetworkTime and TestTimeServer (Synchronization and Time
             // Server Tests on Demand); the outcome of a test is in
             // NetworkTimeResultTests, as a sample has room for one of the two
