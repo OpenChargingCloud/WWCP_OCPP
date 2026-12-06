@@ -52,6 +52,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     public partial class TestChargingStationNode : AChargingStationNode,
                                                    IChargingStationNode,
                                                    IQueryDNSNode,
+                                                   IQueryModbusNode,
                                                    IOpenSSHTunnelNode,
                                                    IFileTransferNode
     {
@@ -160,6 +161,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// "Disabled", since nothing here resolves names that could be asked.
         /// </summary>
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a QueryModbus request: the meters of whatever this
+        /// charging station runs in. Without one, a QueryModbus is answered Rejected
+        /// with "NoMeter", since nothing here reads a meter that could be asked.
+        /// </summary>
+        public OnQueryModbusDelegate? QueryModbusProcessor { get; set; }
 
         /// <summary>
         /// What answers an OpenSSHTunnel request: whatever connects this station
@@ -3496,6 +3504,30 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            request,
                            "Disabled",
                            "This charging station has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnQueryModbus
+
+            OCPP.IN.OnQueryModbus += async (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            ct) => {
+
+                DebugX.Log($"Charging station '{Id}': Incoming QueryModbus!");
+
+                if (QueryModbusProcessor is OnQueryModbusDelegate processor)
+                    return await processor(timestamp, sender, connection, request, ct);
+
+                return QueryModbusResponse.Rejected(
+                           request,
+                           "NoMeter",
+                           "This charging station reads no meter.",
+                           request.EVSE
                        );
 
             };

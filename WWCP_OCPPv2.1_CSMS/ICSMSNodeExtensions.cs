@@ -3595,6 +3595,92 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         #endregion
 
+        #region QueryModbus                 (Destination, EVSE, Function, Address, Count = null, Values = null, ...)
+
+        /// <summary>
+        /// Have the charging station send one Modbus request to the meter of an EVSE,
+        /// as it talks to it, or signed in as somebody else - the white paper
+        /// "QueryModbus".
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="EVSE">The EVSE whose meter is asked: the instance of its ModbusTLSClientController.</param>
+        /// <param name="Function">The Modbus function: 3, 4, 6 or 16.</param>
+        /// <param name="Address">The first register, as on the wire.</param>
+        /// <param name="Count">For a read: how many registers.</param>
+        /// <param name="Values">For a write: the values.</param>
+        /// <param name="Unit">The Modbus unit address; null for the meter's own.</param>
+        /// <param name="Identity">The id of the TLS identity to show instead of the configured one.</param>
+        /// <param name="Credentials">Configured (null), Ephemeral or None.</param>
+        /// <param name="NewConnection">Over a WebSocket or SSH: a connection of its own.</param>
+        /// <param name="QueryTimeout">For opening the connection and for the exchange, each; null for the charging station's own, 5 seconds.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request; by default twice the query timeout and 5 seconds more, at least the default request timeout.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.QueryModbusResponse>
+
+            QueryModbus(this ICSMSNode           CSMS,
+                        SourceRouting            Destination,
+                        UInt32                   EVSE,
+                        Int64                    Function,
+                        Int64                    Address,
+                        Int64?                   Count                 = null,
+                        IEnumerable<Int64>?      Values                = null,
+                        Int64?                   Unit                  = null,
+                        String?                  Identity              = null,
+                        String?                  Credentials           = null,
+                        Boolean?                 NewConnection         = null,
+                        TimeSpan?                QueryTimeout          = null,
+
+                        IEnumerable<KeyPair>?    SignKeys              = null,
+                        IEnumerable<SignInfo>?   SignInfos             = null,
+                        IEnumerable<Signature>?  Signatures            = null,
+
+                        Request_Id?              RequestId             = null,
+                        DateTimeOffset?          RequestTimestamp      = null,
+                        TimeSpan?                RequestTimeout        = null,
+                        EventTracking_Id?        EventTrackingId       = null,
+                        SerializationFormats?    SerializationFormat   = null,
+                        CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.QueryModbus(
+                       new QueryModbusRequest(
+                           Destination,
+                           EVSE,
+                           Function,
+                           Address,
+                           Count,
+                           Values,
+                           Unit,
+                           Identity,
+                           Credentials,
+                           NewConnection,
+                           QueryTimeout,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? TimeSpan.FromTicks(Math.Max(CSMS.OCPP.DefaultRequestTimeout.Ticks,
+                                                                           (2 * (QueryTimeout ?? TimeSpan.FromSeconds(5)) + TimeSpan.FromSeconds(5)).Ticks)),
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region SyncNetworkTime             (Destination, NetworkTimeRequestId, Group = null, ...)
 
         /// <summary>

@@ -185,6 +185,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         [TestCase("SetChargingProfile",     """{ "csChargingProfiles": { "chargingProfilePurpose": "ChargePointMaxProfile" } }""","power:edit")]
         [TestCase("ClearChargingProfile",   """{ "chargingProfilePurpose": "TxProfile" }""",                                     "session:run")]
         [TestCase("UnlockConnector",        """{ "evseId": 1, "connectorId": 1 }""",                                             "unlock:run")]
+        [TestCase("QueryModbus",            """{ "evseId": 1, "function": 3, "address": 40000, "count": 2 }""",                  "diagnostics:read")]
+        [TestCase("QueryModbus",            """{ "evse": 1, "function": 4, "address": 30000, "count": 2 }""",                    "diagnostics:read")]
+        [TestCase("QueryModbus",            """{ "evseId": 1, "function": 6, "address": 40094, "values": [ 1 ] }""",             "diagnostics:run")]
+        [TestCase("QueryModbus",            """{ "evseId": 1, "function": 16, "address": 40094, "values": [ 1 ] }""",            "diagnostics:run")]
+        [TestCase("QueryModbus",            """{ "evseId": 1, "function": 5, "address": 0 }""",                                  "diagnostics:run")]
         public void TheEntryThatDecides_IsTheMostSpecific(String   Action,
                                                           String?  Payload,
                                                           String   Needed)

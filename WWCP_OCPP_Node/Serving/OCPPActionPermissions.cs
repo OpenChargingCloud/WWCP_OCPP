@@ -223,6 +223,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("GetExecutingEnvironment",           "diagnostics:read"),
             ActionPermission.Needs("GetPWMValue",                       "diagnostics:read"),
             ActionPermission.Needs("QueryDNS",                          "diagnostics:read"),
+            // QueryModbus (SecureModbus/QueryModbus.md): a read of a meter's
+            // registers (functions 3 and 4) is a diagnostic read; a write, and
+            // any other function, which the station refuses anyway, runs one.
+            ActionPermission.Needs("QueryModbus",                       "diagnostics:read",     FieldCondition.In   ("function", "3", "4")),
+            ActionPermission.Needs("QueryModbus",                       "diagnostics:run"),
             ActionPermission.Needs("GetConnections",                    "connections:read"),
 
             #endregion

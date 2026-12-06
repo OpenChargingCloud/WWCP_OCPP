@@ -2159,6 +2159,92 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         #endregion
 
+        #region QueryModbus                 (Destination, EVSE, Function, Address, Count = null, Values = null, ...)
+
+        /// <summary>
+        /// Have the charge point send one Modbus request to the meter of an EVSE,
+        /// as it talks to it, or signed in as somebody else - the white paper
+        /// "QueryModbus".
+        /// </summary>
+        /// <param name="Destination">The charge point.</param>
+        /// <param name="EVSE">The EVSE whose meter is asked: n of the configuration keys meters.&lt;n&gt;.</param>
+        /// <param name="Function">The Modbus function: 3, 4, 6 or 16.</param>
+        /// <param name="Address">The first register, as on the wire.</param>
+        /// <param name="Count">For a read: how many registers.</param>
+        /// <param name="Values">For a write: the values.</param>
+        /// <param name="Unit">The Modbus unit address; null for the meter's own.</param>
+        /// <param name="Identity">The id of the TLS identity to show instead of the configured one.</param>
+        /// <param name="Credentials">Configured (null), Ephemeral or None.</param>
+        /// <param name="NewConnection">Over a WebSocket or SSH: a connection of its own.</param>
+        /// <param name="QueryTimeout">For opening the connection and for the exchange, each; null for the charge point's own, 5 seconds.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request; by default twice the query timeout and 5 seconds more, at least the default request timeout.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<QueryModbusResponse>
+
+            QueryModbus(this ICentralSystemNode  CentralSystem,
+                        SourceRouting            Destination,
+                        UInt32                   EVSE,
+                        Int64                    Function,
+                        Int64                    Address,
+                        Int64?                   Count                 = null,
+                        IEnumerable<Int64>?      Values                = null,
+                        Int64?                   Unit                  = null,
+                        String?                  Identity              = null,
+                        String?                  Credentials           = null,
+                        Boolean?                 NewConnection         = null,
+                        TimeSpan?                QueryTimeout          = null,
+
+                        IEnumerable<KeyPair>?    SignKeys              = null,
+                        IEnumerable<SignInfo>?   SignInfos             = null,
+                        IEnumerable<Signature>?  Signatures            = null,
+
+                        Request_Id?              RequestId             = null,
+                        DateTime?                RequestTimestamp      = null,
+                        TimeSpan?                RequestTimeout        = null,
+                        EventTracking_Id?        EventTrackingId       = null,
+                        SerializationFormats?    SerializationFormat   = null,
+                        CancellationToken        CancellationToken     = default)
+
+
+                => CentralSystem.OCPP.OUT.QueryModbus(
+                       new QueryModbusRequest(
+                           Destination,
+                           EVSE,
+                           Function,
+                           Address,
+                           Count,
+                           Values,
+                           Unit,
+                           Identity,
+                           Credentials,
+                           NewConnection,
+                           QueryTimeout,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CentralSystem.NextRequestId,
+                           RequestTimestamp ?? CentralSystem.Now,
+                           RequestTimeout   ?? TimeSpan.FromTicks(Math.Max(CentralSystem.OCPP.DefaultRequestTimeout.Ticks,
+                                                                           (2 * (QueryTimeout ?? TimeSpan.FromSeconds(5)) + TimeSpan.FromSeconds(5)).Ticks)),
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CentralSystem.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region SetCPVoltage                (Destination, Voltage, VoltageError = null, ProcessingDelay = null, TransitionTime = null, ...)
 
         /// <summary>

@@ -437,6 +437,222 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region CentralSystem_QueryModbusRequest_Test()
+
+        /// <summary>
+        /// QueryModbus from the CSMS to a charging station whose meters answer
+        /// it: the request arrives as it was sent, and every property of the
+        /// answer comes back over the wire.
+        /// </summary>
+        [Test]
+        public async Task CentralSystem_QueryModbusRequest_Test()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var received   = new List<QueryModbusRequest>();
+            var signedInAs = new ModbusClient("Named", "Certificate", Identity: "3f2a9c1d0b7e6a55", Role: "ReadOnlySunSpec", Fingerprint: "7A1C", NotAfter: new DateTimeOffset(2028, 3, 31, 23, 59, 59, TimeSpan.Zero));
+            var meter      = new ModbusMeterAuthentication(true, "Accepted", "41C7", "9D2E", TLSVersion: "TLSv1.3", CipherSuite: "TLS_AES_128_GCM_SHA256");
+
+            chargingStation1!.QueryModbusProcessor = (timestamp, sender, connection, request, ct) => {
+
+                received.Add(request);
+
+                return Task.FromResult(
+                           new CS.QueryModbusResponse(
+                               request,
+                               GenericStatus.Accepted,
+                               EVSE:           request.EVSE,
+                               Unit:           1,
+                               Function:       (Byte)   request.Function,
+                               Address:        (UInt16) request.Address,
+                               Count:          (UInt16) request.Count!.Value,
+                               Transport:      "mbaps",
+                               URL:            "mbaps://10.0.0.5:802",
+                               Connection:     "New",
+                               Outcome:        "Answered",
+                               Registers:      [ 21365, 28243 ],
+                               RequestPDU:     "039C400002",
+                               ResponsePDU:    "030453756E53",
+                               SignedInAs:     signedInAs,
+                               Meter:          meter,
+                               QueryRuntime:   TimeSpan.FromMilliseconds(61.7)
+                           )
+                       );
+
+            };
+
+            try
+            {
+
+                var response = await testCSMS1!.QueryModbus(
+                                         Destination:   SourceRouting.To(chargingStation1.Id),
+                                         EVSE:          1,
+                                         Function:      3,
+                                         Address:       40000,
+                                         Count:         2,
+                                         Identity:      "3f2a9c1d0b7e6a55",
+                                         NewConnection: true,
+                                         QueryTimeout:  TimeSpan.FromSeconds(10)
+                                     );
+
+                Assert.Multiple(() => {
+
+                    Assert.That(response.Result.ResultCode,          Is.EqualTo(ResultCode.OK));
+                    Assert.That(response.Status,                     Is.EqualTo(GenericStatus.Accepted));
+                    Assert.That(response.StatusInfo,                 Is.Null);
+                    Assert.That(response.EVSE,                       Is.EqualTo(1));
+                    Assert.That(response.Unit,                       Is.EqualTo(1));
+                    Assert.That(response.Function,                   Is.EqualTo(3));
+                    Assert.That(response.Address,                    Is.EqualTo(40000));
+                    Assert.That(response.Count,                      Is.EqualTo(2));
+                    Assert.That(response.Transport,                  Is.EqualTo("mbaps"));
+                    Assert.That(response.URL,                        Is.EqualTo("mbaps://10.0.0.5:802"));
+                    Assert.That(response.Connection,                 Is.EqualTo("New"));
+                    Assert.That(response.Outcome,                    Is.EqualTo("Answered"));
+                    Assert.That(response.Registers,                  Is.EqualTo(new UInt16[] { 21365, 28243 }));
+                    Assert.That(response.RequestPDU,                 Is.EqualTo("039C400002"));
+                    Assert.That(response.ResponsePDU,                Is.EqualTo("030453756E53"));
+                    Assert.That(response.SignedInAs,                 Is.EqualTo(signedInAs));
+                    Assert.That(response.Meter,                      Is.EqualTo(meter));
+                    Assert.That(response.QueryRuntime,               Is.EqualTo(TimeSpan.FromMilliseconds(61)));
+
+                    Assert.That(received,                            Has.Count.EqualTo(1));
+                    Assert.That(received.First().EVSE,               Is.EqualTo(1));
+                    Assert.That(received.First().Function,           Is.EqualTo(3));
+                    Assert.That(received.First().Address,            Is.EqualTo(40000));
+                    Assert.That(received.First().Count,              Is.EqualTo(2));
+                    Assert.That(received.First().Values,             Is.Empty);
+                    Assert.That(received.First().Identity,           Is.EqualTo("3f2a9c1d0b7e6a55"));
+                    Assert.That(received.First().Credentials,        Is.Null);
+                    Assert.That(received.First().NewConnection,      Is.True);
+                    Assert.That(received.First().QueryTimeout,       Is.EqualTo(TimeSpan.FromSeconds(10)));
+                    Assert.That(received.First().DestinationId,      Is.EqualTo(chargingStation1.Id));
+
+                });
+
+            }
+            finally
+            {
+                chargingStation1.QueryModbusProcessor = null;
+            }
+
+        }
+
+        #endregion
+
+        #region CentralSystem_QueryModbusRequest_WithoutMeter_Test()
+
+        /// <summary>
+        /// A charging station with nothing that reads a meter answers Rejected, with
+        /// the reason code NoMeter - and nothing else.
+        /// </summary>
+        [Test]
+        public async Task CentralSystem_QueryModbusRequest_WithoutMeter_Test()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var response = await testCSMS1!.QueryModbus(
+                                     Destination:  SourceRouting.To(chargingStation1!.Id),
+                                     EVSE:         1,
+                                     Function:     3,
+                                     Address:      40000,
+                                     Count:        2
+                                 );
+
+            Assert.Multiple(() => {
+                Assert.That(response.Status,                  Is.EqualTo(GenericStatus.Rejected));
+                Assert.That(response.StatusInfo?.ReasonCode,  Is.EqualTo("NoMeter"));
+                Assert.That(response.Error,                   Is.Not.Null.And.Not.Empty);
+                Assert.That(response.EVSE,                    Is.EqualTo(1));
+                Assert.That(response.Registers,               Is.Empty);
+                Assert.That(response.Outcome,                 Is.Null);
+            });
+
+        }
+
+        #endregion
+
+        #region CentralSystem_QueryModbusRequest_OutOfRange_Test()
+
+        /// <summary>
+        /// A function Modbus does not have here, a register past 65535 and
+        /// a way of signing in nobody knows are the charging station's to refuse,
+        /// with Rejected and a reason code, and not the parser's: such a request
+        /// is read, crosses the wire and reaches whatever answers QueryModbus -
+        /// and its answer comes back, and no CALLERROR.
+        /// </summary>
+        [Test]
+        public async Task CentralSystem_QueryModbusRequest_OutOfRange_Test()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var received = new List<QueryModbusRequest>();
+
+            chargingStation1!.QueryModbusProcessor = (timestamp, sender, connection, request, ct) => {
+
+                received.Add(request);
+
+                return Task.FromResult(
+                           request.Function is not (3 or 4 or 6 or 16)
+                               ? CS.QueryModbusResponse.Rejected(request, "UnsupportedFunction", $"Function {request.Function} is none of 3, 4, 6 and 16.", request.EVSE)
+                               : CS.QueryModbusResponse.Rejected(request, "InvalidRequest",      "Out of range.",                                          request.EVSE)
+                       );
+
+            };
+
+            try
+            {
+
+                var function5 = await testCSMS1!.QueryModbus(
+                                          Destination:  SourceRouting.To(chargingStation1.Id),
+                                          EVSE:         1,
+                                          Function:     5,
+                                          Address:      0,
+                                          Values:       [ 65280 ]
+                                      );
+
+                var tooFar    = await testCSMS1!.QueryModbus(
+                                          Destination:  SourceRouting.To(chargingStation1.Id),
+                                          EVSE:         1,
+                                          Function:     16,
+                                          Address:      70000,
+                                          Values:       [ -1, 65536 ],
+                                          Credentials:  "Whatever"
+                                      );
+
+                Assert.Multiple(() => {
+
+                    Assert.That(function5.Result.ResultCode,     Is.EqualTo(ResultCode.OK));
+                    Assert.That(function5.Status,                Is.EqualTo(GenericStatus.Rejected));
+                    Assert.That(function5.StatusInfo?.ReasonCode, Is.EqualTo("UnsupportedFunction"));
+
+                    Assert.That(tooFar.Result.ResultCode,        Is.EqualTo(ResultCode.OK));
+                    Assert.That(tooFar.Status,                   Is.EqualTo(GenericStatus.Rejected));
+                    Assert.That(tooFar.StatusInfo?.ReasonCode,   Is.EqualTo("InvalidRequest"));
+
+                    Assert.That(received,                        Has.Count.EqualTo(2));
+                    Assert.That(received.Last().Address,         Is.EqualTo(70000));
+                    Assert.That(received.Last().Values,          Is.EqualTo(new Int64[] { -1, 65536 }));
+                    Assert.That(received.Last().Credentials,     Is.EqualTo("Whatever"));
+
+                });
+
+            }
+            finally
+            {
+                chargingStation1.QueryModbusProcessor = null;
+            }
+
+        }
+
+        #endregion
+
         #region CentralSystem_GetPWMValueRequest_Test()
 
         /// <summary>

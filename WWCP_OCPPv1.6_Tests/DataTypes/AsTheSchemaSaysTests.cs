@@ -377,6 +377,92 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
 
         #endregion
 
+        #region QueryModbusRequest (extension)
+
+        /// <summary>
+        /// The Modbus numbers are read as whole numbers, whatever their value:
+        /// a function, an address, a count, a value or a unit out of range is
+        /// the charge point's to refuse with UnsupportedFunction or InvalidRequest
+        /// - answers, and no CALLERROR - and so is a way of signing in nobody
+        /// knows. What is no whole number, a negative EVSE or timeout, and an
+        /// identity of more than 64 characters are requests that cannot be read.
+        /// </summary>
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "count": 2 }""",                         true)]
+        [TestCase("""{ "evse": 1, "function": 5, "address": 70000, "count": 0, "unit": 256 }""",           true)]
+        [TestCase("""{ "evse": 1, "function": 16, "address": 40094, "values": [ -1, 65536 ] }""",         true)]
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "credentials": "Whatever" }""",        true)]
+        [TestCase("""{ "evse": 0, "function": 3, "address": 40000, "timeout": 0 }""",                     true)]
+        [TestCase("""{ "function": 3, "address": 40000 }""",                                               false)]
+        [TestCase("""{ "evse": 1, "address": 40000 }""",                                                   false)]
+        [TestCase("""{ "evse": 1, "function": 3 }""",                                                      false)]
+        [TestCase("""{ "evse": -1, "function": 3, "address": 40000 }""",                                   false)]
+        [TestCase("""{ "evse": "1", "function": 3, "address": 40000 }""",                                  false)]
+        [TestCase("""{ "evse": 1, "function": 3.5, "address": 40000 }""",                                  false)]
+        [TestCase("""{ "evse": 1, "function": 16, "address": 40094, "values": [ 1.5 ] }""",               false)]
+        [TestCase("""{ "evse": 1, "function": 16, "address": 40094, "values": 1 }""",                     false)]
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "timeout": -1 }""",                    false)]
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "newConnection": "yes" }""",           false)]
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "identity": "0123456789012345678901234567890123456789012345678901234567890123" }""",  true)]
+        [TestCase("""{ "evse": 1, "function": 3, "address": 40000, "identity": "01234567890123456789012345678901234567890123456789012345678901234" }""", false)]
+        public void QueryModbusRequest_WhatIsReadAndWhatIsNot(String JSON, Boolean IsRead)
+        {
+
+            Assert.That(CS.QueryModbusRequest.TryParse(JObject.Parse(JSON), requestId, destination, NetworkPath.Empty, out var request, out var errorResponse),
+                        Is.EqualTo(IsRead),
+                        errorResponse);
+
+            if (IsRead)
+            {
+
+                var cbor = CBORValue.Parse(request!.ToCBOR().ToByteArray());
+
+                Assert.That(CS.QueryModbusRequest.TryParseCBOR(cbor, requestId, destination, NetworkPath.Empty, out var fromCBOR, out errorResponse), Is.True, errorResponse);
+                Assert.That(JToken.DeepEquals(fromCBOR!.ToJSON(), request.ToJSON()), Is.True);
+
+            }
+
+        }
+
+        #endregion
+
+        #region QueryModbusResponse (extension)
+
+        /// <summary>
+        /// What a charge point says came back is range-checked: a register is a
+        /// number from 0 to 65535, a unit, a function and an exception code one
+        /// from 0 to 255 - what is not cannot have come from a meter.
+        /// </summary>
+        [TestCase("""{ "status": "Accepted", "registers": [ 0, 65535 ], "unit": 255, "function": 3, "exceptionCode": 1 }""",  true)]
+        [TestCase("""{ "status": "Accepted", "registers": [ 65536 ] }""",                                                   false)]
+        [TestCase("""{ "status": "Accepted", "registers": [ -1 ] }""",                                                      false)]
+        [TestCase("""{ "status": "Accepted", "unit": 256 }""",                                                              false)]
+        [TestCase("""{ "status": "Accepted", "address": 65536 }""",                                                         false)]
+        [TestCase("""{ "status": "Accepted", "signedInAs": { "method": "Certificate" } }""",                                false)]
+        [TestCase("""{ "status": "Accepted", "meter": { "status": "Accepted" } }""",                                        false)]
+        [TestCase("""{ "status": "Rejected", "reasonCode": "NoMeter", "evse": 2, "error": "This station reads no meter." }""", true)]
+        public void QueryModbusResponse_WhatIsReadAndWhatIsNot(String JSON, Boolean IsRead)
+        {
+
+            var request = new CS.QueryModbusRequest(destination, 1, 3, 40000, 2);
+
+            Assert.That(CP.QueryModbusResponse.TryParse(request, JObject.Parse(JSON), destination, NetworkPath.Empty, out var response, out var errorResponse),
+                        Is.EqualTo(IsRead),
+                        errorResponse);
+
+            if (IsRead)
+            {
+
+                var cbor = CBORValue.Parse(response!.ToCBOR().ToByteArray());
+
+                Assert.That(CP.QueryModbusResponse.TryParseCBOR(request, cbor, destination, NetworkPath.Empty, out var fromCBOR, out errorResponse), Is.True, errorResponse);
+                Assert.That(JToken.DeepEquals(fromCBOR!.ToJSON(), response.ToJSON()), Is.True);
+
+            }
+
+        }
+
+        #endregion
+
     }
 
 }
