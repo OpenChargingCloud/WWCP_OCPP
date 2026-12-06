@@ -204,7 +204,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         /// <summary>
         /// A root for the name servers alone is deleted; one kept for the
-        /// meters as well loses the name servers and its marks and stays; one
+        /// grid operators as well loses the name servers and its marks and stays; one
         /// for the time servers as well goes from both, as DeleteCertificate
         /// names a certificate and not a type; one for every use is not
         /// deleted for the name servers alone, and stays.
@@ -217,7 +217,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             using var time      = Root("Time and Names CA");
 
             Import(root,     [ "dns", "dnsca-cpo" ]);
-            Import(other,    [ "dns", "dnsca-cpo", "meter" ]);
+            Import(other,    [ "dns", "dnsca-cpo", "openadr" ]);
             Import(time,     [ "dns", "nts" ]);
             Import(everyUse, null);
 
@@ -235,7 +235,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(TLSRoot(root),    Is.Null);
 
                 Assert.That(shared.Status,    Is.EqualTo(OCPPC.CertificateAnswerStatus.Accepted));
-                Assert.That(TLSRoot(other)?.Usages?.Select(usage => usage.ToString()),  Is.EqualTo(new[] { "meter" }));
+                Assert.That(TLSRoot(other)?.Usages?.Select(usage => usage.ToString()),  Is.EqualTo(new[] { "openadr" }));
 
                 Assert.That(both.Status,      Is.EqualTo(OCPPC.CertificateAnswerStatus.Accepted));
                 Assert.That(TLSRoot(time),    Is.Null);

@@ -242,6 +242,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         public static CertificateUse  NameServerRootCertificate       { get; }
             = Register("NameServerRootCertificate");
 
+        /// <summary>
+        /// Root certificate for verification of the certificates of energy
+        /// meters read over Modbus/TLS or a WebSocket (Secure Modbus, section 9.2).
+        /// </summary>
+        public static CertificateUse  EnergyMeterRootCertificate      { get; }
+            = Register("EnergyMeterRootCertificate");
+
         #endregion
 
 

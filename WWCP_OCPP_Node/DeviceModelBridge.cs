@@ -90,6 +90,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public DNSRootCertificates  DNSRootCertificates    { get; }
 
         /// <summary>
+        /// The roots for energy meters a CSMS installs, lists and deletes.
+        /// </summary>
+        public MeterRootCertificates  MeterRootCertificates  { get; }
+
+        /// <summary>
         /// What OCPP reads and changes of the SSH peers: the hosts the node
         /// keeps one SSH connection to each.
         /// </summary>
@@ -132,6 +137,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                            sentence => Node.Log.Notice(sentence, "dns", "ocpp"),
                                                            () => LegalTimeNamesOf(Node));
             this.DNSRootCertificates  = new DNSRootCertificates(Node, NamesToKeepResolving, () => LegalTimeNamesOf(Node));
+            this.MeterRootCertificates  = new MeterRootCertificates(Node);
             this.SSHPeers             = new SSHPeerDeviceModel(Node, sentence => Node.Log.Notice(sentence, "ssh", "peers", "ocpp"));
             this.Peers                = new OCPPPeerDeviceModel(Node,
                                                                 connectionId => (Node as OCPPServingNode)?.RegistrationStateOf(connectionId) switch {
@@ -215,6 +221,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 Node.AddNewInstancesSource(NTS);
                 Node.CertificateSources.Add(NTSRootCertificates);
+
+                // The roots of the meters it reads - see MeterRootCertificates.cs.
+                Node.CertificateSources.Add(MeterRootCertificates);
                 Node.AddComponent(new OCPPv2_1.ClockController(NTS));
                 Node.AddComponent(new OCPPv2_1.NTPController  (NTS));
                 FollowNTSGroups(Node);
@@ -268,6 +277,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 ChargePoint.CertificateSources.Add(NTSRootCertificates);
                 ChargePoint.AddConfigurationKeySource(NTS);
+
+                ChargePoint.CertificateSources.Add(MeterRootCertificates);
 
                 // GetLog, GetDiagnostics, UpdateFirmware and SignedUpdateFirmware,
                 // answered with the node's file transfers - see
