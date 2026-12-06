@@ -146,7 +146,17 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("MaxRefresh",              server       => RefreshOf  (server).Max),
             // Over SSH, a host key that was refused.
             ("Problem",                 server       => ProblemOf  (IsOverSSH(server) ? server["hostKeyJudgement"] : server["judgement"])),
+            // The verdict of its last TLS handshake and the root its chain ended
+            // at, as the node judged them (section 4.6 of the white paper "NTS
+            // Client Configuration"), and since when it is believed with what it
+            // showed, pinned or not - "" over SSH, where no certificate is
+            // shown and what was judged over TLS before is no longer the
+            // server's; KnownSince there reads since when its host key is
+            // believed, on a connection of its own.
+            ("CertificateStatus",       server       => IsOverSSH(server) ? "" : OptionOf(Child(server["judgement"], "outcome"), "")),
             ("CertificateFingerprint",  server       => TextOf     (server["certificate"])),
+            ("RootFingerprint",         server       => IsOverSSH(server) ? "" : TextOf  (Child(server["judgement"], "root"))),
+            ("KnownSince",              server       => DateTimeOf (IsOverSSH(server) ? Child(server["sshKnown"], "since") : Child(server["known"], "since"))),
             ("LastKeyExchange",         server       => DateTimeOf (server["lastExchange"])),
             ("Cookies",                 server       => IntegerOf  (server["cookies"])),
             // What its last key exchange agreed to, "" before one - and without

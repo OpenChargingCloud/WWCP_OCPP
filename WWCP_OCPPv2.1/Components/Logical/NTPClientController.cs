@@ -85,7 +85,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("SSHHostKeyFingerprint",       DataTypes.String,      "The SHA-256 fingerprint of the host key the server showed at its last NTS-KE handshake over SSH."),
 
             new ("Problem",                    DataTypes.Boolean,     "True while the last NTS-KE handshake with this server was refused, or its last exchange failed."),
+            new ("CertificateStatus",           DataTypes.OptionList,  "The verdict of the last TLS handshake with this server, of NTS-KE or of NTP over TLS; empty before the first one, in mode NTP and over SSH.", ValuesList: [ "Accepted", "Recorded", "Tolerated", "PinMismatch", "Untrusted", "WrongName", "NoCertificate" ]),
             new ("CertificateFingerprint",      DataTypes.String,      "The SHA-256 fingerprint of the certificate the server showed at its last NTS-KE handshake."),
+            new ("RootFingerprint",             DataTypes.String,      "The SHA-256 fingerprint of the root CA the chain of its last TLS handshake ended at; empty over SSH."),
+            new ("KnownSince",                  DataTypes.DateTime,    "Since when the server is believed with its current certificate - over SSH on a connection of its own, with its current host key."),
             new ("LastKeyExchange",             DataTypes.DateTime,    "When the last NTS-KE handshake with this server succeeded."),
             new ("Cookies",                     DataTypes.Integer,     "The number of unused NTS cookies held for this server."),
             new ("NegotiatedVersion",           DataTypes.String,      "The version of NTP the client spoke with this server at its last exchange that got an answer, v5 or v4; empty before the first one.")

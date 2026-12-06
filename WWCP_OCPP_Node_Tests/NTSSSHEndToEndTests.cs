@@ -171,6 +171,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(model.ClientValue("time-ssh", "NegotiatedVersion"),            Is.EqualTo("v4"),  "the key exchange agreed to NTPv4");
                 Assert.That(model.ClientValue("time-ssh", "Problem"),                      Is.EqualTo("false"));
                 Assert.That(model.ClientValue("time-ssh", "CertificateFingerprint"),       Is.EqualTo(""), "a certificate, over SSH");
+                Assert.That(model.ClientValue("time-ssh", "CertificateStatus"),            Is.EqualTo(""), "a verdict of TLS, over SSH");
+                Assert.That(model.ClientValue("time-ssh", "RootFingerprint"),              Is.EqualTo(""), "a root, over SSH");
+                Assert.That(model.ClientValue("time-ssh", "KnownSince"),                   Does.Match(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"), "since when its host key is believed");
 
             });
 

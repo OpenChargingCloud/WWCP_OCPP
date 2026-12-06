@@ -188,7 +188,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 // No key exchange yet.
                 Assert.That(model.ClientValue("ptb-a",    "Problem"),                 Is.EqualTo("false"));
+                Assert.That(model.ClientValue("ptb-a",    "CertificateStatus"),       Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "CertificateFingerprint"),  Is.EqualTo(""));
+                Assert.That(model.ClientValue("ptb-a",    "RootFingerprint"),         Is.EqualTo(""));
+                Assert.That(model.ClientValue("ptb-a",    "KnownSince"),              Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "LastKeyExchange"),         Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "Cookies"),                 Is.EqualTo(""));
                 Assert.That(model.ClientValue("ptb-a",    "NegotiatedVersion"),       Is.EqualTo(""));

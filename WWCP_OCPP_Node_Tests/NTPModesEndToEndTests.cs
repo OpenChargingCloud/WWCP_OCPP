@@ -347,7 +347,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         /// next check asks NTPv4 over TLS, the gateway's certificate judged as
         /// every time server's is - chained to a root the station trusts, for
         /// the name it was asked under. Versions "v5" then asks in NTPv5 behind
-        /// its length (section 6.1 of the paper), in the same mode.
+        /// its length (section 6.1 of the paper), in the same mode. The verdict
+        /// of the handshake, the root its chain ended at and since when the
+        /// gateway is believed are read as a CSMS reads them.
         /// </summary>
         [Test]
         public async Task ACSMSSwitchesATimeServerToNTPTLS()
@@ -398,6 +400,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(after.Value<Boolean>("ok"),                                Is.True,  after.ToString());
                 Assert.That(model.ClientValue("time", "Mode"),                         Is.EqualTo("NTPTLS"));
                 Assert.That(model.ClientValue("time", "ServerPort"),                   Is.EqualTo(tlsPort.ToString()));
+                Assert.That(model.ClientValue("time", "CertificateStatus"),            Is.EqualTo("Accepted"));
+                Assert.That(model.ClientValue("time", "RootFingerprint"),              Is.EqualTo(CertificateEntry.ThumbprintOf(ca)));
+                Assert.That(model.ClientValue("time", "KnownSince"),                   Does.Match(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"));
+                Assert.That(model.ClientValue("time", "Problem"),                      Is.EqualTo("false"));
 
                 Assert.That(metrics.NTPOverTLSResponsesSent,                           Is.GreaterThan(0));
                 Assert.That(metrics.NTSKEResponsesSent,                                Is.Zero,  "a key exchange");
@@ -416,7 +422,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
         /// <summary>
         /// The same gateway, without its CA among the station's roots: refused,
-        /// and never asked another way instead.
+        /// and never asked another way instead - Untrusted to a CSMS, which reads
+        /// no root it ended at and nothing it was believed with.
         /// </summary>
         [Test]
         public async Task AGatewayWhoseCertificateNoRootVouchesForIsNoTime()
@@ -452,6 +459,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                 Assert.That(after.Value<Boolean>("ok"),                                Is.False, after.ToString());
                 Assert.That(metrics.NTPOverTLSResponsesSent,                           Is.Zero);
                 Assert.That(metrics.NTPRequestsReceived,                               Is.Zero,  "asked over UDP instead");
+                Assert.That(model.ClientValue("time", "CertificateStatus"),            Is.EqualTo("Untrusted"));
+                Assert.That(model.ClientValue("time", "Problem"),                      Is.EqualTo("true"));
+                Assert.That(model.ClientValue("time", "RootFingerprint"),              Is.EqualTo(""));
+                Assert.That(model.ClientValue("time", "KnownSince"),                   Is.EqualTo(""));
             });
 
         }
