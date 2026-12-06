@@ -2359,9 +2359,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         /// <summary>
         /// Have the charge point ask a group of its time servers now, in a
-        /// round like any other - section 3.2.7 of the white paper "Secure Time
-        /// Synchronization". The outcome follows in a NotifyNetworkTimeResult
-        /// request with the same requestId.
+        /// round like any other - the white paper "Synchronization and Time
+        /// Server Tests on Demand". The outcome follows in a
+        /// NotifyNetworkTimeResult request with the same requestId.
         /// </summary>
         /// <param name="Destination">The charge point.</param>
         /// <param name="NetworkTimeRequestId">The requestId the NotifyNetworkTimeResult request will carry.</param>
@@ -2421,9 +2421,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         /// <summary>
         /// Have the charge point ask one of its time servers what a round
-        /// would ask it, step by step - section 3.2.7 of the white paper "Secure
-        /// Time Synchronization". The outcome follows in a NotifyNetworkTimeResult
-        /// request with the same requestId.
+        /// would ask it, step by step - the white paper "Synchronization and
+        /// Time Server Tests on Demand". The outcome follows in a
+        /// NotifyNetworkTimeResult request with the same requestId.
         /// </summary>
         /// <param name="Destination">The charge point.</param>
         /// <param name="NetworkTimeRequestId">The requestId the NotifyNetworkTimeResult request will carry.</param>

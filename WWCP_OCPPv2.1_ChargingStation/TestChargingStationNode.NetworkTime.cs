@@ -27,8 +27,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 {
 
     /// <summary>
-    /// SyncNetworkTime and TestTimeServer of the white paper "Secure Time
-    /// Synchronization", section 3.2.7, answered by the processors this
+    /// SyncNetworkTime and TestTimeServer of the white paper "Synchronization
+    /// and Time Server Tests on Demand", answered by the processors this
     /// station is given - see <see cref="INetworkTimeOnDemandNode"/>.
     /// </summary>
     public partial class TestChargingStationNode : INetworkTimeOnDemandNode

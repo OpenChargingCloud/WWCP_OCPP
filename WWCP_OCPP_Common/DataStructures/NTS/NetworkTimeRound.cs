@@ -30,8 +30,8 @@ namespace cloud.charging.open.protocols.OCPP
 
     /// <summary>
     /// The outcome of a round of a group of time servers that a CSMS asked for
-    /// with SyncNetworkTime: NetworkTimeRoundType of the white paper "Secure
-    /// Time Synchronization", section 3.2.7.
+    /// with SyncNetworkTime: NetworkTimeRoundType of the white paper
+    /// "Synchronization and Time Server Tests on Demand".
     /// </summary>
     /// <remarks>
     /// Durations and offsets in decimal seconds. An offset is the time of the

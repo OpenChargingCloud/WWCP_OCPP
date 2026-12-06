@@ -34,8 +34,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
     /// <summary>
     /// The TestTimeServer request: ask one server what a round would ask it,
-    /// step by step - section 3.2.7 of the white paper "Secure Time
-    /// Synchronization".
+    /// step by step - the white paper "Synchronization and Time Server Tests on
+    /// Demand".
     /// </summary>
     /// <remarks>
     /// Answered at once; the outcome of the test follows in a

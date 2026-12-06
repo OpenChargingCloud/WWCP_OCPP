@@ -30,8 +30,8 @@ namespace cloud.charging.open.protocols.OCPP
 
     /// <summary>
     /// The outcome of a test of one time server that a CSMS asked for with
-    /// TestTimeServer: TimeServerTestType of the white paper "Secure Time
-    /// Synchronization", section 3.2.7.
+    /// TestTimeServer: TimeServerTestType of the white paper "Synchronization
+    /// and Time Server Tests on Demand".
     /// </summary>
     /// <remarks>
     /// Durations and offsets in decimal seconds. An offset is the time of the

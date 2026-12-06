@@ -104,9 +104,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
         #region ARoundSaysHowManyOfItsServersAgree()
 
         /// <summary>
-        /// "agreeing" of NetworkTimeRoundType, section 3.2.7 of the white paper:
-        /// read and written where it is given, as JSON and through CBOR, and
-        /// left out where all the answers agree.
+        /// "agreeing" of NetworkTimeRoundType of the white paper
+        /// "Synchronization and Time Server Tests on Demand": read and written
+        /// where it is given, as JSON and through CBOR, and left out where all
+        /// the answers agree.
         /// </summary>
         [Test]
         public void ARoundSaysHowManyOfItsServersAgree()

@@ -45,11 +45,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 {
 
     /// <summary>
-    /// Section 3.2.7 of the white paper "Secure Time Synchronization", from the
-    /// request of the CSMS to what the station tells it: SyncNetworkTime runs a
-    /// round of the group, TestTimeServer asks one client step by step, both
-    /// are answered at once and told afterwards - and refused with a reason
-    /// where nothing could be asked.
+    /// The white paper "Synchronization and Time Server Tests on Demand", from
+    /// the request of the CSMS to what the station tells it: SyncNetworkTime
+    /// runs a round of the group, TestTimeServer asks one client step by step,
+    /// both are answered at once and told afterwards - and refused with a
+    /// reason where nothing could be asked.
     /// </summary>
     /// <remarks>
     /// Against a server of Norn's own with an SSH listener of its own, on the

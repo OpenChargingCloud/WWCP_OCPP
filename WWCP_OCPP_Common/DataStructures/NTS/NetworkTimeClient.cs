@@ -30,8 +30,8 @@ namespace cloud.charging.open.protocols.OCPP
 
     /// <summary>
     /// What one client said in a round of a group of time servers:
-    /// NetworkTimeClientType of the white paper "Secure Time Synchronization",
-    /// section 3.2.7.
+    /// NetworkTimeClientType of the white paper "Synchronization and Time
+    /// Server Tests on Demand".
     /// </summary>
     /// <remarks>
     /// Durations and offsets in decimal seconds. An offset is the time of the

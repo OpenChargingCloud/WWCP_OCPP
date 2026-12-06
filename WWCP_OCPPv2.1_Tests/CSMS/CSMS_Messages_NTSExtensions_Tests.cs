@@ -33,8 +33,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 {
 
     /// <summary>
-    /// SyncNetworkTime and TestTimeServer of the white paper "Secure Time
-    /// Synchronization", section 3.2.7, over a connection: the CSMS asks, the
+    /// SyncNetworkTime and TestTimeServer of the white paper "Synchronization
+    /// and Time Server Tests on Demand", over a connection: the CSMS asks, the
     /// station answers at once and tells the outcome afterwards in a
     /// NotifyNetworkTimeResult request carrying the CSMS's requestId.
     /// </summary>

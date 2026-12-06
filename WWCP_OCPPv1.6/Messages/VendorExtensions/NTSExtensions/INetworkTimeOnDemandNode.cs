@@ -26,7 +26,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
     /// <summary>
     /// A node of OCPP 2.1 that answers SyncNetworkTime and TestTimeServer of
-    /// the white paper "Secure Time Synchronization", section 3.2.7, with
+    /// the white paper "Synchronization and Time Server Tests on Demand", with
     /// whoever keeps its time.
     /// </summary>
     /// <remarks>

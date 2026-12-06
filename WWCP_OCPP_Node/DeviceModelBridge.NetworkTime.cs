@@ -36,8 +36,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 {
 
     /// <summary>
-    /// SyncNetworkTime and TestTimeServer of the white paper "Secure Time
-    /// Synchronization", section 3.2.7 for OCPP 2.1 and section 3.3.5 for
+    /// SyncNetworkTime and TestTimeServer of the white paper "Synchronization
+    /// and Time Server Tests on Demand", sections 3 and 4, for OCPP 2.1 and
     /// OCPP 1.6: a CSMS has the node ask a group of its time servers now, or
     /// test one of them step by step.
     /// </summary>
@@ -768,7 +768,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
     /// <summary>
     /// The reason codes of a SyncNetworkTime or TestTimeServer that asked
-    /// nobody - section 3.2.7 of the white paper "Secure Time Synchronization".
+    /// nobody - the white paper "Synchronization and Time Server Tests on
+    /// Demand".
     /// </summary>
     public static class NetworkTimeRefusals
     {

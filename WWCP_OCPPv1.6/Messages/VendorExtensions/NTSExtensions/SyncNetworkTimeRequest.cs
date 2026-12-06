@@ -34,8 +34,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
     /// <summary>
     /// The SyncNetworkTime request: ask a group of time servers now, in a round
-    /// like any other - section 3.2.7 of the white paper "Secure Time
-    /// Synchronization".
+    /// like any other - the white paper "Synchronization and Time Server Tests
+    /// on Demand".
     /// </summary>
     /// <remarks>
     /// Answered at once; the outcome of the round follows in a

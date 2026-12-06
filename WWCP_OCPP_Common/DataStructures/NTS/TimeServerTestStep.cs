@@ -30,7 +30,7 @@ namespace cloud.charging.open.protocols.OCPP
 
     /// <summary>
     /// One step of a test of a time server: TimeServerTestStepType of the white
-    /// paper "Secure Time Synchronization", section 3.2.7.
+    /// paper "Synchronization and Time Server Tests on Demand".
     /// </summary>
     /// <remarks>
     /// The stage and the level are kept as the words they are sent as, and a

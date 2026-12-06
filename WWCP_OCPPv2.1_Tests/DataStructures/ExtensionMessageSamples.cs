@@ -80,8 +80,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             { "NTSKERequest",                         $$"""{ "aeadAlgorithm": "AES_256_GCM", "customData": {{Custom}} }""" },
             { "NTSKEResponse",                        $$"""{ "serverInfos": [ { "c2sKey": "AQID", "s2cKey": "BAUG", "cookies": [ "BwgJ" ], "urls": [ "https://time.example" ], "aeadAlgorithm": "AES_256_GCM" } ], "status": "Accepted", "statusInfo": {{StatusInfo}}, "customData": {{Custom}} }""" },
 
-            // NTS: synchronization and server tests on demand (Secure Time Synchronization, section 3.2.7);
-            // the outcome of a test is in NetworkTimeResultTests, as a sample has room for one of the two
+            // NTS: SyncNetworkTime and TestTimeServer (Synchronization and Time
+            // Server Tests on Demand); the outcome of a test is in
+            // NetworkTimeResultTests, as a sample has room for one of the two
             { "SyncNetworkTimeRequest",               $$"""{ "requestId": 4711, "group": "legal", "customData": {{Custom}} }""" },
             { "SyncNetworkTimeResponse",              $$"""{ "status": "Rejected", "statusInfo": {{StatusInfo}}, "customData": {{Custom}} }""" },
             { "TestTimeServerRequest",                $$"""{ "requestId": 4712, "client": "ptb2", "customData": {{Custom}} }""" },

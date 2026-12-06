@@ -35,8 +35,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// <summary>
     /// The NotifyNetworkTimeResult request: the outcome of a round of a group of
     /// time servers, or of a test of one time server, that a central system asked for
-    /// with SyncNetworkTime or TestTimeServer - section 3.2.7 of the white paper
-    /// "Secure Time Synchronization".
+    /// with SyncNetworkTime or TestTimeServer - the white paper
+    /// "Synchronization and Time Server Tests on Demand".
     /// </summary>
     /// <remarks>
     /// Sent once, when the round or the test is over, with the requestId of
