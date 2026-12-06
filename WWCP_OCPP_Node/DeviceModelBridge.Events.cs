@@ -266,9 +266,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// A time server asked over an SSH connection of its own showed a host
         /// key that came to another verdict than the one before, or was
-        /// believed with another host key than before: the security events of
+        /// believed with another host key than before, or did not take the
+        /// station's key, or does not signal strict KEX: the security events of
         /// the Secure Time Synchronization white paper (section 3.2.6) for SSH,
-        /// each with the server and the host key it showed.
+        /// each with the server, and the host key it showed or why.
         /// </summary>
         /// <remarks>
         /// The node says it once per change of the verdict, so this does not
@@ -298,6 +299,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 case TimeServerSSHNews.HostKeyChanged:
                     TellCSMS("TimeServerHostKeyChanged",
                              $"ssh://{Hostname.Trimmed}: host key {Judgement.Previously ?? "unknown"} -> {Judgement.Shown}");
+                    break;
+
+                case TimeServerSSHNews.AuthenticationFailed:
+                    TellCSMS("TimeServerAuthenticationFailed",
+                             $"ssh://{Hostname.Trimmed}: {Judgement.Why}");
+                    break;
+
+                case TimeServerSSHNews.WeakAlgorithms:
+                    TellCSMS("InvalidSSHAlgorithms",
+                             $"ssh://{Hostname.Trimmed}: {Judgement.Why}");
                     break;
 
             }

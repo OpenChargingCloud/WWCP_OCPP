@@ -480,6 +480,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 false);
 
         /// <summary>
+        /// A time server over SSH did not take the station's key (Secure Time Synchronization, section 3.2.6).
+        /// </summary>
+        public readonly static SecurityEventType TimeServerAuthenticationFailed         = new ("TimeServerAuthenticationFailed",
+                                                                                               "A time server over SSH did not take the station's key (Secure Time Synchronization, section 3.2.6).",
+                                                                                                false);
+
+        /// <summary>
         /// A TLS handshake with a name server was refused: wrong name, untrusted chain, no certificate, or a pin mismatch with OnPinMismatch = Refuse (Secure Name Resolution, section 3.1.4).
         /// </summary>
         public readonly static SecurityEventType InvalidNameServerCertificate           = new ("InvalidNameServerCertificate",

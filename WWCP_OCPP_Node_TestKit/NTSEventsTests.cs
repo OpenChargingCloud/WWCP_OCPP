@@ -327,8 +327,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         /// The security events of a time server over an SSH connection of its
         /// own, to each version that is connected: a host key nothing vouches
         /// for is InvalidTimeServerHostKey whether it was refused or used all
-        /// the same, and a host key that changed is TimeServerHostKeyChanged -
-        /// each naming the server, and the key it showed.
+        /// the same, a host key that changed is TimeServerHostKeyChanged, a key
+        /// of the station's that was not taken is TimeServerAuthenticationFailed
+        /// and no strict KEX InvalidSSHAlgorithms - each naming the server, and
+        /// the key it showed or why.
         /// </summary>
         [Test]
         public void WhatAHostKeyOverSSHCameToIsToldAsItsSecurityEvent()
@@ -345,21 +347,26 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             station!.Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, false, false, "its host key is none it is held to"),       TimeServerSSHNews.HostKeyRefused);
             station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, false, true,  "its host key is none it is held to"),       TimeServerSSHNews.HostKeyTolerated);
             station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinB, true,  true,  "its host key is pinned",              pinA), TimeServerSSHNews.HostKeyChanged);
+            station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinA, true,  true,  "it did not take the key of this station for the login 'ntske': no"),  TimeServerSSHNews.AuthenticationFailed);
+            station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, "",   false, false, "it does not signal strict KEX, which is required against Terrapin"), TimeServerSSHNews.WeakAlgorithms);
 
             var told21 = Security(station.OCPPv2_1Node.OfflineQueue);
             var told16 = Security(station.OCPPv1_6Node.OfflineQueue);
 
             Assert.Multiple(() => {
 
-                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "InvalidTimeServerHostKey", "InvalidTimeServerHostKey", "TimeServerHostKeyChanged" }));
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "InvalidTimeServerHostKey", "InvalidTimeServerHostKey", "TimeServerHostKeyChanged", "TimeServerAuthenticationFailed", "InvalidSSHAlgorithms" }));
                 Assert.That(told16,                          Is.EqualTo(told21));
 
                 Assert.That(told21[0].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinB}, refused: its host key is none it is held to"));
                 Assert.That(told21[1].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinB}, used although nothing vouches for it: its host key is none it is held to"));
                 Assert.That(told21[2].TechInfo,              Is.EqualTo($"ssh://ptbtime3.example.invalid: host key {pinA} -> {pinB}"));
+                Assert.That(told21[3].TechInfo,              Is.EqualTo("ssh://ptbtime3.example.invalid: it did not take the key of this station for the login 'ntske': no"));
+                Assert.That(told21[4].TechInfo,              Is.EqualTo("ssh://ptbtime3.example.invalid: it does not signal strict KEX, which is required against Terrapin"));
 
                 Assert.That(OCPP21.SecurityEventType.InvalidTimeServerHostKey.IsCritical,  Is.True);
                 Assert.That(OCPP21.SecurityEventType.TimeServerHostKeyChanged.IsCritical,  Is.False);
+                Assert.That(OCPP21.SecurityEventType.TimeServerAuthenticationFailed.IsCritical,  Is.False);
 
             });
 
