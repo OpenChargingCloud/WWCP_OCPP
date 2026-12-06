@@ -103,12 +103,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// Send the queue of the node of the connection's version - see
-        /// <see cref="FlushOfflineQueueOf(OCPPVersion)"/>.
+        /// <see cref="FlushOfflineQueueOf(OCPPVersion)"/> - and ask the peer for
+        /// ResolveDNS of OCPP 2.1 again, whatever the one before knew.
         /// </summary>
         /// <param name="Connection">The connection whose peer is ready.</param>
         public override Task ReadyToSend(ConnectionEntry Connection)
+        {
 
-            => FlushOfflineQueueOf(Connection.OCPPVersion);
+            ForgetResolveDNSFallback(Connection.Id);
+
+            return FlushOfflineQueueOf(Connection.OCPPVersion);
+
+        }
 
         #endregion
 

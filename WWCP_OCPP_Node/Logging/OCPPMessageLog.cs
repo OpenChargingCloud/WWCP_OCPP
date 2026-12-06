@@ -334,7 +334,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
         /// <param name="Action">The action of a request or a SEND; null for an answer.</param>
         /// <param name="Message">The message as a JSON array - one that went as CBOR as the JSON it stands for.</param>
         /// <param name="CBOR">Whether it went over the wire as CBOR.</param>
-        public OCPPMessageLogEntry Add(OCPPMessageDirection  Direction,
+        /// <returns>The entry, or null for a message of DNS, which no OCPP message log keeps - see <see cref="IsDNS"/>.</returns>
+        public OCPPMessageLogEntry? Add(OCPPMessageDirection  Direction,
                                        OCPPMessageKind       Kind,
                                        String                OCPPVersion,
                                        String?               Peer,
@@ -355,6 +356,23 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
 
                 var now          = TimeProvider.GetUtcNow();
                 var answerFirst  = false;
+
+                // DNS over OCPP is no OCPP message of the log (white paper "DNS
+                // over OCPP", section 5.3): the names a node asks for say where
+                // it goes. Its request is remembered as DNS, for its answer.
+                if (Kind == OCPPMessageKind.Request && IsDNS(Action, Message))
+                {
+                    Remember(Direction == OCPPMessageDirection.Out ? sentRequests : receivedRequests, key, DNSAction);
+                    return null;
+                }
+
+                if (Kind is OCPPMessageKind.Response or OCPPMessageKind.RequestError && Action is null &&
+                    (Direction == OCPPMessageDirection.In ? sentRequests : receivedRequests).TryGetValue(key, out var askedFor) &&
+                    askedFor == DNSAction)
+                {
+                    (Direction == OCPPMessageDirection.In ? sentRequests : receivedRequests).TryRemove(key, out _);
+                    return null;
+                }
 
                 switch (Kind)
                 {
@@ -421,6 +439,30 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
             return entry;
 
         }
+
+        #endregion
+
+        #region IsDNS(Action, Message)
+
+        /// <summary>
+        /// What a request of DNS over OCPP is remembered as, for its answer.
+        /// </summary>
+        private const String DNSAction = "ResolveDNS";
+
+        /// <summary>
+        /// Whether a request is one of DNS over OCPP: ResolveDNS, or a
+        /// DataTransfer that carries it.
+        /// </summary>
+        /// <param name="Action">The action of the request.</param>
+        /// <param name="Message">The request as a JSON array.</param>
+        public static Boolean IsDNS(String?  Action,
+                                    JArray   Message)
+
+            => Action == DNSAction ||
+               (Action == "DataTransfer" &&
+                Message.Count > 3 &&
+                Message[3] is JObject payload &&
+                ResolveDNSWire.IsResolveDNS(payload.Value<String>("vendorId") ?? "", payload.Value<String>("messageId")));
 
         #endregion
 

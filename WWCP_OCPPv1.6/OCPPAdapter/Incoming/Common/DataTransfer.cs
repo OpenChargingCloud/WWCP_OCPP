@@ -220,6 +220,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     #endregion
 
 
+                    // ResolveDNS over DataTransfer, as OCPP 2.0.1 and 1.6 send it (white
+                    // paper "DNS over OCPP", section 3.1): answered by whoever answers
+                    // ResolveDNS, before - and never by - what answers DataTransfer.
+                    if (response is null && cloud.charging.open.protocols.OCPP.ResolveDNSWire.IsResolveDNS(request.VendorId.TextId, request.MessageId?.TextId))
+                        response = await ResolveDNSOverDataTransfer(WebSocketConnection, request, CancellationToken);
+
                     response ??= await CallProcessor(
                                            OnDataTransfer,
                                            filter => filter.Invoke(

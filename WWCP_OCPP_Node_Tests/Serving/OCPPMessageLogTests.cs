@@ -55,8 +55,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
             var bootAnswered  = log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
             var getAnswered   = log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
 
-            Assert.That(bootAnswered.Action, Is.EqualTo("BootNotification"));
-            Assert.That(getAnswered. Action, Is.EqualTo("GetVariables"));
+            Assert.That(bootAnswered?.Action, Is.EqualTo("BootNotification"));
+            Assert.That(getAnswered?. Action, Is.EqualTo("GetVariables"));
 
         }
 
@@ -83,7 +83,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
             // with the same identification is told nothing.
             var next = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
 
-            Assert.That(next.Action, Is.Null);
+            Assert.That(next?.Action, Is.Null);
 
         }
 
@@ -105,7 +105,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
             // And the request waits for its own answer.
             var answer = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "CSMS", "1", null, Result("1"));
 
-            Assert.That(answer.Action, Is.EqualTo("Heartbeat"));
+            Assert.That(answer?.Action, Is.EqualTo("Heartbeat"));
 
         }
 
@@ -125,7 +125,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
             var answer = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Response, "2.1", "test02", "7", null, Result("7"));
 
-            Assert.That(answer.Action, Is.Null);
+            Assert.That(answer!.Action, Is.Null);
 
         }
 
@@ -158,11 +158,38 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
             var log   = new OCPPMessageLog();
             var entry = log.Add(OCPPMessageDirection.In, OCPPMessageKind.Request, "2.1", "cs001", "1", "Heartbeat", Call("1", "Heartbeat"), CBOR: true);
-            var json  = entry.ToJSON();
+            var json  = entry!.ToJSON();
 
             Assert.That(json["encoding"]?.Value<String>(), Is.EqualTo("cbor"));
             Assert.That(json["message"],                   Is.InstanceOf<JArray>());
             Assert.That(json["message"]?[2]?.Value<String>(), Is.EqualTo("Heartbeat"));
+
+        }
+
+
+        /// <summary>
+        /// DNS over OCPP is no message of the log, neither ResolveDNS nor a
+        /// DataTransfer that carries it, nor their answers (white paper "DNS
+        /// over OCPP", T17) - a DataTransfer of another vendor is.
+        /// </summary>
+        [Test]
+        public void DNSOverOCPPIsNoMessageOfTheLog()
+        {
+
+            var log = new OCPPMessageLog();
+
+            var dnsData = JObject.Parse("""{ "vendorId": "cloud.charging.open.dns", "messageId": "ResolveDNS", "data": { "queries": [] } }""");
+            var other   = JObject.Parse("""{ "vendorId": "org.example", "messageId": "ResolveDNS" }""");
+
+            Assert.That(log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Request,      "2.1", "CSMS", "1", "ResolveDNS",   new JArray(2, "1", "ResolveDNS", new JObject())), Is.Null);
+            Assert.That(log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Response,     "2.1", "CSMS", "1", null,           Result("1")),                                         Is.Null);
+            Assert.That(log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Request,      "1.6", "cs1",  "2", "DataTransfer", new JArray(2, "2", "DataTransfer", dnsData)),       Is.Null);
+            Assert.That(log.Add(OCPPMessageDirection.Out, OCPPMessageKind.RequestError, "1.6", "cs1",  "2", null,           new JArray(4, "2", "SecurityError", "", new JObject())), Is.Null);
+
+            Assert.That(log.Add(OCPPMessageDirection.Out, OCPPMessageKind.Request,      "2.1", "CSMS", "3", "DataTransfer", new JArray(2, "3", "DataTransfer", other)),         Is.Not.Null);
+            Assert.That(log.Add(OCPPMessageDirection.In,  OCPPMessageKind.Response,     "2.1", "CSMS", "3", null,           Result("3"))?.Action,                                 Is.EqualTo("DataTransfer"));
+
+            Assert.That(log.Recent(10).Select(entry => entry.MessageId), Is.EqualTo(new[] { "3", "3" }));
 
         }
 
