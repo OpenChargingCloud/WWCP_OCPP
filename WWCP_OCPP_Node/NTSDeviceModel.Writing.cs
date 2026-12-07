@@ -30,6 +30,7 @@ using org.GraphDefined.Vanaheimr.Norn.Monitoring;
 
 using cloud.charging.open.protocols.OCPPv2_1;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
 
@@ -806,6 +807,36 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             }
 
+            #region The legal time by the names of its servers
+
+            // Asked before anything is made: a change after which the legal time
+            // would find fewer of its servers by name than its quorum, while it
+            // finds enough now, is refused as a whole (white paper "NTS Client
+            // Configuration", section 8); one that loses servers and keeps the
+            // quorum is made, and says which in every entry. Not asked over the
+            // connection the request came over: the node reads nothing more from
+            // it until it has answered (white paper "DNS over OCPP", section 7.2).
+            String? lostByName = null;
+
+            if (patches.TryGetValue(node.LegalTime.Id, out var legalPatch))
+            {
+
+                var loss = await node.LegalTimeServersAfterAsync(legalPatch, CancellationToken, AnsweringOver(Change)).ConfigureAwait(false);
+
+                if (loss.Refusal is String refusal)
+                {
+                    Refuse(Change, Change, Results, false, QuorumLost, Shortened(refusal));
+                    return;
+                }
+
+                lostByName = loss.Note is String note
+                                 ? Shortened(note)
+                                 : null;
+
+            }
+
+            #endregion
+
             var origin    = ChangeOrigin.OCPP(SenderOf(Change));
             var elsewhere = false;
 
@@ -938,8 +969,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             #endregion
 
+            if (lostByName is not null)
+                log?.Invoke($"A CSMS changed the time servers of this charging station (by {origin}), and the legal time loses servers by name: {lostByName}");
+
             foreach (var item in Change)
-                Results[item.Index] = Result(item.Entry, SetVariableStatus.Accepted);
+                Results[item.Index] = lostByName is null
+                                          ? Result(item.Entry, SetVariableStatus.Accepted)
+                                          : Result(item.Entry, SetVariableStatus.Accepted, TimeServersLost, lostByName);
 
         }
 
@@ -1333,6 +1369,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
             => Change.FirstOrDefault()?.Entry.Request?.NetworkPath is { Length: > 0 } path
                    ? path.Source.ToString()
                    : "CSMS";
+
+        #endregion
+
+        #region (private static) AnsweringOver(Change)
+
+        /// <summary>
+        /// The node the request of a change came from directly: the last hop of
+        /// its network path; null for a request that came by no path at all.
+        /// </summary>
+        private static NetworkingNode_Id? AnsweringOver(IReadOnlyList<Item> Change)
+
+            => Change.FirstOrDefault()?.Entry.Request?.NetworkPath is { Length: > 0 } path
+                   ? path.Last
+                   : null;
 
         #endregion
 
