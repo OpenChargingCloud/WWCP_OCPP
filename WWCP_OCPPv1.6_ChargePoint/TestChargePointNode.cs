@@ -769,6 +769,28 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         public Func<ResetRequest, CancellationToken, Task<ResetResponse?>>?  OnResetByOwner  { get; set; }
 
+        /// <summary>
+        /// Answers a RemoteStartTransaction - the owner of this node has the
+        /// sessions and the transactions, and starts one of its own - or null
+        /// to leave it to this node, which starts nothing by itself.
+        /// </summary>
+        public Func<RemoteStartTransactionRequest, CancellationToken, Task<RemoteStartTransactionResponse?>>?  OnRemoteStartTransactionByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a RemoteStopTransaction - the owner of this node knows which
+        /// of its transactions that is, and ends it - or null to leave it to
+        /// this node, which has none to stop.
+        /// </summary>
+        public Func<RemoteStopTransactionRequest, CancellationToken, Task<RemoteStopTransactionResponse?>>?  OnRemoteStopTransactionByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a DataTransfer before this node does - the owner of this node
+        /// knows the vendor extensions it speaks, such as the web payments of
+        /// cloud.charging.open - or null where it knows none, and this node
+        /// answers as it always has.
+        /// </summary>
+        public Func<DataTransferRequest, CancellationToken, Task<DataTransferResponse?>>?  OnDataTransferByOwner  { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -1457,6 +1479,50 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
+            #region OnRemoteStartTransaction / OnRemoteStopTransaction
+
+            OCPP.IN.OnRemoteStartTransaction += async (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       cancellationToken) => {
+
+                // The owner's to answer, where it has an answer: its sessions
+                // are the ones that charge.
+                if (OnRemoteStartTransactionByOwner is Func<RemoteStartTransactionRequest, CancellationToken, Task<RemoteStartTransactionResponse?>> owner &&
+                    await owner(request, cancellationToken) is RemoteStartTransactionResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming RemoteStartTransaction for connector '{request.ConnectorId?.ToString() ?? "-"}' rejected: nothing here starts by itself.");
+
+                return new RemoteStartTransactionResponse(
+                           request,
+                           RemoteStartStopStatus.Rejected
+                       );
+
+            };
+
+            OCPP.IN.OnRemoteStopTransaction += async (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      cancellationToken) => {
+
+                if (OnRemoteStopTransactionByOwner is Func<RemoteStopTransactionRequest, CancellationToken, Task<RemoteStopTransactionResponse?>> owner &&
+                    await owner(request, cancellationToken) is RemoteStopTransactionResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming RemoteStopTransaction of transaction '{request.TransactionId}' rejected: there is none here.");
+
+                return new RemoteStopTransactionResponse(
+                           request,
+                           RemoteStartStopStatus.Rejected
+                       );
+
+            };
+
+            #endregion
+
             #region OnChangeAvailability
 
             OCPP.IN.OnChangeAvailability += (timestamp,
@@ -2111,6 +2177,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                              connection,
                                              request,
                                              cancellationToken) => {
+
+                // The owner's to answer, where it knows the vendor extension.
+                if (OnDataTransferByOwner is Func<DataTransferRequest, CancellationToken, Task<DataTransferResponse?>> owner &&
+                    await owner(request, cancellationToken) is DataTransferResponse answered)
+                    return answered;
 
                 #region Send OnDataTransferRequest event
 
