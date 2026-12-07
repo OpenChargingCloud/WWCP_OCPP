@@ -176,8 +176,24 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("NtpSource",           (node, instance) => "manual"),
             ("TimeAdjustmentReportingThreshold",
                                     (node, instance) => SecondsOf(node.NTSGroupOf(NTSGroup.LegalId)?.OffsetReportingThreshold)),
-            ("TimeSource",          (node, instance) => node.NTSEnabled ? "NTP,RealTimeClock" : "RealTimeClock")
+            ("TimeSource",          (node, instance) => node.NTSEnabled ? "NTP,RealTimeClock" : "RealTimeClock"),
+            // The local time the node shows, from its time zone or set by hand;
+            // "" for each where nothing is set, and the machine's own is shown.
+            ("NextTimeOffsetTransitionDateTime",
+                                    (node, instance) => DateTimeOf(node.LocalTimeNow.NextTransition)),
+            ("TimeOffset",          (node, instance) => instance is null
+                                                            ? OffsetOf(node.LocalTimeNow.Offset)
+                                                            : String.Equals(instance, NextTransitionInstance, StringComparison.OrdinalIgnoreCase)
+                                                                  ? OffsetOf(node.LocalTimeNow.NextOffset)
+                                                                  : null),
+            ("TimeZone",            (node, instance) => node.LocalTimeNow.TimeZone ?? "")
         ];
+
+        /// <summary>
+        /// The instance of ClockCtrlr.TimeOffset that is the offset after the
+        /// next transition.
+        /// </summary>
+        private const String NextTransitionInstance = "NextTransition";
 
         private static readonly Dictionary<String, Func<WWCPNode, String>> controllerVariableNamed
             = controllerVariables.ToDictionary(variable => variable.Name, variable => variable.Value, StringComparer.OrdinalIgnoreCase);
@@ -597,6 +613,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// A point in time as OCPP 2.x writes one, or "" for none.
         /// </summary>
+        private static String OffsetOf(TimeSpan? Offset)
+
+            => Offset.HasValue
+                   ? LocalTimeConfiguration.OffsetText(Offset.Value)
+                   : "";
+
         private static String DateTimeOf(DateTimeOffset? At)
 
             => At.HasValue

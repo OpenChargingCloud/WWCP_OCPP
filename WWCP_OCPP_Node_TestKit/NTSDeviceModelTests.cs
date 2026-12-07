@@ -272,7 +272,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(model.GroupValue     ("grid",    "Enabled"),         Is.Null);
                 Assert.That(model.GroupValue     ("legal",   "NoSuchVariable"),  Is.Null);
                 Assert.That(model.ControllerValue("ClientGroups"),               Is.Null, "the controller's own, from the groups");
-                Assert.That(model.ClockValue     ("TimeZone"),                   Is.Null);
+                Assert.That(model.ClockValue     ("NoSuchVariable"),             Is.Null);
+                Assert.That(model.ClockValue     ("TimeOffset", "Previous"),     Is.Null, "an instance TimeOffset does not have");
                 Assert.That(model.ClockValue     ("NtpServerUri", "first"),      Is.Null);
             });
 

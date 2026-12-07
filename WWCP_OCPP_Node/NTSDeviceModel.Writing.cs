@@ -119,7 +119,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         ];
 
         private static readonly String[] writableClockVariables = [
-            "NtpServerUri", "TimeAdjustmentReportingThreshold", "TimeSource"
+            "NtpServerUri", "TimeAdjustmentReportingThreshold", "TimeSource",
+            "NextTimeOffsetTransitionDateTime", "TimeOffset", "TimeZone"
         ];
 
         /// <summary>
@@ -772,11 +773,37 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             #endregion
 
+            #region ClockCtrlr's local time: worked out first, saved after the time servers
+
+            var localTime = Change.Where(item => item.Kind == Kind.LocalTime).ToArray();
+
+            if (localTime.Length > 0)
+            {
+
+                var section = node.LocalTime.ToJSON();
+
+                foreach (var item in localTime)
+                    if (!TryLocalTime(section, item, out var refusal))
+                    {
+                        Refuse(Change, [ item ], Results, Atomic, "InvalidValue", refusal);
+                        return;
+                    }
+
+            }
+
+            #endregion
+
             if (add.Count == 0 && remove.Count == 0 && patches.Count == 0)
             {
+
+                if (localTime.Length > 0 && !TrySaveLocalTime(Change, localTime, Results, Atomic))
+                    return;
+
                 foreach (var item in Change)
                     Results[item.Index] = Result(item.Entry, SetVariableStatus.Accepted);
+
                 return;
+
             }
 
             var origin    = ChangeOrigin.OCPP(SenderOf(Change));
@@ -869,6 +896,22 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             #endregion
 
+            #region The local time, once the time servers are changed
+
+            // Only the file can refuse it now: whatever else the change made is
+            // in effect, and only its entries say that they are not.
+            if (localTime.Length > 0 && !TrySaveLocalTime(Change, localTime, Results, false))
+            {
+
+                foreach (var item in Change.Where(item => item.Kind != Kind.LocalTime))
+                    Results[item.Index] = Result(item.Entry, SetVariableStatus.Accepted);
+
+                return;
+
+            }
+
+            #endregion
+
             #region Groups taken away last
 
             foreach (var id in remove)
@@ -897,6 +940,165 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             foreach (var item in Change)
                 Results[item.Index] = Result(item.Entry, SetVariableStatus.Accepted);
+
+        }
+
+        #endregion
+
+        #region (private) TryLocalTime(Section, Item, out Refusal)
+
+        /// <summary>
+        /// Write an entry of ClockCtrlr's local time into the "localTime"
+        /// section as the entries before it left it, or say why it cannot be.
+        /// </summary>
+        /// <remarks>
+        /// A time zone says what the offsets are: TimeZone set drops the offsets
+        /// set by hand, and an offset or a transition written while there is a
+        /// time zone is taken where it says what the zone says, and refused
+        /// otherwise. TimeZone "" leaves the offsets to be set by hand.
+        /// </remarks>
+        private Boolean TryLocalTime(JObject                               Section,
+                                     Item                                  Item,
+                                     [NotNullWhen(false)] out String?      Refusal)
+        {
+
+            Refusal = null;
+
+            var key = Item.Is("TimeZone")                          ? "timeZone"
+                    : Item.Is("NextTimeOffsetTransitionDateTime")  ? "nextTransition"
+                    : Item.Entry.Variable.Instance is not null     ? "nextOffset"
+                    :                                                "offset";
+
+            if (key == "timeZone")
+            {
+
+                if (Item.Value.Length == 0)
+                    Section.Remove("timeZone");
+
+                else
+                {
+                    Section.RemoveAll();
+                    Section["timeZone"] = Item.Value;
+                }
+
+            }
+
+            else if (Section["timeZone"] is not null)
+            {
+
+                if (!LocalTimeConfiguration.TryParse(Section, out var zoned, out var error))
+                {
+                    Refusal = $"'{Where(Item.Entry)}': {error}";
+                    return false;
+                }
+
+                var state = zoned.At(node.TimeProvider.GetUtcNow());
+
+                var says  = key switch {
+                                "offset"      => OffsetOf  (state.Offset),
+                                "nextOffset"  => OffsetOf  (state.NextOffset),
+                                _             => DateTimeOf(state.NextTransition)
+                            };
+
+                if (!SameLocalTime(key, Item.Value, says))
+                {
+                    Refusal = $"'{Where(Item.Entry)}' follows ClockCtrlr.TimeZone \"{zoned.TimeZone}\", which says \"{says}\": empty TimeZone to set it by hand!";
+                    return false;
+                }
+
+                return true;
+
+            }
+
+            else if (Item.Value.Length == 0)
+                Section.Remove(key);
+
+            else
+                Section[key] = Item.Value;
+
+            if (!LocalTimeConfiguration.TryParse(Section, out _, out var problem))
+            {
+                Refusal = $"'{Where(Item.Entry)}': {problem}";
+                return false;
+            }
+
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private) TrySaveLocalTime(Change, LocalTime, Results, Atomic)
+
+        /// <summary>
+        /// Put the entries of ClockCtrlr's local time into the node, worked out
+        /// again from the section as the node holds it when nothing else can
+        /// change it - or say for each why not.
+        /// </summary>
+        private Boolean TrySaveLocalTime(IReadOnlyList<Item>   Change,
+                                         IReadOnlyList<Item>   LocalTime,
+                                         SetVariableResult?[]  Results,
+                                         Boolean               Atomic)
+        {
+
+            String? refusal = null;
+            Item?   causing = null;
+
+            if (node.TryUpdateLocalTime(now => {
+
+                                            foreach (var item in LocalTime)
+                                                if (!TryLocalTime(now, item, out refusal))
+                                                {
+                                                    causing = item;
+                                                    return null;
+                                                }
+
+                                            return now;
+
+                                        },
+                                        out var error,
+                                        out var notSaved,
+                                        ChangeOrigin.OCPP(SenderOf(Change))) &&
+                refusal is null)
+            {
+                return true;
+            }
+
+            if (refusal is not null)
+                Refuse(Atomic ? Change : LocalTime, [ causing! ], Results, Atomic, "InvalidValue", refusal);
+
+            else
+                Refuse(Atomic ? Change : LocalTime, LocalTime, Results, Atomic, notSaved ? "InternalError" : "InvalidValue",
+                       notSaved ? $"The local time could not be saved: {error}" : error!);
+
+            return false;
+
+        }
+
+        #endregion
+
+        #region (private static) SameLocalTime(Key, Sent, Says)
+
+        /// <summary>
+        /// Whether a value sent for the local time says what the time zone says:
+        /// the same offset, or the same moment, however it is written.
+        /// </summary>
+        private static Boolean SameLocalTime(String  Key,
+                                             String  Sent,
+                                             String  Says)
+        {
+
+            if (Sent.Length == 0 || Says.Length == 0)
+                return Sent.Length == 0 && Says.Length == 0;
+
+            if (Key == "nextTransition")
+                return DateTimeOffset.TryParse(Sent, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var sent) &&
+                       DateTimeOffset.TryParse(Says, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var says) &&
+                       sent == says;
+
+            return LocalTimeConfiguration.TryParseOffset(Sent, out var sentOffset) &&
+                   LocalTimeConfiguration.TryParseOffset(Says, out var saysOffset) &&
+                   sentOffset == saysOffset;
 
         }
 
@@ -971,6 +1173,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 ClockController
                     when String.Equals(name, "TimeSource", StringComparison.OrdinalIgnoreCase)
                     => new Item(Index, Entry, Kind.TimeSource, null, null, name, value, null, false),
+
+                ClockController
+                    when String.Equals(name, "TimeZone",                          StringComparison.OrdinalIgnoreCase) ||
+                         String.Equals(name, "NextTimeOffsetTransitionDateTime",  StringComparison.OrdinalIgnoreCase) ||
+                         String.Equals(name, "TimeOffset",                        StringComparison.OrdinalIgnoreCase) &&
+                         (Entry.Variable.Instance is null || String.Equals(Entry.Variable.Instance, NextTransitionInstance, StringComparison.OrdinalIgnoreCase))
+                    => new Item(Index, Entry, Kind.LocalTime, null, null, name, value, null, false),
 
                 _ => null
 
@@ -1307,7 +1516,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             Client,
             NtpServerUri,
             ReportingThreshold,
-            TimeSource
+            TimeSource,
+            LocalTime
         }
 
         /// <summary>
@@ -1332,7 +1542,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// The same variable of the same thing: set twice in one request.
             /// </summary>
             public String Key
-                => $"{Kind}/{Group?.ToLowerInvariant()}/{Client?.ToLowerInvariant()}/{Name.ToLowerInvariant()}/{Position}";
+                => $"{Kind}/{Group?.ToLowerInvariant()}/{Client?.ToLowerInvariant()}/{Name.ToLowerInvariant()}/{Position}/{Entry.Variable.Instance?.ToLowerInvariant()}";
 
         }
 

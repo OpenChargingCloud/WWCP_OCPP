@@ -29,6 +29,7 @@ using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.SecureShell;
+using cloud.charging.open.protocols.WWCP.Node.Configuration;
 
 using cloud.charging.open.protocols.OCPP.Node;
 
@@ -1219,6 +1220,115 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region TheLocalTimeIsSetByHand_OrByItsTimeZone()
+
+        /// <summary>
+        /// ClockCtrlr's TimeZone, TimeOffset - and its instance NextTransition -
+        /// and NextTimeOffsetTransitionDateTime are the node's local time: ""
+        /// where nothing is set; by hand, each entry of independent requests
+        /// finding what the one before left; a time zone drops the offsets, and
+        /// says them from then on - an offset written beside it is taken where
+        /// it says the same and refused otherwise, until TimeZone is emptied.
+        /// </summary>
+        [Test]
+        public async Task TheLocalTimeIsSetByHand_OrByItsTimeZone()
+        {
+
+            String?[] Read()
+                => [ model.ClockValue("TimeZone"), model.ClockValue("TimeOffset"), model.ClockValue("TimeOffset", "NextTransition"),
+                     model.ClockValue("NextTimeOffsetTransitionDateTime") ];
+
+            var nothingSet  = Read();
+
+            var byHand      = await Set(null,
+                                        Clock(null,             "+05:30",                "TimeOffset"),
+                                        Clock("NextTransition", "+06:00",                "TimeOffset"),
+                                        Clock(null,             "2030-01-01T00:00:00Z",  "NextTimeOffsetTransitionDateTime"));
+
+            var byHandRead  = Read();
+            var byHandDisk  = LocalTimeOnDisk();
+
+            var zone        = await Set(null, Clock(null, "Asia/Singapore", "TimeZone"));
+
+            var zoneRead    = Read();
+            var zoneDisk    = LocalTimeOnDisk();
+
+            var same        = await Set(null, Clock(null, "+08:00", "TimeOffset"));
+            var other       = await Set(null, Clock(null, "+09:00", "TimeOffset"));
+            var transition  = await Set(null, Clock(null, "2030-01-01T00:00:00Z", "NextTimeOffsetTransitionDateTime"));
+
+            var back        = await Set(OCPP21.DataConsistencyModel.ACID,
+                                        Clock(null, "",       "TimeZone"),
+                                        Clock(null, "+02:00", "TimeOffset"));
+
+            var backRead    = Read();
+
+            Assert.Multiple(() => {
+
+                Assert.That(nothingSet,                     Is.EqualTo(new[] { "", "", "", "" }), "nothing set reads empty");
+
+                Assert.That(StatusesOf(byHand),             Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted), String.Join(" | ", byHand.Select(result => result.AttributeStatusInfo?.AdditionalInfo)));
+                Assert.That(byHandRead,                     Is.EqualTo(new[] { "", "+05:30", "+06:00", "2030-01-01T00:00:00.000Z" }));
+                Assert.That(byHandDisk?.ToString(Newtonsoft.Json.Formatting.None),
+                                                            Is.EqualTo("""{"offset":"+05:30","nextOffset":"+06:00","nextTransition":"2030-01-01T00:00:00Z"}"""));
+
+                Assert.That(zone.Single().AttributeStatus,  Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(zoneRead,                       Is.EqualTo(new[] { "Asia/Singapore", "+08:00", "", "" }), "the zone says the offsets, and has no transition");
+                Assert.That(zoneDisk?.ToString(Newtonsoft.Json.Formatting.None),
+                                                            Is.EqualTo("""{"timeZone":"Asia/Singapore"}"""), "the offsets by hand were dropped");
+
+                Assert.That(same.      Single().AttributeStatus,                 Is.EqualTo(OCPP21.SetVariableStatus.Accepted), "what the zone says");
+                Assert.That(other.     Single().AttributeStatus,                 Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(other.     Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("follows ClockCtrlr.TimeZone \"Asia/Singapore\"").And.Contain("+08:00"));
+                Assert.That(transition.Single().AttributeStatus,                 Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+
+                Assert.That(StatusesOf(back),               Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted), "emptied first, then by hand");
+                Assert.That(backRead,                       Is.EqualTo(new[] { "", "+02:00", "", "" }));
+                Assert.That(station!.Node.LocalTime,        Is.EqualTo(new LocalTimeConfiguration(Offset: TimeSpan.FromHours(2))));
+
+            });
+
+        }
+
+        #endregion
+
+        #region WhatIsNoLocalTime_IsRefused()
+
+        /// <summary>
+        /// An offset out of range, a zone the machine does not know - and, with
+        /// ACID, what came with it is rolled back - leave the local time as it
+        /// was.
+        /// </summary>
+        [Test]
+        public async Task WhatIsNoLocalTime_IsRefused()
+        {
+
+            var tooFar   = await Set(null, Clock(null, "+15:00", "TimeOffset"));
+            var noZone   = await Set(null, Clock(null, "Mars/Olympus_Mons", "TimeZone"));
+            var windows  = await Set(null, Clock(null, "W. Europe Standard Time", "TimeZone"));
+
+            var both     = await Set(OCPP21.DataConsistencyModel.ACID,
+                                     Clock(null, "+01:00",            "TimeOffset"),
+                                     Clock(null, "Mars/Olympus_Mons", "TimeZone"));
+
+            Assert.Multiple(() => {
+
+                Assert.That(tooFar. Single().AttributeStatus,                    Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(tooFar. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("\"-12:00\" to \"+14:00\""));
+                Assert.That(noZone. Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("no time zone this machine knows"));
+                Assert.That(windows.Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("Europe/Berlin"), "the IANA name it means");
+
+                Assert.That(StatusesOf(both),               Is.EqualTo(new[] { OCPP21.SetVariableStatus.Rolledback, OCPP21.SetVariableStatus.Rejected }));
+
+                Assert.That(station!.Node.LocalTime.IsEmpty, Is.True, "something was set");
+                Assert.That(LocalTimeOnDisk(),               Is.Null, "something was written");
+
+            });
+
+        }
+
+        #endregion
+
         #region TheReportingThresholdIsTheLegalGroups()
 
         /// <summary>
@@ -1399,6 +1509,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "DateTime"),         Is.EqualTo(OCPP21.MutabilityTypes.ReadOnly));
                 Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "TimeSource"),       Is.EqualTo(OCPP21.MutabilityTypes.ReadWrite));
                 Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "TimeAdjustmentReportingThreshold"),  Is.EqualTo(OCPP21.MutabilityTypes.ReadWrite));
+                Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "TimeZone"),         Is.EqualTo(OCPP21.MutabilityTypes.ReadWrite));
+                Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "TimeOffset"),       Is.EqualTo(OCPP21.MutabilityTypes.ReadWrite));
+                Assert.That(MutabilityOf(node, "ClockCtrlr",                null,     "NextTimeOffsetTransitionDateTime"),  Is.EqualTo(OCPP21.MutabilityTypes.ReadWrite));
             });
 
         }
@@ -1469,6 +1582,17 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                                                    (name, evse) => node.GetComponentConfigs(name, evse)).Single();
 
         }
+
+        #endregion
+
+        #region (private) LocalTimeOnDisk()
+
+        /// <summary>
+        /// The section "localTime" as the configuration file says it now.
+        /// </summary>
+        private JObject? LocalTimeOnDisk()
+
+            => JObject.Parse(File.ReadAllText(station!.Node.ConfigFile.Path))[LocalTimeConfiguration.SectionName] as JObject;
 
         #endregion
 
