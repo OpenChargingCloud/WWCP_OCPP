@@ -92,6 +92,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                    ActionPermission.Needs  ("InstallCertificate",      "certificates:edit"),
                    ActionPermission.Needs  ("DeleteCertificate",       "certificates:edit"),
                    ActionPermission.Needs  ("CertificateSigned",       "certificates:edit"),
+                   ActionPermission.Needs  ("EnrollCertificate",       "certificates:edit"),
 
                    ActionPermission.Needs  ("GetLog",                  "log:read"),
                    ActionPermission.Needs  ("GetDiagnostics",          "log:read"),

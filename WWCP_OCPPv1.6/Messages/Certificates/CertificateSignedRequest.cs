@@ -63,6 +63,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
         /// </summary>
         public CertificateChain  CertificateChain    { get; }
 
+        /// <summary>
+        /// The id of the EnrollCertificate request this answers, where it answers one
+        /// (white paper "Certificate Enrollment over OCPP", section 7.1).
+        /// </summary>
+        [Optional]
+        public Int32?   SignCertificateRequestId    { get; }
+
+        /// <summary>
+        /// The certificate type, e.g. ModbusTLSClientCertificate; null for the
+        /// charge point's own certificate, as without the field.
+        /// </summary>
+        [Optional]
+        public String?  CertificateType             { get; }
+
         #endregion
 
         #region Constructor(s)
@@ -86,6 +100,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
         /// <param name="NetworkPath">The network path of the request.</param>
         /// <param name="SerializationFormat">The optional serialization format for this request.</param>
         /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        /// <param name="SignCertificateRequestId">The id of the EnrollCertificate request this answers.</param>
+        /// <param name="CertificateType">The certificate type; null for the charge point's own certificate.</param>
         public CertificateSignedRequest(SourceRouting            Destination,
                                         CertificateChain         CertificateChain,
 
@@ -101,7 +117,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                                         EventTracking_Id?        EventTrackingId       = null,
                                         NetworkPath?             NetworkPath           = null,
                                         SerializationFormats?    SerializationFormat   = null,
-                                        CancellationToken        CancellationToken     = default)
+                                        CancellationToken        CancellationToken     = default,
+                                        Int32?                   SignCertificateRequestId   = null,
+                                        String?                  CertificateType            = null)
 
             : base(Destination,
                    nameof(CertificateSignedRequest)[..^7],
@@ -123,11 +141,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
         {
 
             this.CertificateChain = CertificateChain;
+            this.SignCertificateRequestId = SignCertificateRequestId;
+            this.CertificateType = CertificateType?.Trim() is { Length: > 0 } certificateType ? certificateType : null;
 
             unchecked
             {
 
-                hashCode = this.CertificateChain.GetHashCode() * 3 ^
+                hashCode = this.CertificateChain.GetHashCode() * 7 ^
+                          (this.SignCertificateRequestId?.GetHashCode() ?? 0) * 5 ^
+                          (this.CertificateType?.GetHashCode() ?? 0) * 3 ^
                            base.                 GetHashCode();
 
             }
@@ -263,6 +285,34 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
                 #endregion
 
+                #region RequestId, CertificateType    [optional]
+
+                if (JSON.ParseOptional("requestId",
+                                       "EnrollCertificate request identification",
+                                       out Int32? enrollCertificateRequestId,
+                                       out ErrorResponse))
+                {
+                    if (ErrorResponse is not null)
+                        return false;
+                }
+
+                String? certificateType = null;
+
+                if (JSON["certificateType"] is JToken certificateTypeToken && certificateTypeToken.Type != JTokenType.Null)
+                {
+
+                    if (certificateTypeToken.Type != JTokenType.String)
+                    {
+                        ErrorResponse = "The certificate type is not a text!";
+                        return false;
+                    }
+
+                    certificateType = certificateTypeToken.Value<String>();
+
+                }
+
+                #endregion
+
                 #region Signatures          [optional, OCPP_CSE]
 
                 if (JSON.ParseOptionalHashSet("signatures",
@@ -307,7 +357,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                                                RequestTimestamp,
                                                RequestTimeout,
                                                EventTrackingId,
-                                               NetworkPath
+                                               NetworkPath,
+                                               SignCertificateRequestId: enrollCertificateRequestId,
+                                               CertificateType: certificateType
 
                                            );
 
@@ -345,6 +397,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
             var json = JSONObject.Create(
 
                                  new JProperty("certificateChain",   CertificateChain.ToString()),
+
+                           SignCertificateRequestId.HasValue
+                               ? new JProperty("requestId",         SignCertificateRequestId.Value)
+                               : null,
+
+                           CertificateType is not null
+                               ? new JProperty("certificateType",   CertificateType)
+                               : null,
 
                            Signatures.Any()
                                ? new JProperty("signatures",         new JArray(Signatures.Select(signature => signature.ToJSON(CustomSignatureSerializer,
@@ -419,6 +479,43 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                     return false;
                 }
 
+                Int32? enrollCertificateRequestId = null;
+
+                if (CBOR.ParseOptionalInt64("requestId",
+                                            "EnrollCertificate request identification",
+                                            out var requestIdNumber,
+                                            out ErrorResponse))
+                {
+
+                    if (ErrorResponse is not null)
+                        return false;
+
+                    if (requestIdNumber is Int64 requestIdValue)
+                    {
+
+                        if (requestIdValue < Int32.MinValue || requestIdValue > Int32.MaxValue)
+                        {
+                            ErrorResponse = $"Invalid EnrollCertificate request identification '{requestIdValue}'!";
+                            return false;
+                        }
+
+                        enrollCertificateRequestId = (Int32) requestIdValue;
+
+                    }
+
+                }
+
+                if (ErrorResponse is not null)
+                    return false;
+
+                CBOR.ParseOptionalText("certificateType",
+                                       "certificate type",
+                                       out var certificateType,
+                                       out ErrorResponse);
+
+                if (ErrorResponse is not null)
+                    return false;
+
                 CBOR.ParseOptionalList<Signature>("signatures",
                                                "cryptographic signatures",
                                                OCPPCBORExtensions.TryParseSignature,
@@ -453,7 +550,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                                                RequestTimestamp,
                                                RequestTimeout,
                                                EventTrackingId,
-                                               NetworkPath
+                                               NetworkPath,
+                                               SignCertificateRequestId: enrollCertificateRequestId,
+                                               CertificateType: certificateType
 
                                            );
 
@@ -488,6 +587,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
             var cbor = OCPPCBORExtensions.Map(
                            ("certificateChain",          CBORValue.FromText(CertificateChain.ToString())),
+                           ("requestId",                 OCPPCBORExtensions.Int(SignCertificateRequestId)),
+                           ("certificateType",           OCPPCBORExtensions.Text(CertificateType)),
                            ("signatures",               OCPPCBORExtensions.Array(Signatures, s => s.ToCBOR())),
                            ("customData",                CustomData?.ToCBOR())
                        );
@@ -572,6 +673,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
             => CertificateSignedRequest is not null &&
 
                CertificateChain.Equals(CertificateSignedRequest.CertificateChain) &&
+               SignCertificateRequestId == CertificateSignedRequest.SignCertificateRequestId &&
+               String.Equals(CertificateType, CertificateSignedRequest.CertificateType, StringComparison.Ordinal) &&
 
                base.     GenericEquals(CertificateSignedRequest);
 

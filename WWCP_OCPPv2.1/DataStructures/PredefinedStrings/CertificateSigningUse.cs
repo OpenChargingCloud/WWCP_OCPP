@@ -218,6 +218,69 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public static CertificateSigningUse  V2G20Certificate              { get; }
             = Register("V2G20Certificate");
 
+        /// <summary>
+        /// A client certificate with a SunSpec role, shown to the meters read over
+        /// Modbus/TLS (white paper "Certificate Enrollment over OCPP", section 5.1).
+        /// </summary>
+        public static CertificateSigningUse  ModbusTLSClientCertificate        { get; }
+            = Register("ModbusTLSClientCertificate");
+
+        /// <summary>
+        /// A client certificate shown to another service ("Certificate Enrollment
+        /// over OCPP", section 5.1).
+        /// </summary>
+        public static CertificateSigningUse  ClientCertificate                 { get; }
+            = Register("ClientCertificate");
+
+        /// <summary>
+        /// A certificate of one of the node's servers, e.g. the WebSocket server of a
+        /// Local Controller ("Certificate Enrollment over OCPP", section 5.1).
+        /// </summary>
+        public static CertificateSigningUse  ServerCertificate                 { get; }
+            = Register("ServerCertificate");
+
+        /// <summary>
+        /// A certificate of a key for ECDH-ES of end-to-end confidentiality (white
+        /// paper "EVQI Transport", section 6.8).
+        /// </summary>
+        public static CertificateSigningUse  KeyAgreementCertificate           { get; }
+            = Register("KeyAgreementCertificate");
+
+        /// <summary>
+        /// An SSH client key of the purpose Station or NTS, answered with SignSSHKey
+        /// ("Certificate Enrollment over OCPP", section 5.2).
+        /// </summary>
+        public static CertificateSigningUse  SSHKey                            { get; }
+            = Register("SSHKey");
+
+        /// <summary>
+        /// A client certificate shown to log file servers over https:// or ftps://
+        /// ("Certificate Enrollment over OCPP", section 6.3).
+        /// </summary>
+        public static CertificateSigningUse  LogUploadClientCertificate        { get; }
+            = Register("LogUploadClientCertificate");
+
+        /// <summary>
+        /// A client certificate shown to firmware servers over https:// or ftps://
+        /// ("Certificate Enrollment over OCPP", section 6.3).
+        /// </summary>
+        public static CertificateSigningUse  FirmwareDownloadClientCertificate { get; }
+            = Register("FirmwareDownloadClientCertificate");
+
+        /// <summary>
+        /// The SSH key of a login at a file server logs are uploaded to over sftp://
+        /// ("Certificate Enrollment over OCPP", section 5.2).
+        /// </summary>
+        public static CertificateSigningUse  LogUploadSSHKey                   { get; }
+            = Register("LogUploadSSHKey");
+
+        /// <summary>
+        /// The SSH key of a login at a file server firmware is downloaded from over
+        /// sftp:// ("Certificate Enrollment over OCPP", section 5.2).
+        /// </summary>
+        public static CertificateSigningUse  FirmwareDownloadSSHKey            { get; }
+            = Register("FirmwareDownloadSSHKey");
+
         #endregion
 
 

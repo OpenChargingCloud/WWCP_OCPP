@@ -93,6 +93,17 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// The OCPP nodes the node has: the one for OCPP 2.1, and before it
         /// the one for OCPP 1.6 where it speaks that.
         /// </summary>
+        /// <summary>
+        /// The keys a CSMS had this node make by EnrollCertificate that wait for
+        /// their certificates (white paper "Certificate Enrollment over OCPP",
+        /// section 8.3) - of SSH keys and of certificates alike, so that the
+        /// limits count them together.
+        /// </summary>
+        public PendingEnrollments Enrollments
+            => enrollments ??= new PendingEnrollments(WWCPNode.TimeProvider);
+
+        private PendingEnrollments? enrollments;
+
         public IEnumerable<OCPP.NetworkingNode.AOCPPNetworkingNode> Nodes
 
             => Node16 is OCPPv1_6.NetworkingNode.AOCPPNetworkingNode node16

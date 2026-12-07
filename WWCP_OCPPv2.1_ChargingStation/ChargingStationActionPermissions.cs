@@ -93,6 +93,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    ActionPermission.Needs  ("InstallCertificate",      "certificates:edit"),
                    ActionPermission.Needs  ("DeleteCertificate",       "certificates:edit"),
                    ActionPermission.Needs  ("CertificateSigned",       "certificates:edit"),
+                   ActionPermission.Needs  ("EnrollCertificate",       "certificates:edit"),
 
                    // Whose charging tickets the station believes offline, and which of them
                    // were taken back (white paper "Charging Tickets", section 10).

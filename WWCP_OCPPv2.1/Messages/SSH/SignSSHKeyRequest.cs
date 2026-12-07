@@ -81,6 +81,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         [Optional]
         public String?  Login  { get; }
 
+        /// <summary>
+        /// The id of the EnrollCertificate request this key answers, where it
+        /// answers one (white paper "Certificate Enrollment over OCPP", section 5.2).
+        /// </summary>
+        [Optional]
+        public Int32?   EnrollCertificateRequestId  { get; }
+
         #endregion
 
         #region Constructor(s)
@@ -109,7 +116,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                EventTracking_Id?            EventTrackingId       = null,
                                NetworkPath?                 NetworkPath           = null,
                                SerializationFormats?        SerializationFormat   = null,
-                               CancellationToken            CancellationToken     = default)
+                               CancellationToken            CancellationToken     = default,
+                               Int32?                       EnrollCertificateRequestId   = null)
 
             : base(Destination,
                    nameof(SignSSHKeyRequest)[..^7],
@@ -134,6 +142,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.PublicKey = PublicKey;
             this.Peer  = Peer?. Trim() is { Length: > 0 } peer  ? peer  : null;
             this.Login = Login?.Trim() is { Length: > 0 } login ? login : null;
+            this.EnrollCertificateRequestId = EnrollCertificateRequestId;
 
             unchecked
             {
@@ -142,6 +151,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            this.PublicKey.GetHashCode() * 5 ^
                            (this.Peer?. GetHashCode() ?? 0) * 11 ^
                            (this.Login?.GetHashCode() ?? 0) * 13 ^
+                           (this.EnrollCertificateRequestId?.GetHashCode() ?? 0) * 17 ^
                                                       base.GetHashCode();
 
             }
@@ -259,6 +269,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 #endregion
 
+                #region RequestId            [optional]
+
+                if (JSON.ParseOptional("requestId",
+                                       "EnrollCertificate request identification",
+                                       out Int32? enrollCertificateRequestId,
+                                       out ErrorResponse))
+                {
+                    if (ErrorResponse is not null)
+                        return false;
+                }
+
+                #endregion
+
                 #region Signatures           [optional, OCPP_CSE]
 
                 if (JSON.ParseOptionalHashSet("signatures",
@@ -306,7 +329,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   RequestTimestamp,
                                   RequestTimeout,
                                   EventTrackingId,
-                                  NetworkPath
+                                  NetworkPath,
+                                  EnrollCertificateRequestId: enrollCertificateRequestId
 
                               );
 
@@ -360,6 +384,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                            Login is not null
                                ? new JProperty("login",  Login)
+                               : null,
+
+                           EnrollCertificateRequestId.HasValue
+                               ? new JProperty("requestId",  EnrollCertificateRequestId.Value)
                                : null,
 
                            Signatures.Any()
@@ -464,6 +492,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return false;
                 }
 
+                Int32? enrollCertificateRequestId = null;
+
+                if (CBOR.ParseOptionalInt64("requestId",
+                                            "EnrollCertificate request identification",
+                                            out var requestIdNumber,
+                                            out ErrorResponse))
+                {
+
+                    if (ErrorResponse is not null)
+                        return false;
+
+                    if (requestIdNumber is Int64 requestIdValue)
+                    {
+
+                        if (requestIdValue < Int32.MinValue || requestIdValue > Int32.MaxValue)
+                        {
+                            ErrorResponse = $"Invalid EnrollCertificate request identification '{requestIdValue}'!";
+                            return false;
+                        }
+
+                        enrollCertificateRequestId = (Int32) requestIdValue;
+
+                    }
+
+                }
+
+                if (ErrorResponse is not null)
+                    return false;
+
                 CBOR.ParseOptionalList<Signature>("signatures",
                                                "cryptographic signatures",
                                                OCPPCBORExtensions.TryParseSignature,
@@ -501,7 +558,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                         RequestTimestamp,
                                         RequestTimeout,
                                         EventTrackingId,
-                                        NetworkPath
+                                        NetworkPath,
+                                        EnrollCertificateRequestId: enrollCertificateRequestId
 
                                     );
 
@@ -539,6 +597,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            ("publicKey",                 CBORValue.FromText(PublicKey)),
                            ("peer",                      OCPPCBORExtensions.Text(Peer)),
                            ("login",                     OCPPCBORExtensions.Text(Login)),
+                           ("requestId",                 OCPPCBORExtensions.Int(EnrollCertificateRequestId)),
                                                       ("signatures",                OCPPCBORExtensions.Array(Signatures, s => s.ToCBOR())),
                            ("customData",                CustomData?.ToCBOR())
                        );
@@ -595,6 +654,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                String.Equals(Peer,  SignSSHKeyRequest.Peer,  StringComparison.Ordinal) &&
                String.Equals(Login, SignSSHKeyRequest.Login, StringComparison.Ordinal) &&
+               EnrollCertificateRequestId == SignSSHKeyRequest.EnrollCertificateRequestId &&
                               base.GenericEquals(SignSSHKeyRequest);
 
         #endregion

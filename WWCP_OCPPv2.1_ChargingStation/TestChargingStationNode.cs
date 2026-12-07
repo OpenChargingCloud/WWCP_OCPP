@@ -54,6 +54,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                    IQueryDNSNode,
                                                    IQueryModbusNode,
                                                    IOpenSSHTunnelNode,
+                                                   IEnrollCertificateNode,
                                                    IFileTransferNode
     {
 
@@ -176,6 +177,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// here would connect.
         /// </summary>
         public OnOpenSSHTunnelDelegate? OpenSSHTunnelProcessor { get; set; }
+
+        /// <summary>
+        /// What answers an EnrollCertificate request: whoever holds the keys of
+        /// what this charging station runs in. Without one, an EnrollCertificate is
+        /// answered Rejected with "UnknownCertificateType", since nothing here
+        /// would make a key.
+        /// </summary>
+        public OnEnrollCertificateDelegate? EnrollCertificateProcessor { get; set; }
 
         /// <summary>
         /// What answers a GetLog request: whoever moves the files of the WWCP
@@ -3528,6 +3537,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            "NoMeter",
                            "This charging station reads no meter.",
                            request.EVSE
+                       );
+
+            };
+
+            #endregion
+
+            #region OnEnrollCertificate
+
+            OCPP.IN.OnEnrollCertificate += async (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  ct) => {
+
+                DebugX.Log($"Charging station '{Id}': Incoming EnrollCertificate!");
+
+                if (EnrollCertificateProcessor is OnEnrollCertificateDelegate processor)
+                    return await processor(timestamp, sender, connection, request, ct);
+
+                return new EnrollCertificateResponse(
+                           Request:      request,
+                           Status:       GenericStatus.Rejected,
+                           StatusInfo:   new StatusInfo(
+                                             ReasonCode:      global::cloud.charging.open.protocols.OCPP.CertificateEnrollment.UnknownCertificateType,
+                                             AdditionalInfo:  "This charging station enrolls no certificates."
+                                         )
                        );
 
             };

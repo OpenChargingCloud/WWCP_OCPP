@@ -98,7 +98,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
 
             // SSH over WebSocket: a tunnel to the SSH server of a charge point
             { "OpenSSHTunnelRequest",                 $$"""{ "tunnelId": "ssh-4711", "url": "wss://csms.example.org/sshTunnels/ssh-4711", "validUntil": "2026-11-28T12:00:00Z", "customData": {{Custom}} }""" },
-            { "OpenSSHTunnelResponse",                $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "NotSupported", "additionalInfo": "No SSH here." }, "customData": {{Custom}} }""" }
+            { "OpenSSHTunnelResponse",                $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "NotSupported", "additionalInfo": "No SSH here." }, "customData": {{Custom}} }""" },
+
+            // Certificate Enrollment over OCPP: a node makes a key and asks for its certificate
+            { "EnrollCertificateRequest",             $$"""{ "requestId": 4711, "certificateType": "LogUploadClientCertificate", "keyAlgorithm": "ecdsa-p256", "subject": { "commonName": "CS001-meter", "organizationName": "Example CPO", "organizationalUnitName": "Meters", "countryName": "DE", "serialNumber": "4711" }, "subjectAltNames": { "dnsNames": [ "cs001.cpo.example" ], "ipAddresses": [ "192.0.2.1" ] }, "replaces": { "hashAlgorithm": "SHA256", "issuerNameHash": "AA", "issuerKeyHash": "BB", "serialNumber": "01" }, "hashRootCertificate": { "hashAlgorithm": "SHA256", "issuerNameHash": "CC", "issuerKeyHash": "DD", "serialNumber": "02" }, "extensions": [ { "@context": "https://open.charging.cloud/context/pki/file-server", "critical": true, "hosts": [ "logs.cpo.example" ] } ], "customData": {{Custom}} }""" },
+            { "EnrollCertificateResponse",            $$"""{ "status": "Rejected", "statusInfo": { "reasonCode": "UnknownCertificateType", "additionalInfo": "No keys here." }, "identityId": "3f2a9c1d0b7e6a55", "customData": {{Custom}} }""" }
 
         };
 

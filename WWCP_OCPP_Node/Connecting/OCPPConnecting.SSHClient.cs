@@ -133,7 +133,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             FollowSSHClientComponents(Node);
 
             AnswerCustomTriggersOf(Node, CustomTrigger);
-            Node.OCPP.IN.OnSSHKeySigned  += SSHKeySigned;
+            Node.OCPP.IN.OnSSHKeySigned  += SSHKeySignedOrEnrolled;
 
         }
 
@@ -423,7 +423,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public async Task<OCPPv2_1.CSMS.SignSSHKeyResponse?> ShowFileTransferKey(String   Peer,
                                                                                    User_Id  Login,
-                                                                                   String   Why)
+                                                                                   String   Why,
+                                                                                   Int32?   RequestId   = null)
         {
 
             if (WWCPNode.FileTransferPublicKey(Peer, Login) is not String line)
@@ -436,7 +437,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                                    OCPPv2_1.SSHKeyPurpose.SFTP,
                                                                                                    line,
                                                                                                    Peer,
-                                                                                                   Login.ToString()));
+                                                                                                   Login.ToString(),
+                                                                                                   EnrollCertificateRequestId: RequestId));
 
                 WWCPNode.Log.Notice($"The key this {WWCPNode.NodeNoun} signs in with as '{Login}' at the file server '{Peer}' was shown to the CSMS in SignSSHKey, as {Why}: " +
                            $"it answered {OCPPv2_1.GenericStatusExtensions.AsText(response.Status)}{(response.StatusInfo is not null ? $" ({response.StatusInfo.ReasonCode})" : "")}.",
@@ -463,7 +465,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// next one.
         /// </summary>
         public async Task<OCPPv2_1.CSMS.SignSSHKeyResponse?> RotateSSHKey(OCPPv2_1.SSHKeyPurpose  Purpose,
-                                                                           String                  Why)
+                                                                           String                  Why,
+                                                                           Int32?                  RequestId   = null)
         {
 
             if (KeyOf(Purpose) is not SshClientKey key)
@@ -477,7 +480,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 var next      = await key.MakePending();
                 var response  = await Node21.OCPP.OUT.SignSSHKey(new OCPPv2_1.CS.SignSSHKeyRequest(SourceRouting.To(NetworkingNode_Id.CSMS),
                                                                                                     Purpose,
-                                                                                                    next));
+                                                                                                    next,
+                                                                                                    EnrollCertificateRequestId: RequestId));
 
                 WWCPNode.Log.Notice($"The SSH key of {OCPPv2_1.SSHKeyPurposeExtensions.AsText(Purpose)} is rotated, as {Why}: the next one was shown to the CSMS in SignSSHKey, " +
                            $"which answered {OCPPv2_1.GenericStatusExtensions.AsText(response.Status)}{(response.StatusInfo is not null ? $" ({response.StatusInfo.ReasonCode})" : "")}.",
@@ -514,6 +518,36 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     await RotateSSHKey(purpose, $"it is older than {key.MaxAgeDays} day(s)");
                 }
             }
+        }
+
+        #endregion
+
+        #region (public) SSHKeySignedOrEnrolled(...)
+
+        /// <summary>
+        /// SSHKeySigned, and - where it carries the request id of an EnrollCertificate
+        /// and the key is taken - the end of that enrollment: the key no longer waits
+        /// (white paper "Certificate Enrollment over OCPP", section 5.2).
+        /// </summary>
+        public async Task<OCPPv2_1.CS.SSHKeySignedResponse> SSHKeySignedOrEnrolled(DateTimeOffset                        Timestamp,
+                                                                                    IEventSender                          Sender,
+                                                                                    IMessageConnection                    Connection,
+                                                                                    OCPPv2_1.CSMS.SSHKeySignedRequest     Request,
+                                                                                    CancellationToken                     CancellationToken)
+        {
+
+            var response = await SSHKeySigned(Timestamp, Sender, Connection, Request, CancellationToken);
+
+            if (Request.EnrollCertificateRequestId is Int32 requestId &&
+                response.Status == OCPPv2_1.GenericStatus.Accepted     &&
+                Enrollments.TryTake(requestId, out var pending))
+            {
+                WWCPNode.Log.Notice($"SSHKeySigned completed the EnrollCertificate {requestId}: the {pending.CertificateType} of {pending.Target} is enrolled.",
+                                    "ocpp", "ssh", "certificates", "security");
+            }
+
+            return response;
+
         }
 
         #endregion

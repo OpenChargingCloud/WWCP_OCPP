@@ -136,7 +136,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
             // SSH over WebSocket: a tunnel to the SSH server of a charging station
             { "OpenSSHTunnelRequest",                 $$"""{ "tunnelId": "ssh-4711", "url": "wss://csms.example.org/sshTunnels/ssh-4711", "validUntil": "2026-11-28T12:00:00Z", "customData": {{Custom}} }""" },
-            { "OpenSSHTunnelResponse",                $$"""{ "status": "Rejected", "statusInfo": {{StatusInfo}}, "customData": {{Custom}} }""" }
+            { "OpenSSHTunnelResponse",                $$"""{ "status": "Rejected", "statusInfo": {{StatusInfo}}, "customData": {{Custom}} }""" },
+
+            // Certificate Enrollment over OCPP: a node makes a key and asks for its certificate
+            { "EnrollCertificateRequest",             $$"""{ "requestId": 4711, "certificateType": "ModbusTLSClientCertificate", "keyAlgorithm": "ecdsa-p256", "subject": { "commonName": "CS001-meter", "organizationName": "Example CPO", "organizationalUnitName": "Meters", "countryName": "DE", "serialNumber": "4711" }, "subjectAltNames": { "dnsNames": [ "cs001.cpo.example" ], "ipAddresses": [ "192.0.2.1" ] }, "replaces": { "hashAlgorithm": "SHA256", "issuerNameHash": "AA", "issuerKeyHash": "BB", "serialNumber": "01" }, "hashRootCertificate": { "hashAlgorithm": "SHA256", "issuerNameHash": "CC", "issuerKeyHash": "DD", "serialNumber": "02" }, "extensions": [ { "@context": "https://open.charging.cloud/context/pki/modbus-tls", "critical": true, "role": "ReadOnlySunSpec", "evses": [ 1, 2 ] } ], "customData": {{Custom}} }""" },
+            { "EnrollCertificateResponse",            $$"""{ "status": "Accepted", "statusInfo": {{StatusInfo}}, "identityId": "3f2a9c1d0b7e6a55", "customData": {{Custom}} }""" }
 
         };
 

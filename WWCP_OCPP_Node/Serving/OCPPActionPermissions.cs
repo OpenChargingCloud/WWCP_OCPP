@@ -293,6 +293,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("InstallCertificate",                "certificates:edit"),
             ActionPermission.Needs("DeleteCertificate",                 "certificates:edit"),
             ActionPermission.Needs("CertificateSigned",                 "certificates:edit"),
+            ActionPermission.Needs("EnrollCertificate",                 "certificates:edit"),
             ActionPermission.Needs("InstallSSHKey",                     "ssh:edit"),
             ActionPermission.Needs("DeleteSSHKey",                      "ssh:edit"),
             ActionPermission.Needs("SSHKeySigned",                      "ssh:edit"),

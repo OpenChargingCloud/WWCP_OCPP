@@ -69,6 +69,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public IEnumerable<VariableConfig>  VariableConfigs
             => variableConfigs;
 
+        /// <summary>
+        /// Add variables to this component, each in place of one of the same name
+        /// and instance it has: what a node shows beside what the component was
+        /// made with - as the variables of certificate enrollment in SecurityCtrlr.
+        /// </summary>
+        /// <param name="VariableConfigs">The variables.</param>
+        public void AddVariableConfigs(IEnumerable<VariableConfig> VariableConfigs)
+        {
+            foreach (var variableConfig in VariableConfigs)
+            {
+                variableConfigs.RemoveAll(existing => String.Equals(existing.Name, variableConfig.Name, StringComparison.OrdinalIgnoreCase) &&
+                                                      ComponentConfigStore.SameInstance(existing.Instance, variableConfig.Instance));
+                variableConfigs.Add(variableConfig);
+            }
+        }
+
 
         [Optional]
         public I18NString?                  Description        { get; }

@@ -1931,6 +1931,88 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         #endregion
 
+        #region EnrollCertificate           (Destination, EnrollCertificateRequestId, CertificateType, ...)
+
+        /// <summary>
+        /// Have the charge point make a key that never leaves it and ask for its certificate
+        /// in SignCertificate - or show an SSH key in SignSSHKey - with the given
+        /// request id (white paper "Certificate Enrollment over OCPP").
+        /// </summary>
+        /// <param name="Destination">The destination networking node identification or source routing path.</param>
+        /// <param name="EnrollCertificateRequestId">Copied into SignCertificate or SignSSHKey and expected in CertificateSigned or SSHKeySigned.</param>
+        /// <param name="CertificateType">Which kind of certificate, e.g. ModbusTLSClientCertificate.</param>
+        /// <param name="KeyAlgorithm">The kind of key, e.g. "ecdsa-p256"; null for the charge point's choice.</param>
+        /// <param name="Subject">Attributes of the subject.</param>
+        /// <param name="SubjectAltNames">The names and addresses the certificate is to cover.</param>
+        /// <param name="Replaces">The certificate the new one replaces.</param>
+        /// <param name="HashRootCertificate">The root the certificate is to chain up to.</param>
+        /// <param name="Extensions">One object per use case, named by its JSON-LD context.</param>
+        ///
+        /// <param name="SignKeys">An optional enumeration of keys to sign this request.</param>
+        /// <param name="SignInfos">An optional enumeration of key algorithm information to sign this request.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="SerializationFormat">The optional serialization format for this request.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<EnrollCertificateResponse>
+
+            EnrollCertificate(this ICentralSystemNode                CentralSystem,
+                              SourceRouting                      Destination,
+                              Int32                              EnrollCertificateRequestId,
+                              String                             CertificateType,
+                              String?                            KeyAlgorithm          = null,
+                              CertificateSubject?                Subject               = null,
+                              SubjectAltNames?                   SubjectAltNames       = null,
+                              CertificateHashData?               Replaces              = null,
+                              CertificateHashData?               HashRootCertificate   = null,
+                              IEnumerable<EnrollmentExtension>?  Extensions            = null,
+
+                              IEnumerable<KeyPair>?              SignKeys              = null,
+                              IEnumerable<SignInfo>?             SignInfos             = null,
+                              IEnumerable<Signature>?            Signatures            = null,
+
+                              Request_Id?                        RequestId             = null,
+                              DateTime?                          RequestTimestamp      = null,
+                              TimeSpan?                          RequestTimeout        = null,
+                              EventTracking_Id?                  EventTrackingId       = null,
+                              SerializationFormats?              SerializationFormat   = null,
+                              CancellationToken                  CancellationToken     = default)
+
+
+                => CentralSystem.OCPP.OUT.EnrollCertificate(
+                       new EnrollCertificateRequest(
+                           Destination,
+                           EnrollCertificateRequestId,
+                           CertificateType,
+                           KeyAlgorithm,
+                           Subject,
+                           SubjectAltNames,
+                           Replaces,
+                           HashRootCertificate,
+                           Extensions,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CentralSystem.NextRequestId,
+                           RequestTimestamp ?? CentralSystem.Now,
+                           RequestTimeout   ?? CentralSystem.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CentralSystem.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region AttachCable                 (Destination, ConnectorId, ResistorValue, ...)
 
         /// <summary>

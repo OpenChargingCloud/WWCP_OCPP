@@ -246,6 +246,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // DeviceModelBridge.SSHTunnels.cs.
                 ServeSSHTunnels(Node);
 
+                // EnrollCertificate, answered with the node's keys, where it makes
+                // any - and what it makes in SecurityCtrlr - see
+                // DeviceModelBridge.Enrollment.cs.
+                ServeEnrollment(Node);
+                ShowEnrollment (Node);
+
             }
         }
 
@@ -308,6 +314,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // OpenSSHTunnel, answered with the node's SSH server - see
                 // DeviceModelBridge.SSHTunnels.cs.
                 ServeSSHTunnels(ChargePoint);
+
+                // EnrollCertificate, answered with the node's keys, where it makes
+                // any - and what it makes in the keys security.* - see
+                // DeviceModelBridge.Enrollment.cs.
+                ServeEnrollment(ChargePoint);
+
+                if (node is ICertificateEnrollmentNode enrolling)
+                    ChargePoint.AddConfigurationKeySource(new EnrollmentKeys16(enrolling));
 
             }
         }
