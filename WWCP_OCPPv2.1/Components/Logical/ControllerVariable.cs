@@ -233,6 +233,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                         Refusal = new StatusInfo("ValueOutOfRange", $"'{Where}' takes at most {MaxItems.Value} entries!");
                     break;
 
+                // A moment as OCPP writes one, RFC 3339: a date, a "T" and a
+                // time - not whatever a culture would read as a date.
+                case DataTypes.DateTime:
+                    if (!value.Contains('T', StringComparison.OrdinalIgnoreCase) ||
+                        !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+                        Refusal = new StatusInfo("InvalidValue", $"'{Where}' is a date and a time, such as \"2027-03-28T01:00:00Z\", not \"{value}\"!");
+                    break;
+
                 default:
                     Refusal = new StatusInfo("InvalidValue", $"'{Where}' cannot be set!");
                     break;
