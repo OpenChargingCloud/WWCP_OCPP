@@ -679,12 +679,21 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             }
 
+            /// <summary>
+            /// Whom each dry run was told the request came from directly.
+            /// </summary>
+            public List<NetworkingNode_Id?> AnsweredOver     { get; } = [];
+
             public Task<DNSPreflight> ResolveWith(JObject              Change,
                                                   IEnumerable<String>  Names,
                                                   TimeSpan             Within,
+                                                  NetworkingNode_Id?   AnsweringOver,
                                                   CancellationToken    CancellationToken)
 
                 => Task.Run(() => {
+
+                       lock (AnsweredOver)
+                           AnsweredOver.Add(AnsweringOver);
 
                        if (Change.Count > 0)
                            Meanwhile?.Invoke();

@@ -30,6 +30,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 
 using cloud.charging.open.protocols.OCPPv2_1;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
 
@@ -60,10 +61,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <param name="Change">The change, in the shape of the "dns" section; an empty one asks the configuration in effect.</param>
     /// <param name="Names">The names to resolve.</param>
     /// <param name="Within">How long all of them may take together.</param>
+    /// <param name="AnsweringOver">The node the request of the change came from directly - the last hop of its network path -, whose connections are not asked over while the node answers it; null for none.</param>
     /// <param name="CancellationToken">A cancellation token.</param>
     public delegate Task<DNSPreflight> DNSPreflightDelegate(JObject              Change,
                                                             IEnumerable<String>  Names,
                                                             TimeSpan             Within,
+                                                            NetworkingNode_Id?   AnsweringOver,
                                                             CancellationToken    CancellationToken);
 
 
@@ -932,8 +935,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (names.Length > 0 || legal.Length > 0)
             {
 
-                var now    = preflight!(new JObject(), [ .. names, .. legal ], PreflightTime, CancellationToken);
-                var then   = preflight!(section,       [ .. names, .. legal ], PreflightTime, CancellationToken);
+                // Not over the connection the request came over: the node reads
+                // nothing more from it until it has answered, so a name server
+                // over OCPP there would only be waited for until the time is up
+                // (white paper "DNS over OCPP", section 7.2).
+                var over   = AnsweringOver(Change);
+
+                var now    = preflight!(new JObject(), [ .. names, .. legal ], PreflightTime, over, CancellationToken);
+                var then   = preflight!(section,       [ .. names, .. legal ], PreflightTime, over, CancellationToken);
 
                 await Task.WhenAll(now, then).ConfigureAwait(false);
 
@@ -1108,6 +1117,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
             return [.. servers];
 
         }
+
+        #endregion
+
+        #region (private static) AnsweringOver(Change)
+
+        /// <summary>
+        /// The node the request of a change came from directly: the last hop of
+        /// its network path; null for a request that came by no path at all.
+        /// </summary>
+        private static NetworkingNode_Id? AnsweringOver(IReadOnlyList<Item> Change)
+
+            => Change.FirstOrDefault()?.Entry.Request?.NetworkPath is { Length: > 0 } path
+                   ? path.Last
+                   : null;
 
         #endregion
 
