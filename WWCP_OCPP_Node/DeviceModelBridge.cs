@@ -132,7 +132,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             this.NTSRootCertificates  = new NTSRootCertificates(Node);
             this.DNS                  = new DNSDeviceModel(Node.DNSConfigurationJSON,
                                                            Node.TryUpdateDNSConfiguration,
-                                                           (change, names, within, cancellationToken) => Node.ResolveWithAsync(change, names, within, cancellationToken),
+                                                           (change, names, within, answeringOver, cancellationToken) => Node.ResolveWithAsync(change, names, within, cancellationToken, AnsweringOver: answeringOver),
                                                            NamesToKeepResolving,
                                                            sentence => Node.Log.Notice(sentence, "dns", "ocpp"),
                                                            () => LegalTimeNamesOf(Node));

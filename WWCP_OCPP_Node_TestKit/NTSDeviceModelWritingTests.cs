@@ -1161,6 +1161,88 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region TheLegalServersAreAskedByName()
+
+        /// <summary>
+        /// A change of the legal group's servers is asked by their names before
+        /// it is made (white paper "NTS Client Configuration", section 8):
+        /// renaming one of two servers whose names resolve to a name that does
+        /// not, where the quorum is two, is QuorumLost and changes nothing; a
+        /// server added whose name does not resolve is made, and every entry
+        /// says TimeServersLost, naming it.
+        /// </summary>
+        [Test]
+        public async Task TheLegalServersAreAskedByName()
+        {
+
+            var nameServer = new DNSServer(
+                                 new AuthoritativeDNSRequestHandler(
+                                     new InMemoryDNSZone().
+                                         Add(new A(DomainName.Parse("time-a.example.test."), DNSQueryClasses.IN, TimeSpan.FromMinutes(5), IPv4Address.Parse("127.0.0.41"))).
+                                         Add(new A(DomainName.Parse("time-b.example.test."), DNSQueryClasses.IN, TimeSpan.FromMinutes(5), IPv4Address.Parse("127.0.0.42")))
+                                 ),
+                                 new DNSServerOptions {
+                                     EnableUDPUnicast    = false,
+                                     EnableUDPMulticast  = false,
+                                     EnableTCPUnicast    = true,
+                                     TCPUnicastSocket    = new IPSocket(IPv4Address.Localhost, IPPort.Parse(0))
+                                 }
+                             );
+
+            await nameServer.Start();
+
+            var named = TestNodes.TemporaryDirectory("nts-device-model-names");
+
+            try
+            {
+
+                var configuration = TestNodes.Offline;
+
+                configuration["nts"]!["groups"]!["legal"] = JObject.Parse("""{ "enabled": true, "servers": [ "time-a.example.test", "time-b.example.test" ], "minServers": 2 }""");
+                configuration["dns"] = new JObject(
+                                           new JProperty("servers", new JArray(
+                                               new JObject(
+                                                   new JProperty("address",    "127.0.0.1"),
+                                                   new JProperty("port",       nameServer.ActiveTCPUnicastSocket!.Value.Port.ToUInt16()),
+                                                   new JProperty("transport",  "TCP")
+                                               )
+                                           )),
+                                           new JProperty("maxRetries", 0)
+                                       );
+
+                await using var withNames  = Nodes.New(named, configuration);
+                var namesModel             = new NTSDeviceModel(withNames.Node);
+
+                var renamed  = await Set(withNames, null, Clock("2", "nts://time-x.example.test"));
+                var after    = namesModel.ClockValue("NtpServerUri", "2");
+
+                var added    = await Set(withNames, null, Clock("3", "nts://time-x.example.test"));
+
+                Assert.Multiple(() => {
+
+                    Assert.That(renamed.Single().AttributeStatus,                    Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                    Assert.That(renamed.Single().AttributeStatusInfo?.ReasonCode,    Is.EqualTo(NTSDeviceModel.QuorumLost));
+                    Assert.That(renamed.Single().AttributeStatusInfo?.AdditionalInfo, Does.Contain("'time-x.example.test' would not resolve"));
+                    Assert.That(after,                                               Is.EqualTo("nts://time-b.example.test"), "something was changed");
+
+                    Assert.That(added.Single().AttributeStatus,                      Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                    Assert.That(added.Single().AttributeStatusInfo?.ReasonCode,      Is.EqualTo(NTSDeviceModel.TimeServersLost));
+                    Assert.That(added.Single().AttributeStatusInfo?.AdditionalInfo,  Does.Contain("'time-x.example.test' of the legal time would not resolve"));
+                    Assert.That(namesModel.ClockValue("NtpServerUri", "3"),          Is.EqualTo("nts://time-x.example.test"));
+
+                });
+
+            }
+            finally
+            {
+                await nameServer.Stop();
+                TestNodes.Remove(named);
+            }
+
+        }
+
+        #endregion
+
         #region NtpServerUriIsTheLegalGroupByPosition()
 
         /// <summary>
