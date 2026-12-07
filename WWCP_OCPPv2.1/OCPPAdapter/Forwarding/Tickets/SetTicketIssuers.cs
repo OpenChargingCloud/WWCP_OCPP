@@ -81,9 +81,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public event OnSetTicketIssuersRequestFilteredDelegate? OnSetTicketIssuersRequestFiltered;
         public event OnSetTicketIssuersRequestSentDelegate?     OnSetTicketIssuersRequestSent;
 
-        public event OnSetTicketIssuersResponseReceivedDelegate? OnSetTicketIssuersResponseReceived;
-        public event OnSetTicketIssuersResponseSentDelegate?    OnSetTicketIssuersResponseSent;
-
         #endregion
 
         public async Task<RequestForwardingDecision>
