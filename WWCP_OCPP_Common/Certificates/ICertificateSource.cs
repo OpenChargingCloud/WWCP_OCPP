@@ -20,6 +20,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPP
@@ -306,6 +308,27 @@ namespace cloud.charging.open.protocols.OCPP
         /// <param name="CancellationToken">To give up.</param>
         Task<CertificateAnswer?> CheckDeletionAsync(CertificateHashes  Hashes,
                                                     CancellationToken  CancellationToken = default);
+
+        /// <summary>
+        /// What deleting the certificate of these hashes would come to, asked
+        /// while the node answers a request of the given node: the one the
+        /// request came from directly, the last hop of its network path.
+        /// </summary>
+        /// <remarks>
+        /// The node reads nothing more from the connection the request came
+        /// over until it has answered, so a source that asks something over a
+        /// connection leaves that one out: a name server over OCPP there would
+        /// only be waited for until the time is up. A source that asks nothing
+        /// over a connection answers as CheckDeletionAsync(Hashes) does.
+        /// </remarks>
+        /// <param name="Hashes">What it is named by.</param>
+        /// <param name="AnsweringOver">The node the request came from directly, or null.</param>
+        /// <param name="CancellationToken">To give up.</param>
+        Task<CertificateAnswer?> CheckDeletionAsync(CertificateHashes   Hashes,
+                                                    NetworkingNode_Id?  AnsweringOver,
+                                                    CancellationToken   CancellationToken)
+
+            => CheckDeletionAsync(Hashes, CancellationToken);
 
         /// <summary>
         /// Delete the certificate of these hashes.

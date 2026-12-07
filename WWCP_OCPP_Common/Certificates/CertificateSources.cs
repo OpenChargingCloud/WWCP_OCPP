@@ -19,6 +19,8 @@
 
 using System.Security.Cryptography.X509Certificates;
 
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPP
@@ -204,7 +206,7 @@ namespace cloud.charging.open.protocols.OCPP
 
         #endregion
 
-        #region DeleteAsync(Hashes, Sender, CancellationToken = default)
+        #region DeleteAsync(Hashes, Sender, CancellationToken = default, AnsweringOver = null)
 
         /// <summary>
         /// Delete the certificate of these hashes from every source that has it -
@@ -213,9 +215,11 @@ namespace cloud.charging.open.protocols.OCPP
         /// <param name="Hashes">What the CSMS named it by.</param>
         /// <param name="Sender">Who asked: the CSMS's id.</param>
         /// <param name="CancellationToken">To give up.</param>
-        public async Task<CertificateAnswer> DeleteAsync(CertificateHashes  Hashes,
-                                                         String?            Sender,
-                                                         CancellationToken  CancellationToken = default)
+        /// <param name="AnsweringOver">The node the request of the deletion came from directly - the last hop of its network path -, whose connection the sources ask nothing over while the node answers it; null for none.</param>
+        public async Task<CertificateAnswer> DeleteAsync(CertificateHashes   Hashes,
+                                                         String?             Sender,
+                                                         CancellationToken   CancellationToken   = default,
+                                                         NetworkingNode_Id?  AnsweringOver       = null)
         {
 
             try
@@ -224,7 +228,7 @@ namespace cloud.charging.open.protocols.OCPP
                 var holders = new List<(ICertificateSource source, CertificateAnswer answer)>();
 
                 foreach (var source in sources.Append(Default))
-                    if (await source.CheckDeletionAsync(Hashes, CancellationToken) is CertificateAnswer answer)
+                    if (await source.CheckDeletionAsync(Hashes, AnsweringOver, CancellationToken) is CertificateAnswer answer)
                         holders.Add((source, answer));
 
                 if (holders.Count == 0)

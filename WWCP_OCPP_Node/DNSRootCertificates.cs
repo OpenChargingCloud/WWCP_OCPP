@@ -24,6 +24,7 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.protocols.OCPP;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Certificates;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
@@ -68,11 +69,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <param name="Node">The node whose store keeps them.</param>
     /// <param name="NamesToKeepResolving">The names the CSMS connections are made by.</param>
     /// <param name="LegalTimeNames">The names of the NTS-KE servers of the legal time.</param>
-    /// <param name="ResolveWithout">How names are resolved with the store as it is (no root given) or without the given root; as the node's WWCPNode.ResolveWithAsync does it where none is given.</param>
+    /// <param name="ResolveWithout">How names are resolved with the store as it is (no root given) or without the given root, leaving out the connection to the node given last - the one a request being answered came from -; as the node's WWCPNode.ResolveWithAsync does it where none is given.</param>
     public sealed class DNSRootCertificates(WWCPNode                                                              Node,
                                             Func<IEnumerable<String>>?                                            NamesToKeepResolving   = null,
                                             Func<IEnumerable<String>>?                                            LegalTimeNames         = null,
-                                            Func<IEnumerable<String>, String?, CancellationToken, Task<DNSPreflight>>?  ResolveWithout   = null) : ICertificateSource
+                                            Func<IEnumerable<String>, String?, NetworkingNode_Id?, CancellationToken, Task<DNSPreflight>>?  ResolveWithout   = null) : ICertificateSource
     {
 
         #region Data
@@ -191,6 +192,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region CheckDeletionAsync(Hashes, CancellationToken = default)
 
         /// <inheritdoc/>
+        public Task<CertificateAnswer?> CheckDeletionAsync(CertificateHashes  Hashes,
+                                                           CancellationToken  CancellationToken = default)
+
+            => CheckDeletionAsync(Hashes, null, CancellationToken);
+
+        #endregion
+
+        #region CheckDeletionAsync(Hashes, AnsweringOver, CancellationToken)
+
+        /// <inheritdoc/>
         /// <remarks>
         /// The names of the CSMS are resolved twice, with the store as it is
         /// and without the root, and a name that resolves now and would not
@@ -199,10 +210,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// to a root, so there is nothing to ask where all of them are. The
         /// NTS-KE servers of the legal time keep it only where none of them
         /// would resolve without it while one does now; where some would not
-        /// and others would, it goes, and the answer says so.
+        /// and others would, it goes, and the answer says so. Asked while the
+        /// node answers a DeleteCertificate, a name server over OCPP on the
+        /// connection of that request is not asked, now or without the root:
+        /// the node reads nothing more from it until it has answered (white
+        /// paper "DNS over OCPP", section 7.2).
         /// </remarks>
-        public async Task<CertificateAnswer?> CheckDeletionAsync(CertificateHashes  Hashes,
-                                                                 CancellationToken  CancellationToken = default)
+        public async Task<CertificateAnswer?> CheckDeletionAsync(CertificateHashes   Hashes,
+                                                                 NetworkingNode_Id?  AnsweringOver,
+                                                                 CancellationToken   CancellationToken)
         {
 
             if (Named(Hashes) is not CertificateEntry entry)
@@ -220,8 +236,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (names.Length == 0 && legal.Length == 0 || !AnyServerOverTLS())
                 return CertificateAnswer.Accepted;
 
-            var now   = Resolve([ .. names, .. legal ], null,             CancellationToken);
-            var then  = Resolve([ .. names, .. legal ], entry.Thumbprint, CancellationToken);
+            var now   = Resolve([ .. names, .. legal ], null,             AnsweringOver, CancellationToken);
+            var then  = Resolve([ .. names, .. legal ], entry.Thumbprint, AnsweringOver, CancellationToken);
 
             await Task.WhenAll(now, then).ConfigureAwait(false);
 
@@ -254,16 +270,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// Resolve the given names with the store as it is, or without the
-        /// given root.
+        /// given root, asking nothing over the connection to the given node.
         /// </summary>
         private Task<DNSPreflight> Resolve(IEnumerable<String>  Names,
                                            String?              WithoutRoot,
+                                           NetworkingNode_Id?   AnsweringOver,
                                            CancellationToken    CancellationToken)
 
             => ResolveWithout is not null
-                   ? ResolveWithout(Names, WithoutRoot, CancellationToken)
+                   ? ResolveWithout(Names, WithoutRoot, AnsweringOver, CancellationToken)
                    : Node.ResolveWithAsync(new JObject(), Names, DNSDeviceModel.PreflightTime, CancellationToken,
-                                           WithoutRoots: WithoutRoot is null ? null : [ WithoutRoot ]);
+                                           WithoutRoots:   WithoutRoot is null ? null : [ WithoutRoot ],
+                                           AnsweringOver:  AnsweringOver);
 
         #endregion
 

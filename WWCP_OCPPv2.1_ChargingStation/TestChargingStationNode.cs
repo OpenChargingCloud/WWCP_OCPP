@@ -624,7 +624,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                            request.CertificateHashData.SerialNumber
                                        ),
                                        SenderOf(request.NetworkPath),
-                                       ct
+                                       ct,
+                                       // Nothing asked over the connection of the request.
+                                       AnsweringOver: request.NetworkPath is { Length: > 0 } path ? path.Last : null
                                    );
 
                 return new DeleteCertificateResponse(

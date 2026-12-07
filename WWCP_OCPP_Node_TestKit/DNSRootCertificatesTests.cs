@@ -387,7 +387,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             {
                 var sources = new OCPPC.CertificateSources();
                 sources.Add(new DNSRootCertificates(station.Node, () => [], () => legal,
-                                                    (names, without, _) => Task.FromResult(new protocols.WWCP.Node.DNSPreflight(
+                                                    (names, without, _, _) => Task.FromResult(new protocols.WWCP.Node.DNSPreflight(
                                                                                names.ToDictionary(name => name,
                                                                                                   name => without is null || (without != CertificateEntry.ThumbprintOf(other) && name != Lost)),
                                                                                []))));
