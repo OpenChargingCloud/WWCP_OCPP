@@ -143,8 +143,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Answers a TriggerMessage of SignChargingStationCertificate,
-        /// SignV2GCertificate, SignV2G20Certificate or SignCombinedCertificate -
-        /// the owner of this node makes the key and sends the SignCertificate -
+        /// SignV2GCertificate, SignV2G20Certificate, SignCombinedCertificate or
+        /// SignChargingTicketCertificate (white paper "Charging Tickets", section
+        /// 10.5) - the owner of this node makes the key and sends the SignCertificate -
         /// or null to leave it to this node, which accepts the first and sends
         /// nothing.
         /// </summary>
@@ -2839,7 +2840,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if ((request.RequestedMessage == MessageTrigger.SignChargingStationCertificate ||
                      request.RequestedMessage == MessageTrigger.SignV2GCertificate             ||
                      request.RequestedMessage == MessageTrigger.SignV2G20Certificate           ||
-                     request.RequestedMessage == MessageTrigger.SignCombinedCertificate)       &&
+                     request.RequestedMessage == MessageTrigger.SignCombinedCertificate        ||
+                     request.RequestedMessage == MessageTrigger.SignChargingTicketCertificate) &&
                     OnSignCertificateTrigger is Func<CSMS.TriggerMessageRequest, Task<CS.TriggerMessageResponse?>> signCertificateTrigger &&
                     await signCertificateTrigger(request) is CS.TriggerMessageResponse asked)
                 {

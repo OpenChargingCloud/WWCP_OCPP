@@ -271,6 +271,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             = Register("PublishFirmwareStatusNotification");
 
         /// <summary>
+        /// To trigger a SignCertificate with certificateType: ChargingTicketCertificate - the
+        /// certificate of the key a charging station signs its challenge to an app with
+        /// (white paper "Charging Tickets", section 10.5). Not of OCPP 2.1 itself.
+        /// </summary>
+        public static MessageTrigger  SignChargingTicketCertificate        { get; }
+            = Register("SignChargingTicketCertificate");
+
+        /// <summary>
         /// Custom trigger
         /// </summary>
         public static MessageTrigger  CustomTrigger                        { get; }

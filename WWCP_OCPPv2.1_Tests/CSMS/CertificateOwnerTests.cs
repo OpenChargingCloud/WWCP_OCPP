@@ -176,6 +176,75 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region ATriggerForAChargingTicketCertificate_IsTheOwnersToAnswer()
+
+        /// <summary>
+        /// A TriggerMessage of SignChargingTicketCertificate - the certificate
+        /// of the key a station signs its challenge to an app with (white paper
+        /// "Charging Tickets", section 10.5) - goes to the owner, who keeps
+        /// that key, as one of SignChargingStationCertificate does; and a
+        /// SignCertificate of ChargingTicketCertificate says so to the CSMS.
+        /// </summary>
+        [Test]
+        public async Task ATriggerForAChargingTicketCertificate_IsTheOwnersToAnswer()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var asked = new List<MessageTrigger>();
+
+            chargingStation1!.OnSignCertificateTrigger = request => {
+
+                asked.Add(request.RequestedMessage);
+
+                return Task.FromResult<TriggerMessageResponse?>(
+                           new TriggerMessageResponse(request, TriggerMessageStatus.Accepted)
+                       );
+
+            };
+
+            try
+            {
+
+                var trigger  = await testCSMS1!.TriggerMessage(
+                                         Destination:       SourceRouting.To(chargingStation1.Id),
+                                         RequestedMessage:  MessageTrigger.SignChargingTicketCertificate
+                                     );
+
+                Assert.Multiple(() => {
+                    Assert.That(trigger.Status,  Is.EqualTo(TriggerMessageStatus.Accepted));
+                    Assert.That(asked,           Is.EqualTo(new[] { MessageTrigger.SignChargingTicketCertificate }));
+                });
+
+                // The type a SignCertificate names comes through as it was sent.
+                Assert.That(SignCertificateRequest.TryParse(
+                                new SignCertificateRequest(
+                                    SourceRouting.To(NetworkingNode_Id.CSMS),
+                                    1,
+                                    "-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----",
+                                    CertificateSigningUse.ChargingTicketCertificate
+                                ).ToJSON(),
+                                Request_Id.NewRandom(),
+                                SourceRouting.To(NetworkingNode_Id.CSMS),
+                                NetworkPath.From(chargingStation1.Id),
+                                out var signCertificate,
+                                out var error
+                            ),
+                            Is.True, error);
+
+                Assert.That(signCertificate!.CertificateType, Is.EqualTo(CertificateSigningUse.ChargingTicketCertificate));
+
+            }
+            finally
+            {
+                chargingStation1.OnSignCertificateTrigger = null;
+            }
+
+        }
+
+        #endregion
+
     }
 
 }
