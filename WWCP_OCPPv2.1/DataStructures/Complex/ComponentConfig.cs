@@ -65,8 +65,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         protected readonly List<VariableConfig> variableConfigs = [];
 
+        /// <remarks>
+        /// Virtual for a component whose variables come and go with what it
+        /// describes - EVQICtrlr's start and end of each server key, say - and
+        /// are therefore asked for at every read.
+        /// </remarks>
         [Optional]
-        public IEnumerable<VariableConfig>  VariableConfigs
+        public virtual IEnumerable<VariableConfig>  VariableConfigs
             => variableConfigs;
 
         /// <summary>

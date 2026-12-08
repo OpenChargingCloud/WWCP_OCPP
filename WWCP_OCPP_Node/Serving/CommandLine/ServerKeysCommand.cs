@@ -18,8 +18,10 @@
 #region Usings
 
 using org.GraphDefined.Vanaheimr.CLI;
+using org.GraphDefined.Vanaheimr.Hermod;
 
 using cloud.charging.open.protocols.WWCP.Node.Web;
+using cloud.charging.open.protocols.WWCP.Node.Certificates;
 using cloud.charging.open.protocols.WWCP.Node.CommandLine;
 
 #endregion
@@ -28,18 +30,22 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
 {
 
     /// <summary>
-    /// The TLS server key of the charging station port and its key pins: shown,
-    /// made, announced for the next rollover, and switched to - on every node
-    /// that serves charging stations.
+    /// The TLS server keys of the charging station port and their key pins:
+    /// shown, made, and given a start and an end - on every node that serves
+    /// charging stations.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// serverKeys lists the key pin the charging stations pin - the current key
-    /// first, then the announced next one - and every key with its own;
-    /// serverKeys create [&lt;algorithm&gt;] makes the server key where nothing
-    /// is presented yet; serverKeys next [&lt;algorithm&gt;] announces the next
-    /// key, whose pin is handed to the stations before the switch; serverKeys
-    /// switch presents it from now on (EVQI Transport, key pins, 5.5 and 7.4).
+    /// The port holds one or more keys, each valid from its start until its
+    /// end, and presents the newest one already valid; nothing switches by
+    /// itself (Achim, 2026-12-07; Key Pins Specification, section 9).
+    /// serverKeys lists the key presented, the key pins the charging stations
+    /// are to have, and every key with its start and end; serverKeys create
+    /// [&lt;algorithm&gt;] [from &lt;time&gt;] [until &lt;time&gt;] makes a key
+    /// beside the others; serverKeys window &lt;key&gt; [from &lt;time&gt;|-]
+    /// [until &lt;time&gt;|-] gives one another start or end. serverKeys next
+    /// and serverKeys switch are the calls of the model before: a key without
+    /// a start yet, and its start now.
     /// </para>
     /// <para>
     /// The keys are the server keys of the listener "ocpp" in the node's
@@ -133,8 +139,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
             return Task.FromResult(
                        verb switch {
                            "list"   when rest.Length <= 1  => Listed(),
-                           "create" when rest.Length <= 2  => Create(rest.ElementAtOrDefault(1), AsNext: false),
-                           "next"   when rest.Length <= 2  => Create(rest.ElementAtOrDefault(1), AsNext: true),
+                           "create"                        => Create(rest[1..]),
+                           "window" when rest.Length >= 3  => Window(rest[1], rest[2..]),
+                           "next"   when rest.Length <= 2  => CreateNext(rest.ElementAtOrDefault(1)),
                            "switch" when rest.Length == 1  => Switch(),
                            _                               => [ $"Usage: {Help()}" ]
                        }
@@ -148,7 +155,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
 
         public override String Help()
 
-            => $"{CommandName} [list | create [<algorithm>] | next [<algorithm>] | switch] - the key the charging stations pin, and its next one";
+            => $"{CommandName} [list | create [<algorithm>] [from <time>] [until <time>] | window <key> [from <time>|-] [until <time>|-] | next [<algorithm>] | switch]" +
+                " - the keys the charging stations pin, each valid from its start until its end; the newest valid one is presented";
 
         #endregion
 
@@ -158,12 +166,15 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
         private String[] Listed()
         {
 
-            var store    = node.Certificates;
-            var current  = store.GetCurrentAndNextKey(OCPPServingNode.StationListener, out var next);
-            var shown    = node.StationCertificate?.Choose();
-            var lines    = new List<String>();
+            var store      = node.Certificates;
+            var keys       = store.ServerKeys(OCPPServingNode.StationListener);
+            var presented  = store.PresentedServerKey(OCPPServingNode.StationListener);
+            var pinned     = store.PinnedServerKeys(OCPPServingNode.StationListener);
+            var shown      = node.StationCertificate?.Choose();
+            var now        = store.Clock.GetUtcNow();
+            var lines      = new List<String>();
 
-            if (current is null)
+            if (keys.Count == 0)
             {
 
                 // No server key: the port may present a certificate an
@@ -177,66 +188,224 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
                 else
                     lines.Add("No key is presented to the charging stations. 'serverKeys create' makes one for them to pin.");
 
+                return [ .. lines ];
+
             }
 
-            else
+            if (presented is not null)
             {
 
-                lines.Add($"key pin       {current.KeyPin.ToHex()}  {current.Id}, {current.Algorithm}, made {current.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}, " +
-                          (shown is { IsCarrier: false }
+                lines.Add($"key pin       {presented.KeyPin.ToHex()}  {presented.Id}, presented, " +
+                          (shown is { IsCarrier: false } && shown.Key?.KeyPin == presented.KeyPin
                                ? "in the certificate an authority issued for it"
-                               : "in its carrier certificate"));
+                               : "in its carrier certificate") +
+                          (presented.HasEndedAt(now) ? " - its end has passed, and no key is valid" : ""));
 
                 if (!node.OCPPServerTLS)
                     lines.Add("              The charging station port is not encrypted, so it presents no key; it is from the next start.");
 
             }
 
-            if (next is not null)
-                lines.Add($"next key pin  {next.KeyPin.ToHex()}  {next.Id}, {next.Algorithm}, made {next.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm} - " +
-                           "hand it to the charging stations, then 'serverKeys switch'");
+            else
+                lines.Add("No key is valid now, and none is presented.");
 
-            var others = store.ServerKeys(OCPPServingNode.StationListener).
-                               Where(key => key.KeyPin != current?.KeyPin && key.KeyPin != next?.KeyPin).
-                               ToArray();
+            lines.Add($"key pins for the charging stations: {(pinned.Count > 0 ? String.Join(", ", pinned.Select(key => key.Id)) : "none")}");
 
-            if (others.Length > 0)
-            {
-                lines.Add("other keys:");
-                lines.AddRange(others.Select(key => {
-                                                 var issued = store.IssuedFor(key).FirstOrDefault();
-                                                 return $"  {key.Id}  {key.Algorithm}  key pin {key.KeyPin.ToHex()}  made {key.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}" +
-                                                        (issued is not null ? $", certificate until {issued.NotAfter:yyyy-MM-dd}" : ", no longer presented");
-                                             }));
-            }
+            lines.Add("keys:");
+
+            lines.AddRange(keys.Select(key => {
+
+                               var state  = key.KeyPin == presented?.KeyPin ? "presented"
+                                          : key.IsValidAt(now)               ? "valid"
+                                          : key.HasNotBegunAt(now)           ? "ahead"
+                                          :                                    "ended";
+
+                               var issued = store.IssuedFor(key).FirstOrDefault();
+
+                               return $"  {key.Id}  {state,-9}  {key.Algorithm}  key pin {key.KeyPin.ToHex()}  made {key.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}, " +
+                                      $"{WindowText(key)}" +
+                                      (issued is not null ? $", certificate until {issued.NotAfter:yyyy-MM-dd}" : "");
+
+                           }));
 
             return [ .. lines ];
 
         }
 
+        /// <summary>
+        /// A key's start and end as the command line says them, in local time.
+        /// </summary>
+        private static String WindowText(ServerKey Key)
+
+            => (Key.HasNoStartYet        ? "no start yet"
+                : Key.ValidFrom.HasValue ? $"from {Key.ValidFrom.Value.ToLocalTime():yyyy-MM-dd HH:mm}"
+                                         : "from when it was made") +
+               (Key.ValidUntil.HasValue  ? $" until {Key.ValidUntil.Value.ToLocalTime():yyyy-MM-dd HH:mm}"
+                                         : ", no end");
+
         #endregion
 
-        #region (private) Create(Algorithm, AsNext)
+        #region (private) TryWindow(Words, out ValidFrom, out ValidUntil, out SetFrom, out SetUntil, out Algorithm, out Error)
 
-        private String[] Create(String?  Algorithm,
-                                Boolean  AsNext)
+        /// <summary>
+        /// "from &lt;time&gt;" and "until &lt;time&gt;" - "-" for none - and, where
+        /// one is allowed, an algorithm before them.
+        /// </summary>
+        private static Boolean TryWindow(String[]             Words,
+                                         Boolean              AlgorithmAllowed,
+                                         out String?          Algorithm,
+                                         out Boolean          SetFrom,
+                                         out DateTimeOffset?  ValidFrom,
+                                         out Boolean          SetUntil,
+                                         out DateTimeOffset?  ValidUntil,
+                                         out String?          Error)
         {
 
-            if (!node.Certificates.TryCreateServerKey(OCPPServingNode.StationListener, Algorithm, AsNext, out var key, out var error, out _))
+            Algorithm   = null;
+            SetFrom     = false;
+            ValidFrom   = null;
+            SetUntil    = false;
+            ValidUntil  = null;
+            Error       = null;
+
+            var i = 0;
+
+            if (AlgorithmAllowed && Words.Length > 0 && Words[0] is not ("from" or "until"))
+                Algorithm = Words[i++];
+
+            while (i < Words.Length)
+            {
+
+                var word = Words[i].ToLowerInvariant();
+
+                if (word is not ("from" or "until") || i + 1 >= Words.Length)
+                {
+                    Error = $"'{Words[i]}' is neither 'from <time>' nor 'until <time>'.";
+                    return false;
+                }
+
+                DateTimeOffset? moment = null;
+                var text = Words[i + 1];
+
+                if (text != "-")
+                {
+
+                    if (String.Equals(text, "now", StringComparison.OrdinalIgnoreCase))
+                        moment = DateTimeOffset.UtcNow;
+
+                    else if (DateTimeOffset.TryParse(text,
+                                                     System.Globalization.CultureInfo.InvariantCulture,
+                                                     System.Globalization.DateTimeStyles.AssumeLocal |
+                                                     System.Globalization.DateTimeStyles.AdjustToUniversal,
+                                                     out var parsed))
+                        moment = parsed;
+
+                    else
+                    {
+                        Error = $"'{text}' is no time: e.g. 2027-01-01T10:00 (local time), 2027-01-01T09:00Z, now, or - for none.";
+                        return false;
+                    }
+
+                }
+
+                if (word == "from")
+                {
+                    SetFrom    = true;
+                    ValidFrom  = moment;
+                }
+                else
+                {
+                    SetUntil   = true;
+                    ValidUntil = moment;
+                }
+
+                i += 2;
+
+            }
+
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private) Create(Words) / CreateNext(Algorithm)
+
+        private String[] Create(String[] Words)
+        {
+
+            if (!TryWindow(Words, true, out var algorithm, out _, out var validFrom, out _, out var validUntil, out var wrong))
+                return [ wrong!, $"Usage: {Help()}" ];
+
+            if (!node.Certificates.TryCreateServerKey(OCPPServingNode.StationListener, algorithm, validFrom, validUntil, out var key, out var error, out _))
                 return [ $"No key was made: {error}" ];
 
+            var presented = node.Certificates.PresentedServerKey(OCPPServingNode.StationListener)?.KeyPin == key.KeyPin;
+
             cli.Node.Log.Notice(
-                $"{cli.Caller.Asker} had this {node.Kind.Name} generate the {(AsNext ? "next " : "")}server key '{key.Id}' with the key pin {key.KeyPin.ToHex()}.",
+                $"{cli.Caller.Asker} had this {node.Kind.Name} generate the server key '{key.Id}' with the key pin {key.KeyPin.ToHex()}, valid {WindowText(key)}.",
                 cli.Caller.Tags("ocpp", "tls")
             );
 
-            return AsNext
-                       ? [ $"next key pin  {key.KeyPin.ToHex()}  {key.Id}",
-                           "Hand it to the charging stations; 'serverKeys switch' presents it once they all have it." ]
-                       : [ $"key pin       {key.KeyPin.ToHex()}  {key.Id}",
-                           .. node.OCPPServerTLS
-                                  ? Array.Empty<String>()
-                                  : [ "The charging station port is not encrypted yet; it is from the next start, in this key's carrier certificate." ] ];
+            return [ $"key pin       {key.KeyPin.ToHex()}  {key.Id}, {WindowText(key)}",
+                     presented
+                         ? "It is presented from the next handshake on: charging stations that pinned only the keys before are refused from then on."
+                         : $"Hand its key pin to the charging stations; it is presented from its start on, where no newer key is valid then.",
+                     .. node.OCPPServerTLS
+                            ? Array.Empty<String>()
+                            : [ "The charging station port is not encrypted yet; it is from the next start." ] ];
+
+        }
+
+        private String[] CreateNext(String? Algorithm)
+        {
+
+            if (!node.Certificates.TryCreateServerKey(OCPPServingNode.StationListener, Algorithm, AsNext: true, out var key, out var error, out _))
+                return [ $"No key was made: {error}" ];
+
+            cli.Node.Log.Notice(
+                $"{cli.Caller.Asker} had this {node.Kind.Name} generate the server key '{key.Id}' with the key pin {key.KeyPin.ToHex()}, with no start yet.",
+                cli.Caller.Tags("ocpp", "tls")
+            );
+
+            return [ $"next key pin  {key.KeyPin.ToHex()}  {key.Id}, no start yet",
+                     $"Hand it to the charging stations; 'serverKeys window {key.Id} from <time>' or 'serverKeys switch' presents it." ];
+
+        }
+
+        #endregion
+
+        #region (private) Window(Key, Words)
+
+        private String[] Window(String    Key,
+                                String[]  Words)
+        {
+
+            if (!TryWindow(Words, false, out _, out var setFrom, out var validFrom, out var setUntil, out var validUntil, out var wrong))
+                return [ wrong!, $"Usage: {Help()}" ];
+
+            var keys   = node.Certificates.ServerKeys(OCPPServingNode.StationListener);
+            var found  = KeyPin.TryParse(Key, out var keyPin)
+                             ? keys.FirstOrDefault(key => key.KeyPin == keyPin)
+                             : keys.FirstOrDefault(key => key.Id.StartsWith(Key, StringComparison.OrdinalIgnoreCase) && Key.Length >= 4);
+
+            if (found is null)
+                return [ $"The charging station port has no server key '{Key}'." ];
+
+            if (!node.Certificates.TrySetServerKeyWindow(found.KeyPin, setFrom, validFrom, setUntil, validUntil, out var changed, out _, out var error))
+                return [ $"Nothing was changed: {error}" ];
+
+            cli.Node.Log.Notice(
+                $"{cli.Caller.Asker} made the server key '{changed.Id}' of the charging station port valid {WindowText(changed)}.",
+                cli.Caller.Tags("ocpp", "tls")
+            );
+
+            var presented = node.Certificates.PresentedServerKey(OCPPServingNode.StationListener);
+
+            return [ $"{changed.Id}  {WindowText(changed)}",
+                     presented is not null
+                         ? $"The charging station port presents the key '{presented.Id}' from the next handshake on."
+                         : "No key of the charging station port is presented now." ];
 
         }
 
@@ -256,7 +425,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Serving.CommandLine
             );
 
             return [ $"The charging station server presents the key '{key.Id}' from the next handshake on, with the key pin {key.KeyPin.ToHex()}.",
-                     "Charging stations that pinned only the key before are refused from then on." ];
+                     "Charging stations that pinned only the keys before are refused from then on." ];
 
         }
 

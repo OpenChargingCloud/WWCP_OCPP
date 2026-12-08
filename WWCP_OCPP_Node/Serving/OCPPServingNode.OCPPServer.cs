@@ -401,9 +401,21 @@ namespace cloud.charging.open.protocols.OCPP.Node
                    : null;
 
         /// <summary>
-        /// The key pin of the announced next server key of the station port, to
-        /// be handed to the charging stations before the switch - or null where
-        /// none was announced.
+        /// The key pins of the station port's server keys whose end has not
+        /// passed - the one presented now first, then by their start, the
+        /// latest first: what the charging stations are to have pinned (Key
+        /// Pins Specification, 7.2, KeyPins). Empty where the port is not
+        /// encrypted.
+        /// </summary>
+        public IReadOnlyList<KeyPin> OCPPServerKeyPins
+            => ocppServerTLS
+                   ? [.. Certificates.PinnedServerKeys(StationListener).Select(key => key.KeyPin)]
+                   : [];
+
+        /// <summary>
+        /// The key pin of the station port's server key whose start lies ahead
+        /// and comes first - the "next key" of the model before keys had a start
+        /// and an end - or null where there is none.
         /// </summary>
         public KeyPin? OCPPServerNextKeyPin
         {
@@ -493,9 +505,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ocppServerBuilt     = (Configuration ?? new WebSocketServerConfiguration()).Effective(DefaultStationSubprotocols);
             ocppServerAsBuilt   = ocppServerBuilt;
 
-            // Every switch, from wherever it was asked for - the node's page,
-            // its JSON API, the command line, OCPP - told to the kind of node:
-            // a local controller tells its CSMS.
+            // Every change of the key presented that somebody made - a key
+            // made, a start or an end written, a switch, on the node's page,
+            // its JSON API, the command line or over OCPP - told to the kind of
+            // node: a local controller tells its CSMS.
             Certificates.OnServerKeySwitched += (listener, before, after) => {
                 if (listener == StationListener)
                     ServerKeySwitched(before, after);
@@ -886,7 +899,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 $"({(ocppServerTLS ? "TLS" : "unencrypted")}, {AuthenticationText(settings)}, " +
                 $"{WebSocketLogins.EnabledCount} station login(s), {ClientTrust.EnabledCount} accepted chain(s))" +
                 (OCPPServerKeyPin     is KeyPin keyPin  ? $", key pin {keyPin}"           : "") +
-                (OCPPServerNextKeyPin is KeyPin nextPin ? $", next key pin {nextPin}"     : "") +
+                (OCPPServerKeyPins.Count > 1             ? $", key pins {String.Join(", ", OCPPServerKeyPins)}" : "") +
                 (ocppWebSocketServer?.AcceptHTTP3 == true ? $" - over HTTP/3 as well, on UDP port {settings.TCPPort ?? WebSocketServerConfiguration.DefaultTCPPort}" : "") +
                 ".",
                 "ocpp", "station"

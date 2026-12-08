@@ -118,6 +118,88 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
 
         }
 
+        /// <summary>
+        /// The keys of a Local Controller's listener with a start and an end each (Key Pins Specification
+        /// 0.2, 7.2): the key with the latest start that is valid now is presented, and a window that
+        /// would leave none valid is refused.
+        /// </summary>
+        private sealed class ATLSServerWithWindows : IEVQICtrlrSource, ITLSServerKeyWindows
+        {
+
+            public static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-07T12:00:00Z");
+
+            public Dictionary<String, (DateTimeOffset Created, DateTimeOffset? From, DateTimeOffset? Until)>  Keys  { get; } = new () {
+                [pinA] = (created, null, null),
+                [pinB] = (created, DateTimeOffset.Parse("2026-12-14T00:00:00Z"), null)
+            };
+
+            public List<(String Pin, String Variable, DateTimeOffset? Value, SetVariablesRequest? Request)>  Writes  { get; } = [];
+
+            private Boolean ValidNow((DateTimeOffset Created, DateTimeOffset? From, DateTimeOffset? Until) Key)
+                => (Key.From ?? Key.Created) <= Now && (Key.Until is null || Now < Key.Until);
+
+            private String? Presented
+                => Keys.Where(key => ValidNow(key.Value)).OrderByDescending(key => key.Value.From ?? key.Value.Created).Select(key => key.Key).FirstOrDefault();
+
+            public IEnumerable<String> TLSServerVariables
+                => [ "KeyPins", "KeyCreated", "RawPublicKeys", "ActiveKeyPin" ];
+
+            public String? TLSServerValue(String Variable)
+
+                => Variable switch {
+                       "KeyPins"        => String.Join(",", new[] { Presented }.Concat(Keys.Keys.Where(pin => pin != Presented)).OfType<String>()),
+                       "KeyCreated"     => created.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                       "RawPublicKeys"  => "Off",
+                       "ActiveKeyPin"   => Presented,
+                       _                => null
+                   };
+
+            public IEnumerable<KeyPin> TLSServerKeys
+                => Keys.Keys.Select(KeyPin.Parse);
+
+            public String? TLSServerKeyValue(KeyPin KeyPin, String Variable)
+
+                => Keys.TryGetValue(KeyPin.ToHex(), out var key)
+                       ? Variable switch {
+                             "KeyValidFrom"   => key.From?. ToString("yyyy-MM-ddTHH:mm:ssZ") ?? "",
+                             "KeyValidUntil"  => key.Until?.ToString("yyyy-MM-ddTHH:mm:ssZ") ?? "",
+                             "KeyCreated"     => key.Created.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                             _                => null
+                         }
+                       : null;
+
+            public Task<StatusInfo?> SetKeyWindowAsync(KeyPin                KeyPin,
+                                                       String                Variable,
+                                                       DateTimeOffset?       Value,
+                                                       SetVariablesRequest?  Request,
+                                                       CancellationToken     CancellationToken)
+            {
+
+                Writes.Add((KeyPin.ToHex(), Variable, Value, Request));
+
+                if (!Keys.TryGetValue(KeyPin.ToHex(), out var key))
+                    return Task.FromResult<StatusInfo?>(new StatusInfo("UnknownVariable", "No such key."));
+
+                var changed = Variable == "KeyValidFrom" ? key with { From = Value } : key with { Until = Value };
+
+                if (changed.Until is DateTimeOffset end && end <= (changed.From ?? changed.Created))
+                    return Task.FromResult<StatusInfo?>(new StatusInfo("InvalidValue", "The end is not after the start."));
+
+                var before = Keys[KeyPin.ToHex()];
+                Keys[KeyPin.ToHex()] = changed;
+
+                if (Presented is null)
+                {
+                    Keys[KeyPin.ToHex()] = before;
+                    return Task.FromResult<StatusInfo?>(new StatusInfo("NoValidKey", "No key would be valid now."));
+                }
+
+                return Task.FromResult<StatusInfo?>(null);
+
+            }
+
+        }
+
         #endregion
 
         #region SetUp / TearDown
@@ -661,6 +743,80 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
 
         #endregion
 
+
+        #region KeyWindows_AreReadAndWrittenPerKey_Test()
+
+        /// <summary>
+        /// Keys with a start and an end (Key Pins Specification 0.2, 7.2; Achim, 2026-12-07): the start,
+        /// the end and the creation of each key are variables with its pin as the instance, read and - the
+        /// start and the end - written by the CSMS; the source's refusals come back with their reason, a
+        /// key the listener does not have as UnknownVariable, and ActiveKeyPin is read-only.
+        /// </summary>
+        [Test]
+        public async Task KeyWindows_AreReadAndWrittenPerKey_Test()
+        {
+
+            var windows = new ATLSServerWithWindows();
+
+            localController1!.RemoveComponent(nameof(EVQICtrlr), EVQICtrlr.TLSServer);
+            Assert.That(localController1.AddComponent(new EVQICtrlr(windows)), Is.True);
+
+            static SetVariableData Write(String Variable, String Pin, String Value)
+                => new (Component:       new Component(Name: nameof(EVQICtrlr), Instance: EVQICtrlr.TLSServer),
+                        Variable:        new Variable (Name: Variable, Instance: Pin),
+                        AttributeValue:  Value);
+
+            static GetVariableData Read(String Variable, String Pin)
+                => new (Component:  new Component(Name: nameof(EVQICtrlr), Instance: EVQICtrlr.TLSServer),
+                        Variable:   new Variable (Name: Variable, Instance: Pin));
+
+            var read      = await testCSMS1!.GetVariables(
+                                      Destination:    SourceRouting.To(localController1.Id),
+                                      VariableData:   [ Read("KeyValidFrom", pinB), Read("KeyValidUntil", pinB), Read("KeyCreated", pinA), Read("KeyValidFrom", pinC) ]
+                                  );
+
+            var later     = await SetVariables(localController1.Id, Write("KeyValidFrom",  pinB, "2027-01-01T00:00:00Z"));
+            var noEnd     = await SetVariables(localController1.Id, Write("KeyValidUntil", pinA, ""));
+            var backwards = await SetVariables(localController1.Id, Write("KeyValidUntil", pinB, "2026-12-01T00:00:00Z"));
+            var noneLeft  = await SetVariables(localController1.Id, Write("KeyValidUntil", pinA, "2026-12-07T00:00:00Z"));
+            var notATime  = await SetVariables(localController1.Id, Write("KeyValidFrom",  pinB, "soon"));
+            var unknown   = await SetVariables(localController1.Id, Write("KeyValidFrom",  pinC, "2027-01-01T00:00:00Z"));
+            var active    = await SetVariables(localController1.Id, Entry("ActiveKeyPin",  pinB));
+
+            Assert.Multiple(() => {
+
+                Assert.That(read.Results.Take(3).Select(result => result.AttributeStatus), Is.All.EqualTo(GetVariableStatus.Accepted));
+                Assert.That(read.Results.Take(3).Select(result => result.AttributeValue),  Is.EqualTo(new[] { "2026-12-14T00:00:00Z", "", "2026-11-01T08:00:00Z" }));
+                Assert.That(read.Results.Last().AttributeStatus,                            Is.Not.EqualTo(GetVariableStatus.Accepted), "a key the listener does not have was read");
+
+                Assert.That(later.    AttributeStatus,                    Is.EqualTo(SetVariableStatus.Accepted), later.AttributeStatusInfo?.AdditionalInfo);
+                Assert.That(windows.Keys[pinB].From,                      Is.EqualTo(DateTimeOffset.Parse("2027-01-01T00:00:00Z")));
+                Assert.That(windows.Writes[0].Request?.NetworkPath.Source, Is.EqualTo(testCSMS1!.Id), "the write is handed the request with its sender");
+
+                Assert.That(noEnd.    AttributeStatus,                    Is.EqualTo(SetVariableStatus.Accepted), noEnd.AttributeStatusInfo?.AdditionalInfo);
+                Assert.That(windows.Writes[1].Value,                      Is.Null, "\"\" is no end");
+
+                Assert.That(backwards.AttributeStatus,                    Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(backwards.AttributeStatusInfo?.ReasonCode,    Is.EqualTo("InvalidValue"));
+
+                Assert.That(noneLeft. AttributeStatus,                    Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(noneLeft. AttributeStatusInfo?.ReasonCode,    Is.EqualTo("NoValidKey"));
+
+                Assert.That(notATime. AttributeStatus,                    Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(notATime. AttributeStatusInfo?.ReasonCode,    Is.EqualTo("InvalidValue"));
+
+                Assert.That(unknown.  AttributeStatus,                    Is.EqualTo(SetVariableStatus.UnknownVariable));
+
+                Assert.That(active.   AttributeStatus,                    Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(active.   AttributeStatusInfo?.ReasonCode,    Is.EqualTo("ReadOnly"));
+
+                Assert.That(windows.Writes.Count,                         Is.EqualTo(4), "a value that is no time, or a key nobody has, reached the source");
+
+            });
+
+        }
+
+        #endregion
 
         #region (private) SetVariables(Destination, Entry)
 
