@@ -70,7 +70,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static readonly String[] nodeVariables          = [ "Peers", "ClientPublicKey" ];
         private static readonly String[] writableNodeVariables  = [ "Peers" ];
         private static readonly String[] peerVariables          = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch", "HostKeyFingerprint", "Connected", "Problem",
-                                                                    "FileTransfers", "FileTransferUsers", "UploadPaths", "DownloadPaths", "FileTransferConnection", "FileTransferPublicKeys", "FileTransferKeyStates" ];
+                                                                    "FileTransfers", "FileTransferUsers", "UploadPaths", "DownloadPaths", "FileTransferConnection", "FileTransferPublicKeys", "FileTransferPendingPublicKeys", "FileTransferKeyStates" ];
         private static readonly String[] writablePeerVariables  = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch",
                                                                     "FileTransfers", "FileTransferUsers", "UploadPaths", "DownloadPaths", "FileTransferConnection" ];
 
@@ -174,8 +174,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        "filetransferpublickeys"  => String.Join(",", node.FileTransferLogins(entry.Id).
                                                                           Select(login => node.FileTransferPublicKey(entry.Id, login)).
                                                                           Where (line  => line is not null)),
+                       // The next key of each login during a rotation (section 9.3).
+                       "filetransferpendingpublickeys"  => String.Join(",", node.FileTransferLogins(entry.Id).
+                                                                                 Select(login => node.FileTransferPendingPublicKey(entry.Id, login)).
+                                                                                 Where (line  => line is not null)),
                        "filetransferkeystates"   => String.Join(",", node.FileTransferLogins(entry.Id).
-                                                                          Select(login => $"{login}={(node.IsFileTransferKeyConfirmed(entry.Id, login) ? "Confirmed" : "Unconfirmed")}")),
+                                                                          Select(login => $"{login}={node.FileTransferKeyState(entry.Id, login) ?? "Unconfirmed"}")),
 
                        _                     => null
                    };

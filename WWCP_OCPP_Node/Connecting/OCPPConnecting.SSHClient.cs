@@ -419,7 +419,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// login at the given file server, in a SignSSHKey that names both:
         /// what the CSMS enters at that server, and confirms with SSHKeySigned
         /// (white paper "SFTP for Logfile Uploads and Firmware Downloads",
-        /// section 9.2). The key is made now where there is none yet.
+        /// section 9.2). The key is made now where there is none yet; during a
+        /// rotation, the next key is shown, which is the one to enter (section 9.3).
         /// </summary>
         public async Task<OCPPv2_1.CSMS.SignSSHKeyResponse?> ShowFileTransferKey(String   Peer,
                                                                                    User_Id  Login,
@@ -427,7 +428,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                    Int32?   RequestId   = null)
         {
 
-            if (WWCPNode.FileTransferPublicKey(Peer, Login) is not String line)
+            if ((WWCPNode.FileTransferPendingPublicKey(Peer, Login) ?? WWCPNode.FileTransferPublicKey(Peer, Login)) is not String line)
                 return null;
 
             try

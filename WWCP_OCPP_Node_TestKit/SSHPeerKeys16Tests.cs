@@ -115,7 +115,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                                            "sshPeer.lc.url", "sshPeer.lc.hostKeyPins", "sshPeer.lc.hostCAs", "sshPeer.lc.onPinMismatch",
                                            "sshPeer.lc.hostKeyFingerprint", "sshPeer.lc.connected", "sshPeer.lc.problem",
                                            "sshPeer.lc.fileTransfers", "sshPeer.lc.fileTransferUsers", "sshPeer.lc.uploadPaths", "sshPeer.lc.downloadPaths",
-                                           "sshPeer.lc.fileTransferConnection", "sshPeer.lc.fileTransferPublicKeys", "sshPeer.lc.fileTransferKeyStates"
+                                           "sshPeer.lc.fileTransferConnection", "sshPeer.lc.fileTransferPublicKeys", "sshPeer.lc.fileTransferPendingPublicKeys", "sshPeer.lc.fileTransferKeyStates"
                                        }));
 
                 Assert.That(Value("sshPeers"),                         Is.EqualTo("lc"));
@@ -289,7 +289,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             Assert.That(Keys.Keys, Is.SupersetOf(new[] {
                                        "sshPeer.lc.fileTransfers", "sshPeer.lc.fileTransferUsers", "sshPeer.lc.uploadPaths", "sshPeer.lc.downloadPaths",
-                                       "sshPeer.lc.fileTransferConnection", "sshPeer.lc.fileTransferPublicKeys", "sshPeer.lc.fileTransferKeyStates"
+                                       "sshPeer.lc.fileTransferConnection", "sshPeer.lc.fileTransferPublicKeys", "sshPeer.lc.fileTransferPendingPublicKeys", "sshPeer.lc.fileTransferKeyStates"
                                    }));
 
             Assert.That(Value("sshPeer.lc.fileTransfers"),                               Is.EqualTo(""));

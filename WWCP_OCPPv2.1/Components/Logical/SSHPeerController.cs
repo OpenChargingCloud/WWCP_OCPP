@@ -139,7 +139,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("DownloadPaths",           DataTypes.String,      "Comma separated directories a download may come from, each with everything below it; {id} stands for the node's identity. Empty: none.",                                     Writable: true, MayBeEmpty: true, MaxItems: 8),
             new ("FileTransferConnection",  DataTypes.OptionList,  "Shared: a request under the login of the node's connection to this peer goes as one more channel of it. Dedicated: every transfer has a connection of its own.", ValuesList: [ "Dedicated", "Shared" ], Writable: true),
             new ("FileTransferPublicKeys",  DataTypes.String,      "The public keys the node signs in with for file transfers at this peer, one per login, comma separated: each a line of authorized_keys whose comment is <login>@<peer>."),
-            new ("FileTransferKeyStates",   DataTypes.String,      "Whether the key of each login is used, comma separated as <login>=Confirmed or <login>=Unconfirmed: a key is used only once somebody confirmed that the file server holds it.")
+            new ("FileTransferPendingPublicKeys",  DataTypes.String,  "The next keys of logins whose key is rotated, as FileTransferPublicKeys lists the keys: each used once somebody confirmed that the file server holds it, the key before then offered second until a transfer worked with the new one."),
+            new ("FileTransferKeyStates",   DataTypes.String,      "Whether the key of each login is used, comma separated as <login>=Confirmed, <login>=Unconfirmed or <login>=Rotating: a key is used only once somebody confirmed that the file server holds it; Rotating while a next key waits for that.")
 
         ];
 

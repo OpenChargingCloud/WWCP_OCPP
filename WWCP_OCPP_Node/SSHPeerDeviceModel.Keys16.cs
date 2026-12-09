@@ -90,6 +90,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("downloadPaths",           "DownloadPaths",           true),
             ("fileTransferConnection",  "FileTransferConnection",  true),
             ("fileTransferPublicKeys",  "FileTransferPublicKeys",  false),
+            ("fileTransferPendingPublicKeys",  "FileTransferPendingPublicKeys",  false),
             ("fileTransferKeyStates",   "FileTransferKeyStates",   false)
         ];
 
