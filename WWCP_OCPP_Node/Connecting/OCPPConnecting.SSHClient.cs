@@ -301,7 +301,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                   $"connection: the signed pin set of version {Version} does not have it, and the connection is closed.");
 
             if (WWCPNode.sshTrusts.TryGetValue(Connection, out var trust))
-                trust.TakePins(entry.SshHostKeys);
+                trust.TakePins(entry.SshHostKeys, entry.SshHostCAs);
 
             WWCPNode.probations.TryStopClock(Connection);
 
@@ -810,7 +810,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             Result(pins.Index,    OCPPv2_1.SetVariableStatus.Rejected, "InvalidValue", "The pin set has no version.");
                         }
 
-                        else if (!Station.WWCPNode.Connections.TryTakeSignedHostKeys(connection, pins.Value, versionNumber, out var learned, out var confirmed, out var refused))
+                        else if (!Station.WWCPNode.Connections.TryTakeSignedHostKeys(connection, pins.Value, versionNumber, out var learned, out var confirmed, out var refused,
+                                                                                     ChangeOrigin.OCPP(Entries[pins.Index].Request?.NetworkPath is { Length: > 0 } path
+                                                                                                           ? path.Source.ToString()
+                                                                                                           : "CSMS")))
                         {
                             Result(pins.Index,    OCPPv2_1.SetVariableStatus.Rejected, "InvalidValue", refused);
                             Result(version.Index, OCPPv2_1.SetVariableStatus.Rejected, "InvalidValue", refused);

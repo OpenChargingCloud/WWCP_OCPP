@@ -98,7 +98,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         internal static readonly ControllerVariable[] ConnectionVariables = [
 
-            new ("HostKeyPins",         DataTypes.String,      "Comma separated SHA-256 fingerprints, or public-key lines, of the host keys the server of this connection may show; taken only from a signed pin set.", MaxItems: 16, Writable: true, MayBeEmpty: true),
+            new ("HostKeyPins",         DataTypes.String,      "Comma separated SHA-256 fingerprints, or public-key lines, of the host keys the server of this connection may show, and \"@cert-authority SHA256:...\" for an SSH CA whose host certificates for its host it is believed by; taken only from a signed pin set.", MaxItems: 16, Writable: true, MayBeEmpty: true),
             new ("HostKeyPinsVersion",  DataTypes.Integer,     "The version of the signed pin set the pins came from: a pin set is taken only with a higher one.",                                                         MinLimit: 0,                         Writable: true),
             new ("TrustOnFirstUse",     DataTypes.OptionList,  "Whether a connection that pins nothing learns the host key of the first handshake, on probation.",                                                          ValuesList: [ "None", "HostKey" ],   Writable: true),
             new ("ProbationTime",       DataTypes.Integer,     "How long a learned host key waits for a signed pin set that confirms it.",                                                                                 MinLimit: 1, MaxLimit: 604800, InSeconds: true, Writable: true),
