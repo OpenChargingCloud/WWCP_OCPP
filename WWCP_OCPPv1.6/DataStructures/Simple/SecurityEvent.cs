@@ -454,6 +454,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                                                             false);
 
         /// <summary>
+        /// A time server over SSH was believed by another SSH host certificate of one of its CAs than before: a renewal, or another of its CAs (Secure Time Synchronization, section 3.2.6).
+        /// </summary>
+        public readonly static SecurityEvent TimeServerHostCertificateChanged       = new ("TimeServerHostCertificateChanged",
+                                                                                           "A time server over SSH was believed by another SSH host certificate of one of its CAs than before: a renewal, or another of its CAs (Secure Time Synchronization, section 3.2.6).",
+                                                                                            false);
+
+        /// <summary>
         /// A time server over SSH did not take the station's key (Secure Time Synchronization, section 3.2.6).
         /// </summary>
         public readonly static SecurityEvent TimeServerAuthenticationFailed         = new ("TimeServerAuthenticationFailed",
@@ -493,6 +500,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         public readonly static SecurityEvent NameServerHostKeyChanged               = new ("NameServerHostKeyChanged",
                                                                                            "A name server over SSH was believed with another host key than before (DNS-over-SSH, section 7.4).",
+                                                                                            false);
+
+        /// <summary>
+        /// A name server over SSH was believed by another SSH host certificate of one of its CAs than before: a renewal, or another of its CAs (DNS-over-SSH, section 7.4).
+        /// </summary>
+        public readonly static SecurityEvent NameServerHostCertificateChanged       = new ("NameServerHostCertificateChanged",
+                                                                                           "A name server over SSH was believed by another SSH host certificate of one of its CAs than before: a renewal, or another of its CAs (DNS-over-SSH, section 7.4).",
                                                                                             false);
 
         /// <summary>

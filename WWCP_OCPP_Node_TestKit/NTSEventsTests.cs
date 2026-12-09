@@ -374,6 +374,46 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region AnotherHostCertificateIsToldAsItsSecurityEvent()
+
+        /// <summary>
+        /// A time server believed by another SSH host certificate of one of
+        /// its CAs than before is TimeServerHostCertificateChanged to each
+        /// version that is connected, with both certificates and both CAs; a
+        /// judgement without a certificate says nothing.
+        /// </summary>
+        [Test]
+        public void AnotherHostCertificateIsToldAsItsSecurityEvent()
+        {
+
+            ConfigureConnection("2.1");
+            ConfigureConnection("1.6");
+
+            var server   = DomainName.Parse("ptbtime3.example.invalid");
+            var at       = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+            var pinA     = "SHA256:" + new String('A', 43);
+            var caA      = "SHA256:" + new String('C', 43);
+            var caB      = "SHA256:" + new String('D', 43);
+            var renewed  = new SSHHostCertificateChange(new SSHHostCertificateSeen("SHA256:" + new String('N', 43), caB, 42, "ptbtime3", at.AddDays(90)), pinA, caA);
+
+            station!.Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinA, true, true, "its host certificate was signed by its CA", null, renewed), TimeServerSSHNews.HostCertificateChanged);
+            station .Bridge.WhenTimeServerSSHNews(server, new TimeServerHostKeyJudgement(at, pinA, true, true, "its host key is pinned"),                                     TimeServerSSHNews.HostCertificateChanged);
+
+            var told21 = Security(station.OCPPv2_1Node.OfflineQueue);
+            var told16 = Security(station.OCPPv1_6Node.OfflineQueue);
+
+            Assert.Multiple(() => {
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "TimeServerHostCertificateChanged" }));
+                Assert.That(told16,                          Is.EqualTo(told21));
+                Assert.That(told21[0].TechInfo,              Does.StartWith($"ssh://ptbtime3.example.invalid: host certificate SHA256:{new String('N', 43)} of the CA {caB}, another CA than {caA}; before SHA256:AAA"));
+                Assert.That(told21[0].TechInfo,              Has.Length.EqualTo(255), "cut where a security event cuts it");
+                Assert.That(OCPP21.SecurityEventType.TimeServerHostCertificateChanged.IsCritical,  Is.False);
+            });
+
+        }
+
+        #endregion
+
         #region AMonitorOnAGroupTellsAChangeMadeOnThePage()
 
         /// <summary>

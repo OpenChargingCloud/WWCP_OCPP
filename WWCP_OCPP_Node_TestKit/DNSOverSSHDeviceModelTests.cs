@@ -777,6 +777,41 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region AnotherHostCertificateIsToldAsItsSecurityEvent()
+
+        /// <summary>
+        /// A name server believed by another SSH host certificate of its CA than
+        /// before is NameServerHostCertificateChanged to each version that is
+        /// connected, with both certificates and both CAs.
+        /// </summary>
+        [Test]
+        public void AnotherHostCertificateIsToldAsItsSecurityEvent()
+        {
+
+            Assert.That(station!.TryConnect("ws://127.0.0.1:9/cs", "2.1", out var error), Is.True, error);
+            Assert.That(station .TryConnect("ws://127.0.0.1:9/cs", "1.6", out error),     Is.True, error);
+
+            var server   = new DNSServerConfig(IPv4Address.Parse("192.0.2.54"), IPPort.SSH, DNSTransport.SSH);
+            var at       = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+            var ca       = "SHA256:" + new String('C', 43);
+            var renewed  = new SSHHostCertificateChange(new SSHHostCertificateSeen("SHA256:" + new String('N', 43), ca, 7, "resolver", at.AddDays(30)), PinA, ca);
+
+            station.Bridge.WhenNameServerSSHNews(server, new NameServerSSHState(at, NameServerSSHStatus.Accepted, PinB, true, "its host certificate was signed by its CA", null, renewed), NameServerSSHNews.HostCertificateChanged);
+
+            var told21 = Security(station.OCPPv2_1Node.OfflineQueue);
+            var told16 = Security(station.OCPPv1_6Node.OfflineQueue);
+
+            Assert.Multiple(() => {
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "NameServerHostCertificateChanged" }));
+                Assert.That(told16,                          Is.EqualTo(told21));
+                Assert.That(told21[0].TechInfo,              Is.EqualTo($"ssh://192.0.2.54:22: host certificate SHA256:{new String('N', 43)} of the CA {ca}, renewed; before {PinA}"));
+                Assert.That(OCPP21.SecurityEventType.NameServerHostCertificateChanged.IsCritical,  Is.False);
+            });
+
+        }
+
+        #endregion
+
         #region WhatAnAttemptOverSSHCameToIsToldAsItsSecurityEvent()
 
         /// <summary>

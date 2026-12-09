@@ -307,6 +307,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                              CertificateUsages.DNS);
                     break;
 
+                case NameServerSSHNews.HostCertificateChanged when State.Certificate is not null:
+                    TellCSMS("NameServerHostCertificateChanged",
+                             $"{server}: {State.Certificate.TechInfo}",
+                             CertificateUsages.DNS);
+                    break;
+
                 case NameServerSSHNews.AuthenticationFailed:
                     TellCSMS("NameServerAuthenticationFailed",
                              $"{server}: {State.Why}",
@@ -365,6 +371,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 case TimeServerSSHNews.HostKeyChanged:
                     TellCSMS("TimeServerHostKeyChanged",
                              $"ssh://{Hostname.Trimmed}: host key {Judgement.Previously ?? "unknown"} -> {Judgement.Shown}");
+                    break;
+
+                case TimeServerSSHNews.HostCertificateChanged when Judgement.Certificate is not null:
+                    TellCSMS("TimeServerHostCertificateChanged",
+                             $"ssh://{Hostname.Trimmed}: {Judgement.Certificate.TechInfo}");
                     break;
 
                 case TimeServerSSHNews.AuthenticationFailed:
