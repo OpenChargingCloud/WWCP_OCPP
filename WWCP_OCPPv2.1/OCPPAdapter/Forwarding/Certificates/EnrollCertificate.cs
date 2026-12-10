@@ -81,9 +81,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public event OnEnrollCertificateRequestFilteredDelegate?    OnEnrollCertificateRequestFiltered;
         public event OnEnrollCertificateRequestSentDelegate?        OnEnrollCertificateRequestSent;
 
-        public event OnEnrollCertificateResponseReceivedDelegate?   OnEnrollCertificateResponseReceived;
-        public event OnEnrollCertificateResponseSentDelegate?       OnEnrollCertificateResponseSent;
-
         #endregion
 
         public async Task<RequestForwardingDecision>

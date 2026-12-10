@@ -210,8 +210,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return null;
 
             if (entry.Usages is null)
-                return CertificateAnswer.Failed("ForEveryUse",
-                                                $"The root '{entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the meters alone.");
+                return ForEveryUse(entry);
 
             var lost = Node.MetersNotBelieved(Node.ServersOf(CertificateUsages.Meter), [ entry.Thumbprint ]);
 
@@ -222,6 +221,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        : CertificateAnswer.Accepted;
 
         }
+
+        #endregion
+
+        #region (private static) ForEveryUse(Entry)
+
+        /// <summary>
+        /// The refusal to delete a root that vouches for every service for the
+        /// meters alone.
+        /// </summary>
+        private static CertificateAnswer ForEveryUse(CertificateEntry Entry)
+
+            => CertificateAnswer.Failed("ForEveryUse",
+                                        $"The root '{Entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the meters alone.");
 
         #endregion
 
@@ -239,8 +251,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (CheckDeletion(Hashes) is { Status: not CertificateAnswerStatus.Accepted } refused)
                 return Task.FromResult(refused);
 
+            if (entry.Usages is not { } usages)
+                return Task.FromResult(ForEveryUse(entry));
+
             var store   = Node.Certificates;
-            var others  = entry.Usages.Select(usage => usage.ToString()).
+            var others  = usages.Select(usage => usage.ToString()).
                                        Where (usage => usage != CertificateUsages.Meter && !usage.StartsWith(markPrefix, StringComparison.Ordinal)).
                                        ToArray();
 

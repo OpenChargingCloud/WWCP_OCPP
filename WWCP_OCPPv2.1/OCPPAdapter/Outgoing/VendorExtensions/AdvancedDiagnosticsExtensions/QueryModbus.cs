@@ -454,6 +454,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                 }
 
+                // JSON is all QueryModbus is sent as so far.
+                response ??= QueryModbusResponse.FormationViolation(
+                                 Request,
+                                 $"QueryModbus is sent as JSON only, not as {Request.SerializationFormat}."
+                             );
+
             }
             catch (Exception e)
             {

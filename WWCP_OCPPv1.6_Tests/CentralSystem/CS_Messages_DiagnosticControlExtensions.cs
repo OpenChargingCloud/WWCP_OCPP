@@ -505,6 +505,58 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
 
         #endregion
 
+        #region QueryModbus_IsSentAsJSONOnly(SerializationFormat)
+
+        /// <summary>
+        /// Asked to send it in another format, the central system answers itself with
+        /// a formation violation - not with null - and nothing reaches the
+        /// charge point.
+        /// </summary>
+        [TestCase(SerializationFormats.JSON_UTF8_Binary)]
+        [TestCase(SerializationFormats.BinaryCompact)]
+        public async Task QueryModbus_IsSentAsJSONOnly(SerializationFormats SerializationFormat)
+        {
+
+            Assert.That(testCentralSystem01,  Is.Not.Null);
+            Assert.That(chargePoint1,  Is.Not.Null);
+
+            var received = 0;
+
+            chargePoint1!.QueryModbusProcessor = (timestamp, sender, connection, request, ct) => {
+                Interlocked.Increment(ref received);
+                return Task.FromResult(CP.QueryModbusResponse.FormationViolation(request, "reached the charge point"));
+            };
+
+            try
+            {
+
+                var response = await testCentralSystem01!.QueryModbus(
+                                         Destination:          SourceRouting.To(chargePoint1.Id),
+                                         EVSE:                 1,
+                                         Function:             3,
+                                         Address:              40000,
+                                         Count:                2,
+                                         SerializationFormat:  SerializationFormat
+                                     );
+
+                Assert.Multiple(() => {
+                    Assert.That(response,                      Is.Not.Null);
+                    Assert.That(response?.Status,              Is.EqualTo(GenericStatus.Rejected));
+                    Assert.That(response?.Result.ResultCode,   Is.EqualTo(ResultCode.FormationViolation));
+                    Assert.That(response?.Result.Description,  Does.Contain($"not as {SerializationFormat}"));
+                    Assert.That(received,                      Is.Zero);
+                });
+
+            }
+            finally
+            {
+                chargePoint1.QueryModbusProcessor = null;
+            }
+
+        }
+
+        #endregion
+
         #region CentralSystem_QueryModbusRequest_WithoutMeter_Test()
 
         /// <summary>

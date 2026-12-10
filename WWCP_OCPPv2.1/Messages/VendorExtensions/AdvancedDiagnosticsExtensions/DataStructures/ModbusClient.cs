@@ -147,8 +147,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             try
             {
 
-                if (!JSON.ParseMandatoryText("credentials",  "way of signing in",  out String credentials,  out ErrorResponse) ||
-                    !JSON.ParseMandatoryText("method",       "sign-in method",     out String method,       out ErrorResponse))
+                if (!JSON.ParseMandatoryText("credentials",  "way of signing in",  out var    credentials,  out ErrorResponse) ||
+                    !JSON.ParseMandatoryText("method",       "sign-in method",     out var    method,       out ErrorResponse))
                 {
                     return false;
                 }

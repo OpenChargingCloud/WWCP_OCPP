@@ -148,7 +148,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             try
             {
 
-                if (!JSON.ParseMandatoryText("status", "verdict", out String status, out ErrorResponse))
+                if (!JSON.ParseMandatoryText("status", "verdict", out var    status, out ErrorResponse))
                     return false;
 
                 if (JSON["accepted"] is not JValue { Type: JTokenType.Boolean } accepted)
