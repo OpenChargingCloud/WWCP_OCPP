@@ -135,6 +135,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Func<CSMS.RequestStopTransactionRequest, CancellationToken, Task<CS.RequestStopTransactionResponse?>>?  OnRequestStopTransactionByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a SetDefaultTariff - the owner of this node keeps the tariff
+        /// of each EVSE, and shows its price - or null to leave it to this
+        /// node, which takes a tariff for the EVSEs 0 to 2 and keeps nothing.
+        /// </summary>
+        public Func<CSMS.SetDefaultTariffRequest, CancellationToken, Task<CS.SetDefaultTariffResponse?>>?  OnSetDefaultTariffByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a TriggerMessage before this node does - the owner of this
         /// node knows how its EVSEs stand, and whom it registered with - or
         /// null to leave it to this node and to the owner's other answers.
@@ -890,19 +897,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnSetDefaultTariff
 
             OCPP.IN.OnSetDefaultTariff +=
-                (timestamp, sender, connection, request, ct) => {
+                async (timestamp, sender, connection, request, ct) => {
+
+                // The owner's to answer, where it has an answer: it keeps the
+                // tariffs, and shows what they cost.
+                if (OnSetDefaultTariffByOwner is Func<CSMS.SetDefaultTariffRequest, CancellationToken, Task<CS.SetDefaultTariffResponse?>> owner &&
+                    await owner(request, ct) is CS.SetDefaultTariffResponse answered)
+                    return answered;
 
                 DebugX.Log($"Charging station '{Id}': Incoming DefaultTariff '{request.Tariff}' for {(request.EVSEId.Value == 0 ? "all EVSEs" : $"for EVSE '{request.EVSEId}'")}!");
 
-                return Task.FromResult(
-                           new SetDefaultTariffResponse(
-                               Request:      request,
-                               Status:       request.EVSEId.Value <= 2
-                                                 ? TariffSetStatus.Accepted
-                                                 : TariffSetStatus.Rejected,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
+                return new SetDefaultTariffResponse(
+                           Request:      request,
+                           Status:       request.EVSEId.Value <= 2
+                                             ? TariffSetStatus.Accepted
+                                             : TariffSetStatus.Rejected,
+                           StatusInfo:   null,
+                           CustomData:   null
                        );
 
             };

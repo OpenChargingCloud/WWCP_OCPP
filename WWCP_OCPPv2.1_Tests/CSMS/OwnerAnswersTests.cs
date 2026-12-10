@@ -162,6 +162,74 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region ASetDefaultTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+
+        /// <summary>
+        /// The owner keeps the tariff of EVSE 1, and refuses one for EVSE 7 it
+        /// does not have; it says nothing of EVSE 2, and the node answers as
+        /// it did.
+        /// </summary>
+        [Test]
+        public async Task ASetDefaultTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var tariff = new Tariff(
+                             Id:        Tariff_Id.Parse("ADHOC@1765000000"),
+                             Currency:  org.GraphDefined.Vanaheimr.Illias.Currency.EUR,
+                             Energy:    new TariffEnergy(
+                                            [ new TariffEnergyPrice(0.411765M) ],
+                                            [ TaxRate.VAT(19) ]
+                                        )
+                         );
+
+            var kept = new List<(EVSE_Id EVSE, Tariff_Id Tariff)>();
+
+            chargingStation1!.OnSetDefaultTariffByOwner = (request, cancellationToken) => {
+
+                if (request.EVSEId == EVSE_Id.Parse(2))
+                    return Task.FromResult<SetDefaultTariffResponse?>(null);
+
+                if (request.EVSEId == EVSE_Id.Parse(1))
+                    kept.Add((request.EVSEId, request.Tariff.Id));
+
+                return Task.FromResult<SetDefaultTariffResponse?>(
+                           new SetDefaultTariffResponse(
+                               request,
+                               request.EVSEId == EVSE_Id.Parse(1)
+                                   ? TariffSetStatus.Accepted
+                                   : TariffSetStatus.Rejected
+                           )
+                       );
+
+            };
+
+            try
+            {
+
+                var one    = await testCSMS1!.SetDefaultTariff(SourceRouting.To(chargingStation1.Id), EVSE_Id.Parse(1), tariff);
+                var two    = await testCSMS1.SetDefaultTariff(SourceRouting.To(chargingStation1.Id), EVSE_Id.Parse(2), tariff);
+                var seven  = await testCSMS1.SetDefaultTariff(SourceRouting.To(chargingStation1.Id), EVSE_Id.Parse(7), tariff);
+
+                Assert.Multiple(() => {
+                    Assert.That(one.  Status,  Is.EqualTo(TariffSetStatus.Accepted),  "the owner's answer did not reach the CSMS");
+                    Assert.That(two.  Status,  Is.EqualTo(TariffSetStatus.Accepted),  "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(seven.Status,  Is.EqualTo(TariffSetStatus.Rejected),  "the owner's refusal did not reach the CSMS");
+                    Assert.That(kept,          Is.EqualTo(new[] { (EVSE_Id.Parse(1), tariff.Id) }));
+                });
+
+            }
+            finally
+            {
+                chargingStation1.OnSetDefaultTariffByOwner = null;
+            }
+
+        }
+
+        #endregion
+
     }
 
 }
