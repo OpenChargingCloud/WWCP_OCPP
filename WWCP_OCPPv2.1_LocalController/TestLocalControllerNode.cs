@@ -48,7 +48,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
     /// </summary>
     public partial class TestLocalControllerNode : ALocalControllerNode,
                                                    ILocalControllerNode,
-                                                   IFileTransferNode
+                                                   IFileTransferNode,
+                                                   IEnrollCertificateNode
     {
 
         #region Properties
@@ -85,6 +86,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
         /// UpdateFirmware is rejected, as nothing would be fetched.
         /// </summary>
         public OnUpdateFirmwareDelegate?  UpdateFirmwareProcessor    { get; set; }
+
+        /// <summary>
+        /// What answers an EnrollCertificate request for the controller itself:
+        /// whoever holds the keys of the WWCP node it runs in. Without one, an
+        /// EnrollCertificate is rejected with "UnknownCertificateType", since
+        /// nothing here would make a key.
+        /// </summary>
+        public OnEnrollCertificateDelegate?  EnrollCertificateProcessor    { get; set; }
+
+        /// <summary>
+        /// What answers a CertificateSigned for the controller itself: whoever
+        /// keeps the key the certificate was asked for, and decides whether it
+        /// is the one - or null to leave it to this node, which keeps no key
+        /// and rejects it.
+        /// </summary>
+        public Func<CSMS.CertificateSignedRequest, CancellationToken, Task<CS.CertificateSignedResponse?>>?  OnCertificateSignedByOwner  { get; set; }
 
         /// <summary>
         /// Tell the CSMS how the upload of a log goes.
@@ -815,6 +832,54 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
                               StatusInfo:  new StatusInfo("NotSupported", "This local controller fetches no firmware.")
                           )
                       );
+
+            #endregion
+
+            #region OnEnrollCertificate / OnCertificateSigned
+
+            // For the controller itself; what is for a station is forwarded.
+            OCPP.IN.OnEnrollCertificate += (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            ct) =>
+
+                EnrollCertificateProcessor is OnEnrollCertificateDelegate processor
+
+                    ? processor(timestamp, sender, connection, request, ct)
+
+                    : Task.FromResult(
+                          new CS.EnrollCertificateResponse(
+                              Request:     request,
+                              Status:      GenericStatus.Rejected,
+                              StatusInfo:  new StatusInfo(global::cloud.charging.open.protocols.OCPP.CertificateEnrollment.UnknownCertificateType,
+                                                          "This local controller enrolls no certificates.")
+                          )
+                      );
+
+            OCPP.IN.OnCertificateSigned += async (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  ct) => {
+
+                // The owner has the key it was asked for, and says whether this
+                // is its certificate. Without an owner nothing is kept, and a
+                // certificate kept by nobody is not accepted.
+                if (OnCertificateSignedByOwner is Func<CSMS.CertificateSignedRequest, CancellationToken, Task<CS.CertificateSignedResponse?>> owner &&
+                    await owner(request, ct) is CS.CertificateSignedResponse answered)
+                {
+                    return answered;
+                }
+
+                return new CS.CertificateSignedResponse(
+                           Request:     request,
+                           Status:      CertificateSignedStatus.Rejected,
+                           StatusInfo:  new StatusInfo(global::cloud.charging.open.protocols.OCPP.CertificateEnrollment.UnknownRequest,
+                                                       "This local controller asked for no certificate.")
+                       );
+
+            };
 
             #endregion
 
