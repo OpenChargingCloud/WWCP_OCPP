@@ -230,6 +230,79 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region ClearAndGetTariffs_AreTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+
+        /// <summary>
+        /// The owner clears the tariff it keeps, and says it keeps none at
+        /// EVSE 1; where it says nothing - other tariffs, EVSE 2 - the node
+        /// answers as it did.
+        /// </summary>
+        [Test]
+        public async Task ClearAndGetTariffs_AreTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var keptTariff  = Tariff_Id.Parse("ADHOC@1765000000");
+            var otherTariff = Tariff_Id.Parse("OTHER@1765000000");
+            var cleared     = new List<Tariff_Id>();
+
+            chargingStation1!.OnClearTariffsByOwner = (request, cancellationToken) => {
+
+                if (!request.TariffIds.Contains(keptTariff))
+                    return Task.FromResult<ClearTariffsResponse?>(null);
+
+                cleared.Add(keptTariff);
+
+                return Task.FromResult<ClearTariffsResponse?>(
+                           new ClearTariffsResponse(
+                               request,
+                               [ new ClearTariffsResult(TariffClearStatus.Accepted, keptTariff) ]
+                           )
+                       );
+
+            };
+
+            chargingStation1.OnGetTariffsByOwner = (request, cancellationToken) =>
+
+                Task.FromResult<GetTariffsResponse?>(
+                    request.EVSEId == EVSE_Id.Parse(1)
+                        ? new GetTariffsResponse(request, TariffGetStatus.NoTariff, [])
+                        : null
+                );
+
+            try
+            {
+
+                var clearKept   = await testCSMS1!.ClearTariffs(SourceRouting.To(chargingStation1.Id), [ keptTariff ]);
+                var clearOther  = await testCSMS1.ClearTariffs(SourceRouting.To(chargingStation1.Id), [ otherTariff ]);
+                var getOne      = await testCSMS1.GetTariffs(SourceRouting.To(chargingStation1.Id), EVSE_Id.Parse(1));
+                var getTwo      = await testCSMS1.GetTariffs(SourceRouting.To(chargingStation1.Id), EVSE_Id.Parse(2));
+
+                Assert.Multiple(() => {
+                    Assert.That(clearKept.ClearTariffsResults.Select(result => (result.TariffId, result.Status)),
+                                Is.EqualTo(new[] { ((Tariff_Id?) keptTariff, TariffClearStatus.Accepted) }),  "the owner's answer did not reach the CSMS");
+                    Assert.That(clearOther.ClearTariffsResults.Count(),  Is.EqualTo(1),                          "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(clearOther.ClearTariffsResults.First().TariffId, Is.Not.EqualTo(keptTariff),     "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(getOne.Status,                           Is.EqualTo(TariffGetStatus.NoTariff),   "the owner's answer did not reach the CSMS");
+                    Assert.That(getOne.TariffAssignments,                Is.Empty);
+                    Assert.That(getTwo.Status,                           Is.EqualTo(TariffGetStatus.Accepted),   "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(getTwo.TariffAssignments,                Is.Not.Empty);
+                    Assert.That(cleared,                                 Is.EqualTo(new[] { keptTariff }));
+                });
+
+            }
+            finally
+            {
+                chargingStation1.OnClearTariffsByOwner = null;
+                chargingStation1.OnGetTariffsByOwner   = null;
+            }
+
+        }
+
+        #endregion
+
     }
 
 }

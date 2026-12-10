@@ -142,6 +142,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Func<CSMS.SetDefaultTariffRequest, CancellationToken, Task<CS.SetDefaultTariffResponse?>>?  OnSetDefaultTariffByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a ClearTariffs - the owner of this node takes the tariffs it
+        /// keeps away, and its display no longer shows their price - or null
+        /// to leave it to this node, which keeps none, and answers that it
+        /// cleared one.
+        /// </summary>
+        public Func<CSMS.ClearTariffsRequest, CancellationToken, Task<CS.ClearTariffsResponse?>>?  OnClearTariffsByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a GetTariffs - the owner of this node says which tariffs it
+        /// keeps, and at which EVSEs they are in force - or null to leave it to
+        /// this node, which makes some up.
+        /// </summary>
+        public Func<CSMS.GetTariffsRequest, CancellationToken, Task<CS.GetTariffsResponse?>>?  OnGetTariffsByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a TriggerMessage before this node does - the owner of this
         /// node knows how its EVSEs stand, and whom it registered with - or
         /// null to leave it to this node and to the owner's other answers.
@@ -838,26 +853,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnClearTariffs
 
             OCPP.IN.OnClearTariffs +=
-                (timestamp, sender, connection, request, ct) => {
+                async (timestamp, sender, connection, request, ct) => {
+
+                // The owner's to answer, where it has an answer: it keeps the
+                // tariffs, and shows what they cost.
+                if (OnClearTariffsByOwner is Func<CSMS.ClearTariffsRequest, CancellationToken, Task<CS.ClearTariffsResponse?>> owner &&
+                    await owner(request, ct) is CS.ClearTariffsResponse answered)
+                    return answered;
 
                 DebugX.Log($"Charging station '{Id}': Incoming ClearTariffs '{request}'!");
 
-                // TariffIds
-                // TariffKind
-
-                return Task.FromResult(
-                           new ClearTariffsResponse(
-                               Request:               request,
-                               ClearTariffsResults:   [
-                                                          new ClearTariffsResult(
-                                                              TariffId:    Tariff_Id.New(),
-                                                              Status:      TariffClearStatus.Accepted,
-                                                              StatusInfo:  null
-                                                          )
-                                                      ],
-                               CustomData:            null
-                           )
-                       );
+                return new ClearTariffsResponse(
+                           Request:               request,
+                           ClearTariffsResults:   [
+                                                      new ClearTariffsResult(
+                                                          TariffId:    Tariff_Id.New(),
+                                                          Status:      TariffClearStatus.Accepted,
+                                                          StatusInfo:  null
+                                                      )
+                                                  ],
+                           CustomData:            null
+                           );
 
             };
 
@@ -866,29 +882,30 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnGetTariffs
 
             OCPP.IN.OnGetTariffs +=
-                (timestamp, sender, connection, request, ct) => {
+                async (timestamp, sender, connection, request, ct) => {
 
-                DebugX.Log($"Charging station '{Id}': Incoming ClearTariffs '{request}'!");
+                // The owner's to answer, where it has an answer: it knows the
+                // tariffs it keeps.
+                if (OnGetTariffsByOwner is Func<CSMS.GetTariffsRequest, CancellationToken, Task<CS.GetTariffsResponse?>> owner &&
+                    await owner(request, ct) is CS.GetTariffsResponse answered)
+                    return answered;
 
-                // TariffIds
-                // TariffKind
+                DebugX.Log($"Charging station '{Id}': Incoming GetTariffs '{request}'!");
 
-                return Task.FromResult(
-                           new GetTariffsResponse(
-                               Request:             request,
-                               Status:              TariffGetStatus.Accepted,
-                               TariffAssignments:   [
-                                                        new TariffAssignment(
-                                                            TariffId:    Tariff_Id.New(),
-                                                            TariffKind:  TariffKind.DefaultTariff,
-                                                            EVSEIds:     [ EVSE_Id.Parse(1), EVSE_Id.Parse(2)],
-                                                            IdTokens:    [ IdToken.NewRandomRFID4().Value, IdToken.NewRandomRFID7().Value ]
-                                                        )
-                                                    ],
-                               StatusInfo:          null,
-                               CustomData:          null
-                           )
-                       );
+                return new GetTariffsResponse(
+                           Request:             request,
+                           Status:              TariffGetStatus.Accepted,
+                           TariffAssignments:   [
+                                                    new TariffAssignment(
+                                                        TariffId:    Tariff_Id.New(),
+                                                        TariffKind:  TariffKind.DefaultTariff,
+                                                        EVSEIds:     [ EVSE_Id.Parse(1), EVSE_Id.Parse(2)],
+                                                        IdTokens:    [ IdToken.NewRandomRFID4().Value, IdToken.NewRandomRFID7().Value ]
+                                                    )
+                                                ],
+                           StatusInfo:          null,
+                           CustomData:          null
+                           );
 
             };
 
