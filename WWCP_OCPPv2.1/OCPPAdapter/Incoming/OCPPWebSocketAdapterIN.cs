@@ -139,6 +139,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public HashSet<NetworkingNode_Id>  AnycastIds    { get; } = [];
 
         /// <summary>
+        /// Asked of every request that came in, with the connection it came over,
+        /// its action and its JSON payload - none for a binary one: true where
+        /// this node answers it itself, whatever node it names as its
+        /// destination, rather than send it on. A ResolveDNS from a node below
+        /// is answered by the node it reached, under its own identity, which
+        /// asks onwards itself where it has to (white paper "DNS over OCPP",
+        /// section 5.4) - and is not routed up to the CSMS in the name of the
+        /// node that asked.
+        /// </summary>
+        public Func<IMessageConnection, String, JObject?, Boolean>?  AnsweredHere  { get; set; }
+
+        /// <summary>
         /// Asked before a request for this node is processed, with the
         /// connection it came over, its action and its JSON payload - none for a
         /// binary one. A sentence, why it is not processed, keeps it from being
@@ -776,7 +788,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                     #endregion
 
-                    var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(jsonRequestMessage.Destination.Next);
+                    var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(jsonRequestMessage.Destination.Next) ||
+                                          parentNetworkingNode.OCPP.IN.AnsweredHere?.Invoke(WebSocketConnection, jsonRequestMessage.Action, jsonRequestMessage.Payload) == true;
 
                     // When not for this node, send it to the FORWARD processor...
                     if (jsonRequestMessage.Destination.Next != parentNetworkingNode.Id && !acceptAsAnycast)
@@ -1487,7 +1500,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                     #endregion
 
-                    var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(binaryRequestMessage.Destination.Next);
+                    var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(binaryRequestMessage.Destination.Next) ||
+                                          parentNetworkingNode.OCPP.IN.AnsweredHere?.Invoke(WebSocketConnection, binaryRequestMessage.Action, null) == true;
 
                     // When not for this node, send it to the FORWARD processor...
                     if (binaryRequestMessage.Destination.Next != parentNetworkingNode.Id && !acceptAsAnycast)

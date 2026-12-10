@@ -184,11 +184,21 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// paper "DNS over OCPP", chapter 5). A node whose resolver is off
         /// answers a CALLERROR SecurityError.
         /// </summary>
+        /// <remarks>
+        /// Answered by this node whatever node a request names as its
+        /// destination: a station below a local controller addresses its CSMS,
+        /// and the controller would send it on, up to the CSMS in the station's
+        /// name - routed rather than asked anew under the controller's identity
+        /// with the station in "via", as section 5.4 says, and past the
+        /// controller's own zone, cache and hop limit.
+        /// </remarks>
         /// <param name="Node21">The OCPP 2.1 node that is asked.</param>
         /// <param name="Node16">The OCPP 1.6 node that is asked, where there is one.</param>
         public void ServeResolveDNS(OCPPv2_1.NetworkingNode.AOCPPNetworkingNode   Node21,
                                     OCPPv1_6.NetworkingNode.AOCPPNetworkingNode?  Node16   = null)
         {
+
+            AnswerResolveDNSHere(Node21.OCPP.IN);
 
             Node21.OCPP.IN.OnResolveDNS += async (timestamp, sender, connection, request, cancellationToken) => {
 
@@ -206,9 +216,45 @@ namespace cloud.charging.open.protocols.OCPP.Node
             };
 
             if (Node16 is not null)
+            {
+                AnswerResolveDNSHere(Node16.OCPP.IN);
                 Node16.OCPP.IN.OnResolveDNS = AnswerResolveDNS;
+            }
 
         }
+
+        /// <summary>
+        /// Have the given incoming adapter of OCPP 2.1 answer every ResolveDNS
+        /// itself - and every DataTransfer that carries one -, whatever it
+        /// answers itself besides.
+        /// </summary>
+        private static void AnswerResolveDNSHere(OCPPv2_1.NetworkingNode.OCPPWebSocketAdapterIN IN)
+        {
+            var before = IN.AnsweredHere;
+            IN.AnsweredHere = (connection, action, payload) => IsResolveDNS(action, payload) || before?.Invoke(connection, action, payload) == true;
+        }
+
+        /// <summary>
+        /// Have the given incoming adapter of OCPP 1.6 answer every ResolveDNS
+        /// itself, as a DataTransfer, whatever it answers itself besides.
+        /// </summary>
+        private static void AnswerResolveDNSHere(OCPPv1_6.NetworkingNode.OCPPWebSocketAdapterIN IN)
+        {
+            var before = IN.AnsweredHere;
+            IN.AnsweredHere = (connection, action, payload) => IsResolveDNS(action, payload) || before?.Invoke(connection, action, payload) == true;
+        }
+
+        /// <summary>
+        /// Whether a request of the given action and payload asks ResolveDNS:
+        /// as itself, or as a DataTransfer.
+        /// </summary>
+        private static Boolean IsResolveDNS(String    Action,
+                                            JObject?  Payload)
+
+            => Action == ResolveDNSWire.MessageId ||
+               (Action == "DataTransfer" &&
+                Payload?["vendorId"]?.Value<String>() is String vendorId &&
+                ResolveDNSWire.IsResolveDNS(vendorId, Payload["messageId"]?.Value<String>()));
 
         #endregion
 
