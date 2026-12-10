@@ -209,6 +209,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                        "sshpeers"  => "SSHPeerController",
                        "sshpeer"   => "SSHPeerController",
 
+                       // "meters.identities" and "meters.<n>.*": how the meters
+                       // are read, and as whom ("Secure Modbus", section 9.6).
+                       "meters"    => "ModbusTLSClientController",
+
                        _        => "ConfigurationKeys"
                    };
 

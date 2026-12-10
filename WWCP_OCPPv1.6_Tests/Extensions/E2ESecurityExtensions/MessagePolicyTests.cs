@@ -527,6 +527,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.extensions.E2ESecurityExt
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("dns.rootPins.3"),     Is.EqualTo("DNSClientController"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("NTSKE.legal.aead"),   Is.EqualTo("NTSClientController"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("HeartbeatInterval"),  Is.EqualTo("ConfigurationKeys"));
+                Assert.That(ChargePointActionPermissions.ComponentOfKey("meters.1.rootCAs"),   Is.EqualTo("ModbusTLSClientController"));
+                Assert.That(ChargePointActionPermissions.ComponentOfKey("Meters.Identities"),  Is.EqualTo("ModbusTLSClientController"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("MeterValueSampleInterval"),         Is.EqualTo("SampledDataCtrlr"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("metervaluessampleddata"),           Is.EqualTo("SampledDataCtrlr"));
                 Assert.That(ChargePointActionPermissions.ComponentOfKey("MeterValuesSampledDataMaxLength"),  Is.EqualTo("SampledDataCtrlr"));
