@@ -303,6 +303,74 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region AChangeTransactionTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+
+        /// <summary>
+        /// The owner runs transaction "T-1" and takes the tariff for it, and
+        /// knows no transaction "T-9"; it says nothing of "T-2", and the node
+        /// answers as it did.
+        /// </summary>
+        [Test]
+        public async Task AChangeTransactionTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
+        {
+
+            Assert.That(testCSMS1,         Is.Not.Null);
+            Assert.That(chargingStation1,  Is.Not.Null);
+
+            var tariff = new Tariff(
+                             Id:        Tariff_Id.Parse("NIGHT@1765000000"),
+                             Currency:  org.GraphDefined.Vanaheimr.Illias.Currency.EUR,
+                             Energy:    new TariffEnergy(
+                                            [ new TariffEnergyPrice(0.252101M) ],
+                                            [ TaxRate.VAT(19) ]
+                                        )
+                         );
+
+            var taken = new List<(Transaction_Id Transaction, Tariff_Id Tariff)>();
+
+            chargingStation1!.OnChangeTransactionTariffByOwner = (request, cancellationToken) => {
+
+                if (request.TransactionId == Transaction_Id.Parse("T-2"))
+                    return Task.FromResult<ChangeTransactionTariffResponse?>(null);
+
+                if (request.TransactionId == Transaction_Id.Parse("T-1"))
+                    taken.Add((request.TransactionId, request.Tariff.Id));
+
+                return Task.FromResult<ChangeTransactionTariffResponse?>(
+                           new ChangeTransactionTariffResponse(
+                               request,
+                               request.TransactionId == Transaction_Id.Parse("T-1")
+                                   ? TariffChangeStatus.Accepted
+                                   : TariffChangeStatus.TxNotFound
+                           )
+                       );
+
+            };
+
+            try
+            {
+
+                var one   = await testCSMS1!.ChangeTransactionTariff(SourceRouting.To(chargingStation1.Id), Transaction_Id.Parse("T-1"), tariff);
+                var two   = await testCSMS1.ChangeTransactionTariff(SourceRouting.To(chargingStation1.Id), Transaction_Id.Parse("T-2"), tariff);
+                var nine  = await testCSMS1.ChangeTransactionTariff(SourceRouting.To(chargingStation1.Id), Transaction_Id.Parse("T-9"), tariff);
+
+                Assert.Multiple(() => {
+                    Assert.That(one. Status,  Is.EqualTo(TariffChangeStatus.Accepted),    "the owner's answer did not reach the CSMS");
+                    Assert.That(two. Status,  Is.EqualTo(TariffChangeStatus.Accepted),    "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(nine.Status,  Is.EqualTo(TariffChangeStatus.TxNotFound),  "the owner's refusal did not reach the CSMS");
+                    Assert.That(taken,        Is.EqualTo(new[] { (Transaction_Id.Parse("T-1"), tariff.Id) }));
+                });
+
+            }
+            finally
+            {
+                chargingStation1.OnChangeTransactionTariffByOwner = null;
+            }
+
+        }
+
+        #endregion
+
     }
 
 }

@@ -157,6 +157,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Func<CSMS.GetTariffsRequest, CancellationToken, Task<CS.GetTariffsResponse?>>?  OnGetTariffsByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a ChangeTransactionTariff - the owner of this node runs the
+        /// transaction, and charges it by the tariff given from now on - or
+        /// null to leave it to this node, which accepts any.
+        /// </summary>
+        public Func<CSMS.ChangeTransactionTariffRequest, CancellationToken, Task<CS.ChangeTransactionTariffResponse?>>?  OnChangeTransactionTariffByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a TriggerMessage before this node does - the owner of this
         /// node knows how its EVSEs stand, and whom it registered with - or
         /// null to leave it to this node and to the owner's other answers.
@@ -830,12 +837,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnChangeTransactionTariff
 
             OCPP.IN.OnChangeTransactionTariff +=
-                (timestamp, sender, connection, request, ct) => {
+                async (timestamp, sender, connection, request, ct) => {
+
+                // The owner's to answer, where it has an answer: it runs the
+                // transaction, and charges it.
+                if (OnChangeTransactionTariffByOwner is Func<CSMS.ChangeTransactionTariffRequest, CancellationToken, Task<CS.ChangeTransactionTariffResponse?>> owner &&
+                    await owner(request, ct) is CS.ChangeTransactionTariffResponse answered)
+                    return answered;
 
                 DebugX.Log($"Charging station '{Id}': Incoming ChangeTransactionTariff '{request.Tariff}' for transaction '{request.TransactionId}'!");
 
-                return Task.FromResult(
-                           new ChangeTransactionTariffResponse(
+                return new ChangeTransactionTariffResponse(
                                Request:      request,
                                Status:       //transactions.ContainsKey(request.TransactionId)
                                              //    ? TariffStatus.Accepted
@@ -843,8 +855,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                              TariffChangeStatus.Accepted,
                                StatusInfo:   null,
                                CustomData:   null
-                           )
-                       );
+                           );
 
             };
 
