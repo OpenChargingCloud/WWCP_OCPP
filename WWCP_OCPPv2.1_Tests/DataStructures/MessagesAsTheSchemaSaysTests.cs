@@ -538,6 +538,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
         #region ChargingTicket (extension)
 
+#pragma warning disable CS0618 // the older JSON ticket model, obsolete until it is decided what becomes of it
         [Test]
         public void ChargingTicket()
         {
@@ -589,6 +590,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
                         $"Written first: {Normalized(written).       ToString(Newtonsoft.Json.Formatting.None)}");
 
         }
+#pragma warning restore CS0618
 
         #endregion
 

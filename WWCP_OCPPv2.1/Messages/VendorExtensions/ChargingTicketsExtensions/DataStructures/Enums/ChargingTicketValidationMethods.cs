@@ -21,6 +21,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// <summary>
     /// Extensions methods for charging ticket validation methods.
     /// </summary>
+    [Obsolete("The older JSON model of charging tickets, not that of the white paper \"Charging Tickets\" (cloud.charging.open.protocols.WWCP.ChargingTickets in WWCP_CoreData). Kept until it is decided what becomes of it.")]
     public static class ChargingTicketValidationMethodsExtensions
     {
 
@@ -108,6 +109,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// <summary>
     /// Charging ticket validation methods.
     /// </summary>
+    [Obsolete("The older JSON model of charging tickets, not that of the white paper \"Charging Tickets\" (cloud.charging.open.protocols.WWCP.ChargingTickets in WWCP_CoreData). Kept until it is decided what becomes of it.")]
     public enum ChargingTicketValidationMethods
     {
 
