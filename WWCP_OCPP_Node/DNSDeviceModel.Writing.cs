@@ -209,7 +209,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         private static readonly String[] writableClientVariables = [
             "Enabled", "QueryTimeout", "MaxRetries", "RecursionDesired", "UseCache", "DNSSECOK", "FollowCNAMEs", "MaxCNAMEFollows", "EncryptedOnly", "ServeStale", "ServerSource", "Servers",
-            "MulticastEnabled", "MulticastInterfaces", "MulticastIPv4", "MulticastIPv6", "MulticastResponderEnabled", "MulticastHostName"
+            "MulticastEnabled", "MulticastInterfaces", "MulticastIPv4", "MulticastIPv6", "MulticastResponderEnabled", "MulticastHostName",
+            "PushNames", "PushMoveSpread"
         ];
 
         /// <summary>
@@ -229,7 +230,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             "Address", "Port", "Transport", "QueryTimeout", "CertificatePins", "RootPins", "OnPinMismatch", "TrustOnFirstUse", "RootCAs",
             "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection",
             "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins",
-            "OCPPTimeout"
+            "OCPPTimeout",
+            "Push", "PushPort"
         ];
 
         /// <summary>
@@ -246,7 +248,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ["FollowCNAMEs"]     = "followCNAMEs",
             ["MaxCNAMEFollows"]  = "maxCNAMEFollows",
             ["EncryptedOnly"]    = "encryptedOnly",
-            ["ServeStale"]       = "serveStaleSeconds"
+            ["ServeStale"]       = "serveStaleSeconds",
+            ["PushMoveSpread"]   = "pushMoveSpread"
         };
 
         private static readonly Regex serverInError = new (@"dns\.servers\[(\d*)\]", RegexOptions.CultureInvariant);
@@ -632,6 +635,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     }
 
+                    // The names subscribed to besides those dialled, each "<name>/<type>"
+                    // (white paper "DNS Push for OCPP", section 7.2): checked by the node.
+                    else if (item.Is("PushNames"))
+                        section["pushNames"] = new JArray(ListOf(item.Value));
+
                     // Said with the list of servers - see below and above.
                     else if (!item.Is("ServerSource") && !item.Is("Servers"))
                         section[clientKeys[item.Name]] = ClientJSON(item.Name, item.Value);
@@ -769,6 +777,17 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         server.TrustOnFirstUse = item.Value.ToLowerInvariant();
                         break;
 
+                    // DNS Push (white paper "DNS Push for OCPP", section 7.1): whether the
+                    // station subscribes there, and over TLS its port of DNS Push - empty
+                    // for 5352.
+                    case "push":
+                        server.Push            = String.Equals(item.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+                        break;
+
+                    case "pushport":
+                        server.PushPort        = item.Value.Trim().Length > 0 ? IPPort.Parse(UInt16.Parse(item.Value.Trim(), CultureInfo.InvariantCulture)) : null;
+                        break;
+
                     // The certificateGroup of the roots, as far as the store can
                     // mark a group of that name; an empty one is none.
                     case "rootcas":
@@ -838,6 +857,25 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     else if (String.Equals(before, "OCPP", StringComparison.OrdinalIgnoreCase))
                         server.OCPPTimeout = null;
+
+                }
+
+            // DNS Push: a station subscribes at a name server over TLS or SSH (white paper
+            // "DNS Push for OCPP", section 7.1). Away from TLS, its port of DNS Push goes;
+            // away from both, Push must be switched off in the same change.
+            foreach (var (id, before) in transported)
+                if (candidate.FirstOrDefault(server => Is(server.Id, id)) is TableServer server)
+                {
+
+                    if (!server.IsOverTLS)
+                        server.PushPort = null;
+
+                    if (server.Push == true && !server.TakesSubscriptions)
+                    {
+                        Refuse(Change, [ .. Change.Where(item => Is(item.Server, id) && item.Is("Transport")) ], Results, Atomic, "InvalidValue",
+                               $"'{ServerComponent}[{id}].Transport' cannot change to {server.Transport} while Push is true: a station subscribes at a name server over TLS or SSH - set Push to false in the same request!");
+                        return;
+                    }
 
                 }
 
@@ -1273,6 +1311,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                    "maxretries"        => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
                    "maxcnamefollows"   => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
                    "servestale"        => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
+                   "pushmovespread"    => new JValue(Int64.  Parse(Value, CultureInfo.InvariantCulture)),
 
                    "recursiondesired"  => Value.ToLowerInvariant() switch {
                                               "set"    => new JValue(true),
@@ -1381,6 +1420,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// default; its Address is the OCPP connection.
             /// </summary>
             public Byte?         OCPPTimeout      { get; set; }
+
+            /// <summary>
+            /// Whether the station subscribes there, and over TLS the port of DNS Push -
+            /// null where the entry does not say (white paper "DNS Push for OCPP",
+            /// section 7.1).
+            /// </summary>
+            public Boolean?      Push             { get; set; }
+            public IPPort?       PushPort         { get; set; }
+
             public List<String>  CertificatePins  { get; set; } = [];
             public List<String>  RootPins         { get; set; } = [];
             public String        OnMismatch       { get; set; } = "refuse";
@@ -1421,6 +1469,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
             /// </summary>
             public Boolean       IsOverOCPP
                 => String.Equals(Transport, "OCPP", StringComparison.OrdinalIgnoreCase);
+
+            /// <summary>
+            /// Whether it is asked over TLS.
+            /// </summary>
+            public Boolean       IsOverTLS
+                => String.Equals(Transport, "TLS", StringComparison.OrdinalIgnoreCase);
+
+            /// <summary>
+            /// Whether a station subscribes there, where Push says so: over TLS and SSH.
+            /// </summary>
+            public Boolean       TakesSubscriptions
+                => IsOverTLS || IsOverSSH;
 
             /// <summary>
             /// Whether it is held to anything a server over OCPP cannot be held to:
@@ -1468,6 +1528,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     var server = new TableServer(json.Value<String>("id") ?? "", (ocpp is not null ? ocpp.Value<String>("connection") : json.Value<String>("address")) ?? "") {
                                      OCPPTimeout      = ocpp?["timeoutSeconds"]?.Type == JTokenType.Integer ? ocpp.Value<Byte>("timeoutSeconds") : null,
+                                     Push             = json["push"]?.    Type == JTokenType.Boolean ? json.Value<Boolean>("push") : null,
+                                     PushPort         = json["pushPort"]?.Type == JTokenType.Integer ? IPPort.Parse(json.Value<UInt16>("pushPort")) : null,
                                      Port             = json["port"]?.Type == JTokenType.Integer ? IPPort.Parse(json.Value<UInt16>("port")) : null,
                                      Transport        = json.Value<String>("transport") ?? "UDP",
                                      QueryTimeout     = json["queryTimeoutSeconds"]?.Type is JTokenType.Integer or JTokenType.Float ? json["queryTimeoutSeconds"]!.AsDecimal() : null,
@@ -1500,6 +1562,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        Transport        = Transport,
                        QueryTimeout     = QueryTimeout,
                        OCPPTimeout      = OCPPTimeout,
+                       Push             = Push,
+                       PushPort         = PushPort,
                        CertificatePins  = [.. CertificatePins],
                        RootPins         = [.. RootPins],
                        OnMismatch       = OnMismatch,
@@ -1545,6 +1609,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 {
                     return $"'{Where}' applies to a name server whose Transport is SSH only, and this one is asked over {Transport}: set its Transport to SSH in the same request!";
                 }
+
+                // DNS Push over TLS and SSH, and its port over TLS alone (white paper "DNS
+                // Push for OCPP", section 7.1).
+                if (!TakesSubscriptions && variable is "push" && String.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                    return $"'{Where}': a station subscribes at a name server over TLS or SSH, and this one is asked over {Transport}: set its Transport in the same request!";
+
+                if (!IsOverTLS && variable is "pushport" && value.Length > 0)
+                    return $"'{Where}' applies to a name server whose Transport is TLS only, and this one is asked over {Transport}: over SSH the subscriptions go in the channel it is asked in!";
 
                 // The timeout of ResolveDNS belongs to servers over OCPP.
                 if (!IsOverOCPP && variable is "ocpptimeout" && value.Length > 0)
@@ -1650,6 +1722,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (QueryTimeout.HasValue)
                         overOCPP["queryTimeoutSeconds"] = QueryTimeout.Value;
 
+                    if (Push.HasValue)
+                        overOCPP["push"] = Push.Value;
+
                     return overOCPP;
 
                 }
@@ -1665,6 +1740,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 if (QueryTimeout.HasValue)
                     json["queryTimeoutSeconds"]  = QueryTimeout.Value;
+
+                // DNS Push: written where it was said, so that a change of anything else
+                // does not take it away.
+                if (Push.HasValue)
+                    json["push"]                 = Push.Value;
+
+                if (PushPort.HasValue && IsOverTLS)
+                    json["pushPort"]             = PushPort.Value.ToUInt16();
 
                 // Over SSH, how: on the connection of an SSH peer, with nothing
                 // of its own - not even a port - or on one of its own.

@@ -517,6 +517,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                                                             false);
 
         /// <summary>
+        /// A name server refused a subscription of the station to a name (REFUSED, NOTAUTH): once per name server and name, not per attempt (DNS Push for OCPP, section 7.3).
+        /// </summary>
+        public readonly static SecurityEvent DNSPushRefused                         = new ("DNSPushRefused",
+                                                                                           "A name server refused a subscription of the station to a name (REFUSED, NOTAUTH): once per name server and name, not per attempt (DNS Push for OCPP, section 7.3).",
+                                                                                            false);
+
+        /// <summary>
         /// An ssh:// connection to a CSMS or another next hop is held to another host key than before, adopted from the SSHFP records of its server (SSH Host Key Fingerprints in the DNS, section 8).
         /// </summary>
         public readonly static SecurityEvent CsmsHostKeyChanged                     = new ("CsmsHostKeyChanged",

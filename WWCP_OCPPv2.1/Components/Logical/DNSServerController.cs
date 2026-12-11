@@ -90,7 +90,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             // Transport OCPP, section 7.1 of the white paper "DNS over OCPP": Address names the
             // OCPP connection asked over, and Port does not apply.
             new ("OCPPStatus",              DataTypes.OptionList,  "The outcome of the last ResolveDNS over the OCPP connection: answered; the connection is down; the other node does not know ResolveDNS; it refused; no response in time; the connection's key is on probation. Empty before the first.", ValuesList: [ "Accepted", "NotConnected", "NotImplemented", "Refused", "TimedOut", "OnProbation" ]),
-            new ("OCPPTimeout",             DataTypes.Integer,     "The timeout of a ResolveDNS over the OCPP connection.",                                           MinLimit: 1, MaxLimit: 30, InSeconds: true,         Writable: true)
+            new ("OCPPTimeout",             DataTypes.Integer,     "The timeout of a ResolveDNS over the OCPP connection.",                                           MinLimit: 1, MaxLimit: 30, InSeconds: true,         Writable: true),
+
+            // DNS Push, section 7.1 of the white paper "DNS Push for OCPP": whether the station
+            // subscribes here to the names it dials, and what became of it.
+            new ("Push",                    DataTypes.Boolean,     "Whether the station subscribes at this name server to the names it dials and to DNSClientController.PushNames: over SSH in the channel it asks in, over TLS in a DSO session on the connection it asks on, or on PushPort where that one takes none.", Writable: true),
+            new ("PushPort",                DataTypes.Integer,     "Over TLS: the port of DNS Push, dialled where the connection for queries takes no subscription; empty for 5352.", MinLimit: 1, MaxLimit: 65535, Writable: true, MayBeEmpty: true),
+            new ("PushStatus",              DataTypes.OptionList,  "What became of the last attempt to subscribe here: Off where Push is false; NotSupported where the server knows no DSO or DNS Push; Refused for REFUSED or NOTAUTH; RetryLater for another error; NotConnected where nothing could be asked yet.", ValuesList: [ "Off", "Subscribed", "NotSupported", "Refused", "RetryLater", "NotConnected" ]),
+            new ("PushSubscriptions",       DataTypes.Integer,     "How many subscriptions the station holds at this name server.",                                   MinLimit: 0, MaxLimit: 64)
 
         ];
 

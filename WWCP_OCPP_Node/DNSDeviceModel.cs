@@ -98,6 +98,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("ClientSubnet",      dns    => TextOf     (Child(dns["fixed"],    "clientSubnet"))),
             ("EncryptedOnly",     dns    => BooleanOf  (Child(dns["settings"], "encryptedOnly"))),
             ("ServeStale",        dns    => IntegerOf  (Child(dns["settings"], "serveStaleSeconds"))),
+            // DNS Push (white paper "DNS Push for OCPP", section 7.2).
+            ("PushNames",         dns    => TextsOf    (Child(dns["settings"], "pushNames"))),
+            ("PushMoveSpread",    dns    => IntegerOf  (Child(dns["settings"], "pushMoveSpread"))),
             ("MulticastEnabled",           dns => BooleanOf(Child(dns["multicast"], "enabled"))),
             ("MulticastInterfaces",        dns => TextsOf  (Child(dns["multicast"], "interfaces"))),
             ("MulticastIPv4",              dns => BooleanOf(Child(dns["multicast"], "ipv4"))),
@@ -149,7 +152,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // ResolveDNS came to, and the timeout of its requests - 10 seconds where the
             // entry says none; both empty for every other transport.
             ("OCPPStatus",              server => TextOf     (server["ocppStatus"])),
-            ("OCPPTimeout",             server => IsOverOCPP(server) ? (IntegerOf(Child(server["ocpp"], "timeoutSeconds")) is { Length: > 0 } timeout ? timeout : "10") : "")
+            ("OCPPTimeout",             server => IsOverOCPP(server) ? (IntegerOf(Child(server["ocpp"], "timeoutSeconds")) is { Length: > 0 } timeout ? timeout : "10") : ""),
+            // DNS Push (white paper "DNS Push for OCPP", section 7.1): false where the entry
+            // says nothing, the port of DNS Push over TLS alone - 5352 where it says none -
+            // and what the station's subscriptions there came to.
+            ("Push",                    server => BooleanOf  (server["push"]) is { Length: > 0 } push ? push : "false"),
+            ("PushPort",                server => IsOverTLS(server) ? (IntegerOf(server["pushPort"]) is { Length: > 0 } pushPort ? pushPort : "5352") : ""),
+            ("PushStatus",              server => TextOf     (server["pushStatus"])),
+            ("PushSubscriptions",       server => IntegerOf  (server["pushSubscriptions"]))
         ];
 
         private static readonly Dictionary<String, Func<JObject, String>> clientVariableNamed
@@ -472,6 +482,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static Boolean IsOverSSH(JObject Server)
 
             => String.Equals(TextOf(Server["transport"]), "SSH", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether the server's entry has it asked over TLS.
+        /// </summary>
+        private static Boolean IsOverTLS(JObject Server)
+
+            => String.Equals(TextOf(Server["transport"]), "TLS", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Whether the server's entry has it asked over an OCPP connection of the node

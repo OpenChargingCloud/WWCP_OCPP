@@ -119,6 +119,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("dns.encryptedOnly",     "EncryptedOnly",     false,  ""),
             ("dns.serveStale",        "ServeStale",        false,  ""),
             ("dns.ocppStatus",        "OCPPStatus",        true,   ""),
+            // DNS Push (white paper "DNS Push for OCPP", section 7.4).
+            ("dns.push",              "Push",              true,   "false"),
+            ("dns.pushPorts",         "PushPort",          true,   ""),
+            ("dns.pushStatus",        "PushStatus",        true,   ""),
+            ("dns.pushSubscriptions", "PushSubscriptions", true,   ""),
+            ("dns.pushNames",         "PushNames",         false,  ""),
+            ("dns.pushMoveSpread",    "PushMoveSpread",    false,  ""),
             ("dns.onPinMismatch",     "OnPinMismatch",     true,   "Refuse"),
             ("dns.trustOnFirstUse",   "TrustOnFirstUse",   true,   "None"),
             ("dns.rootCAs",           "RootCAs",           true,   ""),
@@ -138,7 +145,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// The keys that are read, and not written.
         /// </summary>
-        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints", "dns.ocppStatus" ];
+        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints", "dns.ocppStatus", "dns.pushStatus", "dns.pushSubscriptions" ];
 
         /// <summary>
         /// The pins of the n-th server, numbered from 1.
@@ -155,7 +162,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// The lists whose empty or missing entry is the server's own default
         /// rather than the entry before it.
         /// </summary>
-        private static readonly String[] ownDefaults16 = [ "dns.ports", "dns.queryTimeouts", "dns.sshUserNames", "dns.sshConnection", "dns.sshfp", "dns.sshfpUpdates" ];
+        private static readonly String[] ownDefaults16 = [ "dns.ports", "dns.queryTimeouts", "dns.sshUserNames", "dns.sshConnection", "dns.sshfp", "dns.sshfpUpdates", "dns.pushPorts" ];
 
         /// <summary>
         /// What a server added by "dns.servers" takes from the last one: the

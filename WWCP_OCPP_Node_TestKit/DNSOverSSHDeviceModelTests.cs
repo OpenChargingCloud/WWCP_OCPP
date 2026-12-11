@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node;
+using cloud.charging.open.protocols.WWCP.Node.Configuration;
 
 using cloud.charging.open.protocols.OCPP.Node;
 
@@ -806,6 +807,40 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(told16,                          Is.EqualTo(told21));
                 Assert.That(told21[0].TechInfo,              Is.EqualTo($"ssh://192.0.2.54:22: host certificate SHA256:{new String('N', 43)} of the CA {ca}, renewed; before {PinA}"));
                 Assert.That(OCPP21.SecurityEventType.NameServerHostCertificateChanged.IsCritical,  Is.False);
+            });
+
+        }
+
+        #endregion
+
+        #region ARefusedSubscriptionIsToldAsDNSPushRefused()
+
+        /// <summary>
+        /// A name server that refused a subscription of the station is DNSPushRefused to
+        /// each version that is connected (white paper "DNS Push for OCPP", section 7.3),
+        /// naming the server, the name and the answer.
+        /// </summary>
+        [Test]
+        public void ARefusedSubscriptionIsToldAsDNSPushRefused()
+        {
+
+            Assert.That(station!.TryConnect("ws://127.0.0.1:9/cs", "2.1", out var error), Is.True, error);
+            Assert.That(station .TryConnect("ws://127.0.0.1:9/cs", "1.6", out error),     Is.True, error);
+
+            var server = new DNSServerConfig(IPv4Address.Parse("192.0.2.54"), IPPort.SSH, DNSTransport.SSH);
+
+            Assert.That(DNSPushName.TryParse("csms.example.net/HTTPS", out var name, out error), Is.True, error);
+
+            station.Bridge.WhenDNSPushRefused(server, name!, DNSResponseCodes.NotAuthorized);
+
+            var told21 = Security(station.OCPPv2_1Node.OfflineQueue);
+            var told16 = Security(station.OCPPv1_6Node.OfflineQueue);
+
+            Assert.Multiple(() => {
+                Assert.That(told21.Select(one => one.Type),  Is.EqualTo(new[] { "DNSPushRefused" }));
+                Assert.That(told16,                          Is.EqualTo(told21));
+                Assert.That(told21[0].TechInfo,              Is.EqualTo("ssh://192.0.2.54:22: csms.example.net/HTTPS, NotAuthorized"));
+                Assert.That(OCPP21.SecurityEventType.DNSPushRefused.IsCritical,  Is.False);
             });
 
         }

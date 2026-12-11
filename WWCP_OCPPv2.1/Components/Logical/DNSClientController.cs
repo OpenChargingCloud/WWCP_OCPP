@@ -65,6 +65,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("ServeStale",       DataTypes.Integer,     "How long an answer may still be used after its time to live has run out while no configured name server answers; 0 for never. A stale answer is handed on with a time to live of 30 seconds.", MinLimit: 0, MaxLimit: 604800, InSeconds: true, Writable: true),
             new ("ServerSource",     DataTypes.OptionList,  "System: the name servers of the operating system or the network. Manual: those of DNSServerController.", ValuesList: [ "System", "Manual" ], Writable: true),
 
+            // DNS Push, section 7.2 of the white paper "DNS Push for OCPP".
+            new ("PushNames",        DataTypes.String,      "Names the station subscribes to besides those it dials, comma separated, each as <name>/<type>, e.g. _ntske._tcp.time.example.org/SRV; at most 16 names in all, those dialled first.", MaxItems: 16, Writable: true, MayBeEmpty: true),
+            new ("PushMoveSpread",   DataTypes.Integer,     "Within how many seconds, chosen at random, the station leaves a target whose records a push removed; 0 for at once. Kept and shown: the station does not move for a push yet, and uses pushed records at its next dial.", MinLimit: 0, MaxLimit: 86400, InSeconds: true, Writable: true),
+
             // Multicast DNS (mDNS-Concept.md, B.7), beyond the paper: names
             // under ".local" and the charging station's own name there.
             new ("MulticastEnabled",           DataTypes.Boolean,  "Whether names under .local are asked for by Multicast DNS (RFC 6762). Off unless switched on.",                                Writable: true),

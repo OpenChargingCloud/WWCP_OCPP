@@ -1384,6 +1384,90 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region DNSPushOfANameServerIsSetAsTheFileWouldSayIt()
+
+        /// <summary>
+        /// Push and PushPort of DNSServerController go into the node (white paper "DNS
+        /// Push for OCPP", section 7.1): over TLS and SSH alone, PushPort over TLS alone,
+        /// kept by a change of anything else, and Push switched off in the same request
+        /// that takes a server away from TLS and SSH - one change, with ACID.
+        /// </summary>
+        [Test]
+        public async Task DNSPushOfANameServerIsSetAsTheFileWouldSayIt()
+        {
+
+            var before       = (Push: model.ServerValue("dns-1", "Push"), Port: model.ServerValue("dns-1", "PushPort"), Status: model.ServerValue("dns-1", "PushStatus"));
+
+            var on           = await Set(null, ("dns-1", "Push", "true"), ("dns-1", "PushPort", "8853"));
+            var kept         = await Set(null, ("dns-1", "QueryTimeout", "3"));
+            var afterKept    = (Push: model.ServerValue("dns-1", "Push"), Port: model.ServerValue("dns-1", "PushPort"), Status: model.ServerValue("dns-1", "PushStatus"));
+
+            var overUDP      = await Set(null, ("dns-2", "Push", "true"));
+            var portOfUDP    = await Set(null, ("dns-2", "PushPort", "5353"));
+            var awayAlone    = await Set(null, ("dns-1", "Transport", "UDP"));
+            var awayWithIt   = await Set(OCPP21.DataConsistencyModel.ACID, ("dns-1", "Transport", "UDP"), ("dns-1", "Push", "false"), ("dns-1", "RootPins", ""));
+
+            Assert.Multiple(() => {
+
+                Assert.That(before,                                            Is.EqualTo(("false", "5352", "Off")));
+                Assert.That(StatusesOf([.. on, .. kept, .. awayWithIt]),       Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(afterKept,                                         Is.EqualTo(("true", "8853", "NotConnected")), "kept, and nothing asked yet: no name to subscribe to");
+                Assert.That(model.ServerValue("dns-1", "PushSubscriptions"),   Is.EqualTo("0"));
+
+                Assert.That(StatusesOf([.. overUDP, .. portOfUDP, .. awayAlone]), Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(overUDP    [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("over TLS or SSH"));
+                Assert.That(portOfUDP  [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("TLS only"));
+                Assert.That(awayAlone  [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("while Push is true"));
+                Assert.That(awayWithIt.Select(result => result.AttributeStatusInfo?.AdditionalInfo), Is.All.Null);
+
+                Assert.That(model.ServerValue("dns-1", "Transport"),           Is.EqualTo("UDP"));
+                Assert.That(model.ServerValue("dns-1", "Push"),                Is.EqualTo("false"));
+                Assert.That(model.ServerValue("dns-1", "PushPort"),            Is.EqualTo(""), "away from TLS, its port of DNS Push goes");
+                Assert.That(model.ServerValue("dns-1", "PushStatus"),          Is.EqualTo("Off"));
+
+            });
+
+        }
+
+        #endregion
+
+        #region ThePushNamesAndTheSpreadAreSetAsTheFileWouldSayIt()
+
+        /// <summary>
+        /// PushNames and PushMoveSpread of DNSClientController go into the node (white
+        /// paper "DNS Push for OCPP", section 7.2), and a name the node cannot subscribe
+        /// to is refused with its reason.
+        /// </summary>
+        [Test]
+        public async Task ThePushNamesAndTheSpreadAreSetAsTheFileWouldSayIt()
+        {
+
+            var before   = (Names: model.ClientValue("PushNames"), Spread: model.ClientValue("PushMoveSpread"));
+
+            var set      = await Set(null, (null, "PushNames",       "csms.example.org/HTTPS, _ntske._tcp.time.example.org/SRV"),
+                                           (null, "PushMoveSpread",  "120"));
+
+            var query    = await Set(null, (null, "PushNames",       "csms.example.org/ANY"));
+            var tooLong  = await Set(null, (null, "PushMoveSpread",  "86401"));
+
+            Assert.Multiple(() => {
+
+                Assert.That(before,                                           Is.EqualTo(("", "600")));
+                Assert.That(StatusesOf(set),                                  Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(model.ClientValue("PushNames"),                   Is.EqualTo("csms.example.org/HTTPS,_ntske._tcp.time.example.org/SRV"));
+                Assert.That(model.ClientValue("PushMoveSpread"),              Is.EqualTo("120"));
+                Assert.That(station!.Node.DNSPushMoveSpread,                  Is.EqualTo(TimeSpan.FromSeconds(120)));
+
+                Assert.That(StatusesOf([.. query, .. tooLong]),               Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(query[0].AttributeStatusInfo?.AdditionalInfo,     Does.Contain("a type of a query"));
+                Assert.That(model.ClientValue("PushNames"),                   Does.StartWith("csms.example.org/HTTPS"), "kept");
+
+            });
+
+        }
+
+        #endregion
+
         #region (private) Set(Model, params Entries)
 
         /// <summary>

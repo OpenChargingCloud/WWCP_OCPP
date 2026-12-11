@@ -240,6 +240,54 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region DNSPushIsChangedAsOCPP21ChangesIt()
+
+        /// <summary>
+        /// "dns.push" and "dns.pushPorts" are lists per server, "dns.pushNames" and
+        /// "dns.pushMoveSpread" the client's, and "dns.pushStatus" and
+        /// "dns.pushSubscriptions" are read alone (white paper "DNS Push for OCPP",
+        /// section 7.4).
+        /// </summary>
+        [Test]
+        public async Task DNSPushIsChangedAsOCPP21ChangesIt()
+        {
+
+            var before     = (Push: Value("dns.push"), Ports: Value("dns.pushPorts"), Status: Value("dns.pushStatus"), Spread: Value("dns.pushMoveSpread"));
+
+            var onUDP      = await Change("dns.push",            "true");
+            var portOfUDP  = await Change("dns.pushPorts",       "8853,5353");
+            var push       = await Change("dns.push",            "true,false");
+            var port       = await Change("dns.pushPorts",       "8853");
+            var names      = await Change("dns.pushNames",       "csms.example.org/HTTPS, _ntske._tcp.time.example.org/SRV");
+            var spread     = await Change("dns.pushMoveSpread",  "120");
+            var status     = await Change("dns.pushStatus",      "Subscribed,Off");
+
+            Assert.Multiple(() => {
+
+                Assert.That(before,                                Is.EqualTo(("false,false", "5352,", "Off,Off", "600")));
+                Assert.That(onUDP,                                 Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "the last entry holds for the server over UDP");
+                Assert.That(portOfUDP,                             Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "a port of DNS Push over UDP");
+                Assert.That(new[] { push, port, names, spread },   Is.All.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(status,                                Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "read alone");
+                Assert.That(Keys.Get("dns.pushStatus")?.AccessRights, Is.EqualTo(OCPP16.AccessRights.ReadOnly));
+
+                Assert.That(Value("dns.push"),                     Is.EqualTo("true,false"));
+                Assert.That(Value("dns.pushPorts"),                Is.EqualTo("8853,"));
+                Assert.That(Value("dns.pushStatus"),               Is.EqualTo("NotConnected,Off"), "nothing asked: no name to subscribe to");
+                Assert.That(Value("dns.pushSubscriptions"),        Is.EqualTo("0,0"));
+                Assert.That(Value("dns.pushNames"),                Is.EqualTo("csms.example.org/HTTPS,_ntske._tcp.time.example.org/SRV"));
+                Assert.That(Value("dns.pushMoveSpread"),           Is.EqualTo("120"));
+
+                Assert.That(OnDisk()?["servers"]?[0]?["push"]?.Value<Boolean>(),     Is.True);
+                Assert.That(OnDisk()?["servers"]?[0]?["pushPort"]?.Value<Int32>(),   Is.EqualTo(8853));
+                Assert.That(OnDisk()?["servers"]?[1]?["push"]?.Value<Boolean>(),     Is.False);
+
+            });
+
+        }
+
+        #endregion
+
         #region AListIsReadAsThePaperReadsIt()
 
         /// <summary>

@@ -194,6 +194,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             node.OnNameServerSSHNews += WhenNameServerSSHNews;
 
+            node.OnDNSPushRefused    += WhenDNSPushRefused;
+
         }
 
         #endregion
@@ -387,6 +389,28 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     break;
 
             }
+
+            CheckMonitors();
+
+        }
+
+        #endregion
+
+        #region (internal) WhenDNSPushRefused(Server, Name, ResponseCode)
+
+        /// <summary>
+        /// A name server refused a subscription of the station (REFUSED, NOTAUTH): the
+        /// security event DNSPushRefused, once per name server and name - the node tells
+        /// it no more often (white paper "DNS Push for OCPP", section 7.3).
+        /// </summary>
+        internal void WhenDNSPushRefused(DNSServerConfig    Server,
+                                         DNSPushName        Name,
+                                         DNSResponseCodes?  ResponseCode)
+        {
+
+            TellCSMS("DNSPushRefused",
+                     $"{WWCPNode.NameOf(Server)}: {Name}, {ResponseCode?.ToString() ?? "refused"}",
+                     CertificateUsages.DNS);
 
             CheckMonitors();
 
