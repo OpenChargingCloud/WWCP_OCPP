@@ -42,7 +42,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// ".Identity", ".AuthorizationKey" (written only), ".SecurityProfile",
     /// ".OCPPVersion", ".Role", ".Kind", ".Enabled", ".MayTakeOver",
     /// ".ConnectionMode", ".Remove" (written only), ".Connected",
-    /// ".ConnectionId" and ".RegistrationStatus".
+    /// ".ConnectionId" and ".RegistrationStatus"; how its connection follows
+    /// DNS changes, ".OnDNSChange", ".DNSMoveSpread", ".DNSMoveSettle" and
+    /// ".DNSMovesPerHour", with ".DialledThrough" and ".DNSCurrent" read only
+    /// (white paper "DNS Push in Operation", section 6.1).
     /// "MultiHoming.CloseConnectionsPerMinute" and
     /// "MultiHoming.TestConnectionsPerMinute" say how many such requests one
     /// sender may make in a minute; only the primary writes them.
@@ -86,7 +89,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("Remove",              "Remove",              OCPP16.AccessRights.WriteOnly),
             ("Connected",           "Connected",           OCPP16.AccessRights.ReadOnly),
             ("ConnectionId",        "ConnectionId",        OCPP16.AccessRights.ReadOnly),
-            ("RegistrationStatus",  "RegistrationStatus",  OCPP16.AccessRights.ReadOnly)
+            ("RegistrationStatus",  "RegistrationStatus",  OCPP16.AccessRights.ReadOnly),
+            ("OnDNSChange",         "OnDNSChange",         OCPP16.AccessRights.ReadWrite),
+            ("DNSMoveSpread",       "DNSMoveSpread",       OCPP16.AccessRights.ReadWrite),
+            ("DNSMoveSettle",       "DNSMoveSettle",       OCPP16.AccessRights.ReadWrite),
+            ("DNSMovesPerHour",     "DNSMovesPerHour",     OCPP16.AccessRights.ReadWrite),
+            ("DialledThrough",      "DialledThrough",      OCPP16.AccessRights.ReadOnly),
+            ("DNSCurrent",          "DNSCurrent",          OCPP16.AccessRights.ReadOnly)
         ];
 
         private static readonly Regex peerKey16 = new ("^MultiHoming\\.([A-Za-z0-9][A-Za-z0-9._-]{0,35})\\.([A-Za-z]+)$",

@@ -1425,6 +1425,36 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         #endregion
 
+        #region RequestsInFlightTo(Destinations) / IsInFlight(RequestId)
+
+        /// <summary>
+        /// The requests sent to one of the given networking nodes that wait for their
+        /// answer now: what a connection that is left has to answer before it is closed
+        /// (white paper "DNS Push in Operation", section 3.4, step 5).
+        /// </summary>
+        /// <param name="Destinations">The networking nodes the requests were sent to.</param>
+        public IReadOnlyList<Request_Id> RequestsInFlightTo(IEnumerable<NetworkingNode_Id> Destinations)
+        {
+
+            var destinations = Destinations.ToHashSet();
+
+            return [.. requests.Where (request => request.Value?.DestinationSent is SourceRouting destination &&
+                                                  destination.Any() &&
+                                                  destinations.Contains(destination.Last())).
+                                Select(request => request.Key)];
+
+        }
+
+        /// <summary>
+        /// Whether the request of the given id still waits for its answer.
+        /// </summary>
+        /// <param name="RequestId">The id of the request.</param>
+        public Boolean IsInFlight(Request_Id RequestId)
+
+            => requests.ContainsKey(RequestId);
+
+        #endregion
+
         #region (internal) SendJSONRequestAndWait   (JSONRequestMessage, SentMessageResultDelegate = null)
 
         internal async Task<SendRequestState> SendJSONRequestAndWait(OCPP_JSONRequestMessage     JSONRequestMessage,

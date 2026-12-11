@@ -178,7 +178,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("Remove",              DataTypes.Boolean,     "True takes the peer and its endpoint away; not the primary.",                                                                                                                               Writable: true, WriteOnly: true),
             new ("Connected",           DataTypes.Boolean,     "Whether the peer is connected now."),
             new ("ConnectionId",        DataTypes.String,      "The id of its connection now; empty while there is none."),
-            new ("RegistrationStatus",  DataTypes.OptionList,  "What the peer answered to the BootNotification.",                                                                                       ValuesList: [ "NotAsked", "Pending", "Accepted", "Rejected" ])
+            new ("RegistrationStatus",  DataTypes.OptionList,  "What the peer answered to the BootNotification.",                                                                                       ValuesList: [ "NotAsked", "Pending", "Accepted", "Rejected" ]),
+            new ("OnDNSChange",         DataTypes.OptionList,  "What its connection does when the records it was dialled through change (DNS Push in Operation, section 3.3); \"\" for the default of its kind: MoveOnRemoval for a back end, Ignore for an energy manager or a service.", ValuesList: [ "Ignore", "MoveOnRemoval", "MoveToBetter", "Reconnect" ], Writable: true, MayBeEmpty: true),
+            new ("DNSMoveSpread",       DataTypes.Integer,     "Within how many seconds its connection moves after a change, drawn per change; \"\" for DNSClientController.PushMoveSpread.",                                MinLimit: 0, MaxLimit: 86400, InSeconds: true, Writable: true, MayBeEmpty: true),
+            new ("DNSMoveSettle",       DataTypes.Integer,     "How many seconds a better target must stay before its connection moves to it (MoveToBetter); \"\" for 300.",                                                  MinLimit: 0, MaxLimit: 86400, InSeconds: true, Writable: true, MayBeEmpty: true),
+            new ("DNSMovesPerHour",     DataTypes.Integer,     "How often its connection moves within an hour at most; 0 never moves; \"\" for 3.",                                                                            MinLimit: 0, MaxLimit: 60,    Writable: true, MayBeEmpty: true),
+            new ("DialledThrough",      DataTypes.String,      "The chain of its connection's last dial - the name, then the address it connected to -, comma separated; empty where it follows no name."),
+            new ("DNSCurrent",          DataTypes.Boolean,     "False while a change of the records its connection was dialled through concerns it.")
 
         ];
 

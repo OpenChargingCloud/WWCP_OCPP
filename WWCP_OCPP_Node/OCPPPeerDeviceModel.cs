@@ -168,6 +168,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        "connected"           => live?.State?.Status == ConnectionStatus.Connected ? "true" : "false",
                        "connectionid"        => live?.ConnectionId ?? "",
                        "registrationstatus"  => (live is not null ? registrationOf?.Invoke(live.ConnectionId) : null) ?? "NotAsked",
+                       "ondnschange"         => DNSChangeSettings.AsText(peer.DNSChanges.ModeFor(peer.Kind)),
+                       "dnsmovespread"       => (peer.DNSChanges.MoveSpread ?? (UInt32) node.DNSPushMoveSpread.TotalSeconds).ToString(CultureInfo.InvariantCulture),
+                       "dnsmovesettle"       => peer.DNSChanges.SettleOrDefault.ToString(CultureInfo.InvariantCulture),
+                       "dnsmovesperhour"     => peer.DNSChanges.MaxMovesPerHourOrDefault.ToString(CultureInfo.InvariantCulture),
+                       "dialledthrough"      => node.DNSChangeStatusOfPeer(peer.Id)?.DialledThrough ?? "",
+                       "dnscurrent"          => node.DNSChangeStatusOfPeer(peer.Id)?.Current == false ? "false" : "true",
                        _                     => null
                    };
 
@@ -473,7 +479,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (!OCPPPeerController.TryCheck(Peer, Variable, Value, out var refusal))
                 return (refusal.ReasonCode, refusal.AdditionalInfo);
 
-            if (variable is "connected" or "connectionid" or "registrationstatus")
+            if (variable is "connected" or "connectionid" or "registrationstatus" or "dialledthrough" or "dnscurrent")
                 return ("ReadOnly", $"{where} is read-only.");
 
             var peer    = PeerOf(Peer);
@@ -757,6 +763,63 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                : ("InvalidValue", $"{where}: {error}");
 
                 }
+
+                #region OnDNSChange, DNSMoveSpread, DNSMoveSettle, DNSMovesPerHour: "dnsChanges"
+
+                case "ondnschange":
+                case "dnsmovespread":
+                case "dnsmovesettle":
+                case "dnsmovesperhour":
+                {
+
+                    var text      = Value.Trim();
+                    var settings  = peer.DNSChanges;
+
+                    if (variable == "ondnschange")
+                    {
+
+                        OnDNSChange? mode = null;
+
+                        if (text.Length > 0)
+                        {
+                            if (!DNSChangeSettings.TryParseMode(text, out var parsed))
+                                return ("InvalidValue", $"{where}: '{text}' is none of Ignore, MoveOnRemoval, MoveToBetter or Reconnect.");
+                            mode = parsed;
+                        }
+
+                        settings = settings with { Mode = mode };
+
+                    }
+
+                    else
+                    {
+
+                        UInt32? number = null;
+
+                        if (text.Length > 0)
+                        {
+                            if (!UInt32.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+                                return ("InvalidValue", $"{where}: '{text}' is no whole number.");
+                            number = parsed;
+                        }
+
+                        settings = variable switch {
+                                       "dnsmovespread"  => settings with { MoveSpread       = number },
+                                       "dnsmovesettle"  => settings with { Settle           = number },
+                                       _                => settings with { MaxMovesPerHour  = number.HasValue ? (Byte) number.Value : null }
+                                   };
+
+                    }
+
+                    if (!node.Connections.TrySetDNSChanges(peer.Id, settings, out var error))
+                        return ("InvalidValue", $"{where}: {error}");
+
+                    log?.Invoke($"How peer '{Peer}' follows DNS changes was written over OCPP by {asked}: {Variable} = '{text}'.");
+                    return (null, null);
+
+                }
+
+                #endregion
 
                 case "remove":
                 {

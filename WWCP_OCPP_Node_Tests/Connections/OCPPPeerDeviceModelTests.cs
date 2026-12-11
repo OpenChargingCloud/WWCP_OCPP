@@ -241,6 +241,84 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
         #endregion
 
+        #region HowAPeerFollowsDNSChanges_IsReadAndWritten_In21And16()
+
+        /// <summary>
+        /// OnDNSChange, DNSMoveSpread, DNSMoveSettle and DNSMovesPerHour of a peer (white
+        /// paper "DNS Push in Operation", section 3.1): what is in effect is read - the mode
+        /// of its kind, the node's spread - where nothing is said; written by the primary
+        /// they are kept in peers.json, "" gives the default back, what is out of range is
+        /// refused, and DialledThrough and DNSCurrent are read only. The same as keys of
+        /// OCPP 1.6, MultiHoming.&lt;peer&gt;.*.
+        /// </summary>
+        [Test]
+        public async Task HowAPeerFollowsDNSChanges_IsReadAndWritten_In21And16()
+        {
+
+            var (node, store, model, primary, _, heir) = Peers();
+
+            await using var _node = node;
+
+            var heirId     = store.PeerOf(heir)!.Id;
+            var by         = $"connection-{primary}";
+
+            var before     = (Mode:     model.PeerValue(heirId, "OnDNSChange"),
+                              Spread:   model.PeerValue(heirId, "DNSMoveSpread"),
+                              Settle:   model.PeerValue(heirId, "DNSMoveSettle"),
+                              PerHour:  model.PeerValue(heirId, "DNSMovesPerHour"),
+                              Through:  model.PeerValue(heirId, "DialledThrough"),
+                              Current:  model.PeerValue(heirId, "DNSCurrent"));
+
+            var mode       = await model.Write(heirId, "OnDNSChange",     "Reconnect", by, OCPPVersion.OCPP2_1);
+            var spread     = await model.Write(heirId, "DNSMoveSpread",   "30",        by, OCPPVersion.OCPP2_1);
+            var perHour    = await model.Write(heirId, "DNSMovesPerHour", "0",         by, OCPPVersion.OCPP2_1);
+            var wrongMode  = await model.Write(heirId, "OnDNSChange",     "Follow",    by, OCPPVersion.OCPP2_1);
+            var tooMany    = await model.Write(heirId, "DNSMovesPerHour", "61",        by, OCPPVersion.OCPP2_1);
+            var through    = await model.Write(heirId, "DialledThrough",  "elsewhere", by, OCPPVersion.OCPP2_1);
+            var written    = store.Peers.Single(peer => peer.Id == heirId).DNSChanges;
+            var backAgain  = await model.Write(heirId, "DNSMoveSpread",   "",          by, OCPPVersion.OCPP2_1);
+
+            var settle16   = await model.ChangeAsync($"MultiHoming.{heirId}.DNSMoveSettle", "120",   by);
+            var current16  = await model.ChangeAsync($"MultiHoming.{heirId}.DNSCurrent",    "false", by);
+
+            Assert.Multiple(() => {
+
+                Assert.That(before.Mode,          Is.EqualTo("MoveOnRemoval"), "the mode of a CSMS");
+                Assert.That(before.Spread,        Is.EqualTo(((UInt32) node.DNSPushMoveSpread.TotalSeconds).ToString()), "the node's spread");
+                Assert.That(before.Settle,        Is.EqualTo("300"));
+                Assert.That(before.PerHour,       Is.EqualTo("3"));
+                Assert.That(before.Through,       Is.EqualTo(""), "not connected");
+                Assert.That(before.Current,       Is.EqualTo("true"));
+
+                Assert.That(mode.ReasonCode,      Is.Null, mode.AdditionalInfo);
+                Assert.That(spread.ReasonCode,    Is.Null, spread.AdditionalInfo);
+                Assert.That(perHour.ReasonCode,   Is.Null, perHour.AdditionalInfo);
+                Assert.That(wrongMode.ReasonCode, Is.Not.Null);
+                Assert.That(tooMany.ReasonCode,   Is.Not.Null);
+                Assert.That(through.ReasonCode,   Is.Not.Null, "DialledThrough is read only");
+
+                Assert.That(written,              Is.EqualTo(new DNSChangeSettings(OnDNSChange.Reconnect, 30, null, 0)));
+                Assert.That(backAgain.ReasonCode, Is.Null, backAgain.AdditionalInfo);
+
+                Assert.That(settle16,             Is.EqualTo(cloud.charging.open.protocols.OCPPv1_6.ConfigurationStatus.Accepted));
+                Assert.That(current16,            Is.EqualTo(cloud.charging.open.protocols.OCPPv1_6.ConfigurationStatus.Rejected), "DNSCurrent is read only");
+
+                Assert.That(model.Get($"MultiHoming.{heirId}.OnDNSChange")?.Value,      Is.EqualTo("Reconnect"));
+                Assert.That(model.Get($"MultiHoming.{heirId}.DNSMoveSettle")?.Value,    Is.EqualTo("120"));
+                Assert.That(model.Get($"MultiHoming.{heirId}.DialledThrough")?.AccessRights, Is.EqualTo(cloud.charging.open.protocols.OCPPv1_6.AccessRights.ReadOnly));
+
+            });
+
+            var again = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            Assert.That(again.Peers.Single(peer => peer.Id == heirId).DNSChanges,
+                        Is.EqualTo(new DNSChangeSettings(OnDNSChange.Reconnect, null, 120, 0)),
+                        "kept, the spread given back to the node's");
+
+        }
+
+        #endregion
+
         #region TheLimitsOfConnectionRequests_AreWrittenByThePrimaryAlone_AndKept()
 
         /// <summary>

@@ -550,6 +550,34 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 false);
 
         /// <summary>
+        /// A connection moved to another target of its name, make-before-break, after a pushed change removed the address it was connected to; the techInfo names the old and the new target (DNS Push in Operation, section 3.4).
+        /// </summary>
+        public readonly static SecurityEventType DNSPushMovedTarget                     = new ("DNSPushMovedTarget",
+                                                                                               "A connection moved to another target of its name, make-before-break, after a pushed change removed the address it was connected to; the techInfo names the old and the new target (DNS Push in Operation, section 3.4).",
+                                                                                                false);
+
+        /// <summary>
+        /// A connection did not move after a pushed change: the new target failed the checks of any connection, or refused it; the old connection stays. Once per target (DNS Push in Operation, section 3.4).
+        /// </summary>
+        public readonly static SecurityEventType DNSChangeMoveFailed                    = new ("DNSChangeMoveFailed",
+                                                                                               "A connection did not move after a pushed change: the new target failed the checks of any connection, or refused it; the old connection stays. Once per target (DNS Push in Operation, section 3.4).",
+                                                                                                false);
+
+        /// <summary>
+        /// All addresses of the name a connection was dialled through were removed: the connection stays as it is. Once per change (DNS Push in Operation, section 3.3).
+        /// </summary>
+        public readonly static SecurityEventType DNSChangeNoTarget                      = new ("DNSChangeNoTarget",
+                                                                                               "All addresses of the name a connection was dialled through were removed: the connection stays as it is. Once per change (DNS Push in Operation, section 3.3).",
+                                                                                                false);
+
+        /// <summary>
+        /// A connection reached its moves per hour (DNSMovesPerHour): further changes are taken at the next dial. Once per hour (DNS Push in Operation, section 3.3).
+        /// </summary>
+        public readonly static SecurityEventType DNSChangeMoveBudget                    = new ("DNSChangeMoveBudget",
+                                                                                               "A connection reached its moves per hour (DNSMovesPerHour): further changes are taken at the next dial. Once per hour (DNS Push in Operation, section 3.3).",
+                                                                                                false);
+
+        /// <summary>
         /// An ssh:// connection to a CSMS or another next hop is held to another host key than before, adopted from the SSHFP records of its server (SSH Host Key Fingerprints in the DNS, section 8).
         /// </summary>
         public readonly static SecurityEventType CsmsHostKeyChanged                     = new ("CsmsHostKeyChanged",

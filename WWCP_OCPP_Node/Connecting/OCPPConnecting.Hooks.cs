@@ -118,6 +118,49 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (override) WaitForRequestsInFlightAsync(Connection, Within, CancellationToken)
+
+        /// <summary>
+        /// Wait until the requests of the node of the connection's version sent to the
+        /// peer of the connection before now have their answers - OCPP-J has one at a
+        /// time on a connection -, or the given while is over. What is sent from now on
+        /// is not waited for: it goes over the connection that took its place.
+        /// </summary>
+        public override async Task WaitForRequestsInFlightAsync(ConnectionEntry    Connection,
+                                                                TimeSpan           Within,
+                                                                CancellationToken  CancellationToken)
+        {
+
+            NetworkingNode_Id[] destinations = [ WWCPNode.NextHopOf(Connection), .. WWCPNode.CSMSNamesOf(Connection) ];
+
+            Func<IReadOnlyList<cloud.charging.open.protocols.WWCP.Request_Id>>? inFlight = null;
+            Func<cloud.charging.open.protocols.WWCP.Request_Id, Boolean>?        isInFlight = null;
+
+            if (Connection.OCPPVersion == OCPPVersion.OCPP1_6 && Node16 is OCPPv1_6.NetworkingNode.AOCPPNetworkingNode node16)
+            {
+                inFlight    = () => node16.OCPP.RequestsInFlightTo(destinations);
+                isInFlight  = node16.OCPP.IsInFlight;
+            }
+
+            else if (Connection.OCPPVersion != OCPPVersion.OCPP1_6)
+            {
+                inFlight    = () => Node21.OCPP.RequestsInFlightTo(destinations);
+                isInFlight  = Node21.OCPP.IsInFlight;
+            }
+
+            if (inFlight is null || isInFlight is null)
+                return;
+
+            var waitingFor  = inFlight();
+            var until       = DateTimeOffset.UtcNow + Within;
+
+            while (waitingFor.Any(isInFlight) && DateTimeOffset.UtcNow < until)
+                await Task.Delay(25, CancellationToken).ConfigureAwait(false);
+
+        }
+
+        #endregion
+
         #region (override) ReportSecurityEvent(Connection, Type, TechInfo)
 
         /// <summary>
