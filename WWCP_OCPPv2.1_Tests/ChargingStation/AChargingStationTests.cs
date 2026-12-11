@@ -1158,6 +1158,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
         /// then was not, on a loaded runner and on a quiet machine alike. Ten
         /// seconds is the ceiling, not the expectation; a follow-up that never
         /// comes still fails the test, with the counts that say so.
+        /// The station is told that it sent a message only once sending it is
+        /// done, and on a loaded runner the answer to it can be in before that;
+        /// so its own count of what it sent is waited for as well.
         /// </remarks>
         /// <param name="Exchanges">How many follow-up requests and answers to wait for.</param>
         protected async Task FollowUpExchanged(Int32 Exchanges)
@@ -1166,7 +1169,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
             var waited = Stopwatch.StartNew();
 
             while (waited.Elapsed < TimeSpan.FromSeconds(10) &&
-                  (csms1WebSocketJSONRequestsReceived?.            Count < Exchanges ||
+                  (chargingStation1WebSocketJSONRequestsSent?.     Count < Exchanges ||
+                   csms1WebSocketJSONRequestsReceived?.            Count < Exchanges ||
                    csms1WebSocketJSONResponsesSent?.               Count < Exchanges ||
                    chargingStation1WebSocketJSONResponsesReceived?.Count < Exchanges))
             {
