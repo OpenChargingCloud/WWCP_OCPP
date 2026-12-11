@@ -113,6 +113,49 @@ namespace cloud.charging.open.protocols.OCPP
                                            Boolean                                  AreQueries,
                                            [NotNullWhen(true)]  out List<Byte[]>?   Messages,
                                            [NotNullWhen(false)] out String?         ErrorResponse)
+
+            => AreQueries
+                   ? TryParseJSON(JSON, Key, 1, MaxQueries, MaxQueryBase64Length, MaxQueryOctets, "A query",       out Messages, out ErrorResponse)
+                   : TryParseJSON(JSON, Key, 1, MaxQueries, null,                 null,           "A DNS message", out Messages, out ErrorResponse);
+
+        #endregion
+
+        #region TryParseJSON(JSON, Key, MinCount, MaxCount, MaxBase64Length, MaxOctets, out Messages, out ErrorResponse)
+
+        /// <summary>
+        /// Read the DNS messages of the given key of a JSON object: strings of base64, as many as
+        /// and as long as the given limits say - for the messages of DNS Push (white paper "DNS
+        /// Push for OCPP", section 4.3), which are encoded as the queries of ResolveDNS are.
+        /// </summary>
+        /// <param name="JSON">The JSON object.</param>
+        /// <param name="Key">The key of the array of the messages.</param>
+        /// <param name="MinCount">The fewest messages.</param>
+        /// <param name="MaxCount">The most messages.</param>
+        /// <param name="MaxBase64Length">The most characters of base64 of one message; null for no limit of its own.</param>
+        /// <param name="MaxOctets">The most octets of one message; null for no limit of its own.</param>
+        /// <param name="Messages">The DNS messages.</param>
+        /// <param name="ErrorResponse">What is wrong with them.</param>
+        public static Boolean TryParseJSON(JObject                                  JSON,
+                                           String                                   Key,
+                                           Int32                                    MinCount,
+                                           Int32                                    MaxCount,
+                                           Int32?                                   MaxBase64Length,
+                                           Int32?                                   MaxOctets,
+                                           [NotNullWhen(true)]  out List<Byte[]>?   Messages,
+                                           [NotNullWhen(false)] out String?         ErrorResponse)
+
+            => TryParseJSON(JSON, Key, MinCount, MaxCount, MaxBase64Length, MaxOctets, "A DNS message", out Messages, out ErrorResponse);
+
+
+        private static Boolean TryParseJSON(JObject                                  JSON,
+                                            String                                   Key,
+                                            Int32                                    MinCount,
+                                            Int32                                    MaxCount,
+                                            Int32?                                   MaxBase64Length,
+                                            Int32?                                   MaxOctets,
+                                            String                                   What,
+                                            [NotNullWhen(true)]  out List<Byte[]>?   Messages,
+                                            [NotNullWhen(false)] out String?         ErrorResponse)
         {
 
             Messages = null;
@@ -123,7 +166,7 @@ namespace cloud.charging.open.protocols.OCPP
                 return false;
             }
 
-            if (!TryCount(array.Count, Key, out ErrorResponse))
+            if (!TryCount(array.Count, Key, MinCount, MaxCount, out ErrorResponse))
                 return false;
 
             var messages = new List<Byte[]>(array.Count);
@@ -137,9 +180,9 @@ namespace cloud.charging.open.protocols.OCPP
                     return false;
                 }
 
-                if (AreQueries && text.Length > MaxQueryBase64Length)
+                if (MaxBase64Length.HasValue && text.Length > MaxBase64Length.Value)
                 {
-                    ErrorResponse = $"A query of '{Key}' has more than {MaxQueryBase64Length} characters of base64!";
+                    ErrorResponse = $"{What} of '{Key}' has more than {MaxBase64Length.Value} characters of base64!";
                     return false;
                 }
 
@@ -155,7 +198,7 @@ namespace cloud.charging.open.protocols.OCPP
                     return false;
                 }
 
-                if (!TryMessage(message, Key, AreQueries, out ErrorResponse))
+                if (!TryMessage(message, Key, MaxOctets, What, out ErrorResponse))
                     return false;
 
                 messages.Add(message);
@@ -186,6 +229,47 @@ namespace cloud.charging.open.protocols.OCPP
                                            Boolean                                  AreQueries,
                                            [NotNullWhen(true)]  out List<Byte[]>?   Messages,
                                            [NotNullWhen(false)] out String?         ErrorResponse)
+
+            => AreQueries
+                   ? TryParseCBOR(CBOR, Key, 1, MaxQueries, MaxQueryOctets, "A query",       out Messages, out ErrorResponse)
+                   : TryParseCBOR(CBOR, Key, 1, MaxQueries, null,           "A DNS message", out Messages, out ErrorResponse);
+
+        #endregion
+
+        #region TryParseCBOR(CBOR, Key, MinCount, MaxCount, MaxOctets, out Messages, out ErrorResponse)
+
+        /// <summary>
+        /// Read the DNS messages of the given key of a CBOR map: byte strings - or, as a
+        /// translation from JSON writes them, strings of base64 - as many as and as long as the
+        /// given limits say; for the messages of DNS Push (white paper "DNS Push for OCPP",
+        /// section 4.3).
+        /// </summary>
+        /// <param name="CBOR">The CBOR map.</param>
+        /// <param name="Key">The key of the array of the messages.</param>
+        /// <param name="MinCount">The fewest messages.</param>
+        /// <param name="MaxCount">The most messages.</param>
+        /// <param name="MaxOctets">The most octets of one message; null for no limit of its own.</param>
+        /// <param name="Messages">The DNS messages.</param>
+        /// <param name="ErrorResponse">What is wrong with them.</param>
+        public static Boolean TryParseCBOR(CBORValue                                CBOR,
+                                           String                                   Key,
+                                           Int32                                    MinCount,
+                                           Int32                                    MaxCount,
+                                           Int32?                                   MaxOctets,
+                                           [NotNullWhen(true)]  out List<Byte[]>?   Messages,
+                                           [NotNullWhen(false)] out String?         ErrorResponse)
+
+            => TryParseCBOR(CBOR, Key, MinCount, MaxCount, MaxOctets, "A DNS message", out Messages, out ErrorResponse);
+
+
+        private static Boolean TryParseCBOR(CBORValue                                CBOR,
+                                            String                                   Key,
+                                            Int32                                    MinCount,
+                                            Int32                                    MaxCount,
+                                            Int32?                                   MaxOctets,
+                                            String                                   What,
+                                            [NotNullWhen(true)]  out List<Byte[]>?   Messages,
+                                            [NotNullWhen(false)] out String?         ErrorResponse)
         {
 
             Messages = null;
@@ -200,7 +284,7 @@ namespace cloud.charging.open.protocols.OCPP
 
             var items = value.AsArray();
 
-            if (!TryCount(items.Count, Key, out ErrorResponse))
+            if (!TryCount(items.Count, Key, MinCount, MaxCount, out ErrorResponse))
                 return false;
 
             var messages = new List<Byte[]>(items.Count);
@@ -232,7 +316,7 @@ namespace cloud.charging.open.protocols.OCPP
                     return false;
                 }
 
-                if (!TryMessage(message, Key, AreQueries, out ErrorResponse))
+                if (!TryMessage(message, Key, MaxOctets, What, out ErrorResponse))
                     return false;
 
                 messages.Add(message);
@@ -502,7 +586,7 @@ namespace cloud.charging.open.protocols.OCPP
 
         }
 
-        private static JObject? TryJObject(String? Text)
+        internal static JObject? TryJObject(String? Text)
         {
 
             if (String.IsNullOrWhiteSpace(Text))
@@ -526,18 +610,22 @@ namespace cloud.charging.open.protocols.OCPP
 
         private static Boolean TryCount(Int32                             Count,
                                         String                            Key,
+                                        Int32                             MinCount,
+                                        Int32                             MaxCount,
                                         [NotNullWhen(false)] out String?  ErrorResponse)
         {
 
-            if (Count == 0)
+            if (Count < MinCount)
             {
-                ErrorResponse = $"'{Key}' holds no DNS message!";
+                ErrorResponse = Count == 0
+                                    ? $"'{Key}' holds no DNS message!"
+                                    : $"'{Key}' holds fewer than {MinCount} DNS messages!";
                 return false;
             }
 
-            if (Count > MaxQueries)
+            if (Count > MaxCount)
             {
-                ErrorResponse = $"'{Key}' holds more than {MaxQueries} DNS messages!";
+                ErrorResponse = $"'{Key}' holds more than {MaxCount} DNS messages!";
                 return false;
             }
 
@@ -548,13 +636,14 @@ namespace cloud.charging.open.protocols.OCPP
 
         private static Boolean TryMessage(Byte[]                            Message,
                                           String                            Key,
-                                          Boolean                           AreQueries,
+                                          Int32?                            MaxOctets,
+                                          String                            What,
                                           [NotNullWhen(false)] out String?  ErrorResponse)
         {
 
-            if (AreQueries && Message.Length > MaxQueryOctets)
+            if (MaxOctets.HasValue && Message.Length > MaxOctets.Value)
             {
-                ErrorResponse = $"A query of '{Key}' has more than {MaxQueryOctets} octets!";
+                ErrorResponse = $"{What} of '{Key}' has more than {MaxOctets.Value} octets!";
                 return false;
             }
 

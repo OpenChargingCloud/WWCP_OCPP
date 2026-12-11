@@ -182,6 +182,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("SignSSHKey",                        "ssh:edit"),
             ActionPermission.Needs("NTSKE",                             "nts:run"),
             ActionPermission.Needs("ResolveDNS",                        "dns:run"),
+            ActionPermission.Needs("SubscribeDNS",                      "dns:run"),
+            ActionPermission.Needs("PushDNS",                           "dns:run"),
             ActionPermission.Needs("NotifyWebPaymentFailed",            "session:run"),
             ActionPermission.Needs("BatterySwap",                       "session:run"),
             ActionPermission.Needs("VATNumberValidation",               "session:run"),

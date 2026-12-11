@@ -450,8 +450,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
         private const String DNSAction = "ResolveDNS";
 
         /// <summary>
-        /// Whether a request is one of DNS over OCPP: ResolveDNS, or a
-        /// DataTransfer that carries it.
+        /// Whether a request is one of DNS over OCPP: ResolveDNS, SubscribeDNS or
+        /// PushDNS, or a DataTransfer that carries one of them.
         /// </summary>
         /// <param name="Action">The action of the request.</param>
         /// <param name="Message">The request as a JSON array.</param>
@@ -462,7 +462,8 @@ namespace cloud.charging.open.protocols.OCPP.Node.Logging
                (Action == "DataTransfer" &&
                 Message.Count > 3 &&
                 Message[3] is JObject payload &&
-                ResolveDNSWire.IsResolveDNS(payload.Value<String>("vendorId") ?? "", payload.Value<String>("messageId")));
+                ResolveDNSWire.IsResolveDNS(payload.Value<String>("vendorId") ?? "", payload.Value<String>("messageId"))) ||
+               OCPPConnecting.IsDNSPush(Action ?? "", Message.Count > 3 ? Message[3] as JObject : null);
 
         #endregion
 

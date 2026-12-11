@@ -423,6 +423,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<NTS.NTSKE_ServerInfo>?                                  CustomNTSKEServerInfoSerializer                              { get; set; }
         public CustomJObjectSerializerDelegate<ResolveDNSRequest>?                                     CustomResolveDNSRequestSerializer                            { get; set; }
         public CustomJObjectSerializerDelegate<ResolveDNSResponse>?                                    CustomResolveDNSResponseSerializer                           { get; set; }
+        public CustomJObjectSerializerDelegate<SubscribeDNSRequest>?                                   CustomSubscribeDNSRequestSerializer                          { get; set; }
+        public CustomJObjectSerializerDelegate<SubscribeDNSResponse>?                                  CustomSubscribeDNSResponseSerializer                         { get; set; }
+        public CustomJObjectSerializerDelegate<PushDNSRequest>?                                        CustomPushDNSRequestSerializer                               { get; set; }
+        public CustomJObjectSerializerDelegate<PushDNSResponse>?                                       CustomPushDNSResponseSerializer                              { get; set; }
 
 
         // Advanced Diagnostics Extensions
@@ -936,6 +940,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectParserDelegate<NTS.NTSKE_ServerInfo>?                                      CustomNTSKEServerInfoParser                              { get; set; }
         public CustomJObjectParserDelegate<ResolveDNSRequest>?                                         CustomResolveDNSRequestParser                            { get; set; }
         public CustomJObjectParserDelegate<ResolveDNSResponse>?                                        CustomResolveDNSResponseParser                           { get; set; }
+        public CustomJObjectParserDelegate<SubscribeDNSRequest>?                                       CustomSubscribeDNSRequestParser                          { get; set; }
+        public CustomJObjectParserDelegate<SubscribeDNSResponse>?                                      CustomSubscribeDNSResponseParser                         { get; set; }
+        public CustomJObjectParserDelegate<PushDNSRequest>?                                            CustomPushDNSRequestParser                               { get; set; }
+        public CustomJObjectParserDelegate<PushDNSResponse>?                                           CustomPushDNSResponseParser                              { get; set; }
 
 
         // Advanced Diagnostics Extensions

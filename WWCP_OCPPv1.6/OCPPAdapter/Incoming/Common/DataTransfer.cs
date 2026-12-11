@@ -226,6 +226,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     if (response is null && cloud.charging.open.protocols.OCPP.ResolveDNSWire.IsResolveDNS(request.VendorId.TextId, request.MessageId?.TextId))
                         response = await ResolveDNSOverDataTransfer(WebSocketConnection, request, CancellationToken);
 
+                    // SubscribeDNS and PushDNS over DataTransfer (white paper "DNS Push for
+                    // OCPP", section 4.3), as ResolveDNS: a SubscribeDNS arrives at a central
+                    // system, a PushDNS at a charge point - both through this one path.
+                    if (response is null && cloud.charging.open.protocols.OCPP.DNSPushWire.IsSubscribeDNS(request.VendorId.TextId, request.MessageId?.TextId))
+                        response = await SubscribeDNSOverDataTransfer(WebSocketConnection, request, CancellationToken);
+
+                    if (response is null && cloud.charging.open.protocols.OCPP.DNSPushWire.IsPushDNS(request.VendorId.TextId, request.MessageId?.TextId))
+                        response = await PushDNSOverDataTransfer(WebSocketConnection, request, CancellationToken);
+
                     response ??= await CallProcessor(
                                            OnDataTransfer,
                                            filter => filter.Invoke(

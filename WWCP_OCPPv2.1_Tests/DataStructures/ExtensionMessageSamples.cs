@@ -84,6 +84,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             { "ResolveDNSRequest",                    $$"""{ "queries": [ "AAABAAABAAAAAAABB2V4YW1wbGUDY29tAAABAAEAACkQAAAAAAAAAA==", "AAABAAABAAAAAAABB2V4YW1wbGUDY29tAAAcAAEAACkQAAAAAAAAAA==" ], "timeout": 5, "via": [ "lc-17" ], "customData": {{Custom}} }""" },
             { "ResolveDNSResponse",                   $$"""{ "answers": [ "AACBgAABAAEAAAABB2V4YW1wbGUDY29tAAABAAHADAABAAEAAA4QAARduNgiAAApEAAAAAAAAAA=", "AACBgAABAAAAAAABB2V4YW1wbGUDY29tAAAcAAEAACkQAAAAAAAAAA==" ], "customData": {{Custom}} }""" },
 
+            // DNS Push over OCPP: SUBSCRIBE, UNSUBSCRIBE and their DSO response; a PUSH and a Retry Delay
+            { "SubscribeDNSRequest",                  $$"""{ "messages": [ "AAEwAAAAAAAAAAAAAEAAEQdleGFtcGxlA2NvbQAAAQAB", "AAAwAAAAAAAAAAAAAEIAAgAB" ], "customData": {{Custom}} }""" },
+            { "SubscribeDNSResponse",                 $$"""{ "answers": [ "AAGwAAAAAAAAAAAA" ], "customData": {{Custom}} }""" },
+            { "PushDNSRequest",                       $$"""{ "messages": [ "AAAwAAAAAAAAAAAAAEEAGwdleGFtcGxlA2NvbQAAAQABAAAOEAAEwAACAQ==", "AAAwAAAAAAAAAAAAAAIABAAAE4g=" ], "customData": {{Custom}} }""" },
+            { "PushDNSResponse",                      $$"""{ "customData": {{Custom}} }""" },
+
             // NTS: SyncNetworkTime and TestTimeServer (Synchronization and Time
             // Server Tests on Demand); the outcome of a test is in
             // NetworkTimeResultTests, as a sample has room for one of the two

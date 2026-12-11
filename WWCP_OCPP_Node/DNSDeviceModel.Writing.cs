@@ -860,9 +860,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 }
 
-            // DNS Push: a station subscribes at a name server over TLS or SSH (white paper
+            // DNS Push: a station subscribes at a name server over TLS, SSH or OCPP (white paper
             // "DNS Push for OCPP", section 7.1). Away from TLS, its port of DNS Push goes;
-            // away from both, Push must be switched off in the same change.
+            // away from all three, Push must be switched off in the same change.
             foreach (var (id, before) in transported)
                 if (candidate.FirstOrDefault(server => Is(server.Id, id)) is TableServer server)
                 {
@@ -873,7 +873,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (server.Push == true && !server.TakesSubscriptions)
                     {
                         Refuse(Change, [ .. Change.Where(item => Is(item.Server, id) && item.Is("Transport")) ], Results, Atomic, "InvalidValue",
-                               $"'{ServerComponent}[{id}].Transport' cannot change to {server.Transport} while Push is true: a station subscribes at a name server over TLS or SSH - set Push to false in the same request!");
+                               $"'{ServerComponent}[{id}].Transport' cannot change to {server.Transport} while Push is true: a station subscribes at a name server over TLS, SSH or OCPP - set Push to false in the same request!");
                         return;
                     }
 
@@ -1477,10 +1477,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 => String.Equals(Transport, "TLS", StringComparison.OrdinalIgnoreCase);
 
             /// <summary>
-            /// Whether a station subscribes there, where Push says so: over TLS and SSH.
+            /// Whether a station subscribes there, where Push says so: over TLS, SSH and
+            /// OCPP - over OCPP with SubscribeDNS on the connection it is asked over.
             /// </summary>
             public Boolean       TakesSubscriptions
-                => IsOverTLS || IsOverSSH;
+                => IsOverTLS || IsOverSSH || IsOverOCPP;
 
             /// <summary>
             /// Whether it is held to anything a server over OCPP cannot be held to:
@@ -1610,13 +1611,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     return $"'{Where}' applies to a name server whose Transport is SSH only, and this one is asked over {Transport}: set its Transport to SSH in the same request!";
                 }
 
-                // DNS Push over TLS and SSH, and its port over TLS alone (white paper "DNS
-                // Push for OCPP", section 7.1).
+                // DNS Push over TLS, SSH and OCPP, and its port over TLS alone (white paper
+                // "DNS Push for OCPP", section 7.1).
                 if (!TakesSubscriptions && variable is "push" && String.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                    return $"'{Where}': a station subscribes at a name server over TLS or SSH, and this one is asked over {Transport}: set its Transport in the same request!";
+                    return $"'{Where}': a station subscribes at a name server over TLS, SSH or OCPP, and this one is asked over {Transport}: set its Transport in the same request!";
 
                 if (!IsOverTLS && variable is "pushport" && value.Length > 0)
-                    return $"'{Where}' applies to a name server whose Transport is TLS only, and this one is asked over {Transport}: over SSH the subscriptions go in the channel it is asked in!";
+                    return $"'{Where}' applies to a name server whose Transport is TLS only, and this one is asked over {Transport}: over SSH and OCPP the subscriptions go where it is asked!";
 
                 // The timeout of ResolveDNS belongs to servers over OCPP.
                 if (!IsOverOCPP && variable is "ocpptimeout" && value.Length > 0)

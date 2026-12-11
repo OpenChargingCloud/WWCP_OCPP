@@ -1388,9 +1388,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         /// <summary>
         /// Push and PushPort of DNSServerController go into the node (white paper "DNS
-        /// Push for OCPP", section 7.1): over TLS and SSH alone, PushPort over TLS alone,
-        /// kept by a change of anything else, and Push switched off in the same request
-        /// that takes a server away from TLS and SSH - one change, with ACID.
+        /// Push for OCPP", section 7.1): over TLS, SSH and OCPP alone, PushPort over TLS
+        /// alone, kept by a change of anything else, and Push switched off in the same
+        /// request that takes a server away from TLS, SSH and OCPP - one change, with ACID.
         /// </summary>
         [Test]
         public async Task DNSPushOfANameServerIsSetAsTheFileWouldSayIt()
@@ -1415,7 +1415,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(model.ServerValue("dns-1", "PushSubscriptions"),   Is.EqualTo("0"));
 
                 Assert.That(StatusesOf([.. overUDP, .. portOfUDP, .. awayAlone]), Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(overUDP    [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("over TLS or SSH"));
+                Assert.That(overUDP    [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("over TLS, SSH or OCPP"));
                 Assert.That(portOfUDP  [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("TLS only"));
                 Assert.That(awayAlone  [0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("while Push is true"));
                 Assert.That(awayWithIt.Select(result => result.AttributeStatusInfo?.AdditionalInfo), Is.All.Null);
