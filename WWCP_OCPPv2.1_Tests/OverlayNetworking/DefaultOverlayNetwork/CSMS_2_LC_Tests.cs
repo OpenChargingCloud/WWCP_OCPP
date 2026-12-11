@@ -358,13 +358,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.Overlay
                     return Task.CompletedTask;
                 };
 
+                // The node is shared by the tests, and the answer of the test before may
+                // be counted as sent only now; so only the answers to this test's request.
                 localController.OCPP.OUT.OnSecureDataTransferResponseSent     += (timestamp, sender, connection, dataTransferRequest, dataTransferResponse, runtime, sentMessageResult, ct) => {
-                    nnSecureDataTransferResponsesSent.      TryAdd(dataTransferResponse);
+                    if (nnSecureDataTransferRequestsReceived.Any(request => request.RequestId == dataTransferResponse.Request.RequestId))
+                        nnSecureDataTransferResponsesSent.  TryAdd(dataTransferResponse);
                     return Task.CompletedTask;
                 };
 
                 localController.OCPP.OUT.OnBinaryResponseMessageSent          += (timestamp, sender, connection, binaryResponseMessage, sentMessageResult, ct) => {
-                    nnBinaryResponseMessagesSent.           TryAdd(binaryResponseMessage);
+                    if (nnBinaryMessageRequestsReceived.Any(request => request.RequestId == binaryResponseMessage.RequestId))
+                        nnBinaryResponseMessagesSent.       TryAdd(binaryResponseMessage);
                     return Task.CompletedTask;
                 };
 

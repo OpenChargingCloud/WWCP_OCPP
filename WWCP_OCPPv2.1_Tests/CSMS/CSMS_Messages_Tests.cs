@@ -648,10 +648,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                      );
 
                 // The report follows the response, in NotifyReport requests the CSMS answers.
+                // The station is told that it sent a part only once sending it is done,
+                // and on a loaded runner the answer to it can be in before that; so its
+                // own count of what it sent is waited for as well.
                 var deadline = Timestamp.Now + TimeSpan.FromSeconds(10);
 
                 while (Timestamp.Now < deadline &&
                        !(notifyReportRequests.Any(notifyReportRequest => notifyReportRequest.ToBeContinued != true) &&
+                         chargingStation1WebSocketJSONRequestsSent.     Count == notifyReportRequests.Count &&
                          chargingStation1WebSocketJSONResponsesReceived.Count == notifyReportRequests.Count))
                 {
                     await Task.Delay(20);
