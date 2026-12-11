@@ -22,6 +22,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.Node.SecureShell;
 
 using OCPP16 = cloud.charging.open.protocols.OCPPv1_6;
 using OCPP21 = cloud.charging.open.protocols.OCPPv2_1;
@@ -42,15 +43,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// is the key the node signs in with at them. Each peer has keys of its
     /// own, under its name: "sshPeer.&lt;name&gt;.url" - where it is and who the
     /// node signs in as, "ssh://user@host:port" - and ".hostKeyPins",
-    /// ".hostCAs", ".onPinMismatch", ".hostKeyFingerprint", ".connected" and
-    /// ".problem".
+    /// ".hostCAs", ".onPinMismatch", ".sshfp", ".sshfpUpdates",
+    /// ".sshfpHostKeyPins" - where SSHFP records may name its host key, white
+    /// paper "SSH Host Key Fingerprints in the DNS", section 9; the adopted
+    /// pins only cleared by an empty value -, ".hostKeyFingerprint",
+    /// ".connected" and ".problem".
     /// </para>
     /// <para>
     /// ChangeConfiguration changes one key at a time, and a peer nobody could
     /// believe is never stored. So a peer is added by its "url" alone, which
     /// then says what it is held to as well, after a '#':
     /// "ssh://cs001@10.10.0.7:2222#SHA256:..." - one or more host key pins,
-    /// comma separated. A peer that is there takes a "url" without them, and
+    /// comma separated -, or by the "url" of a name alone, whose SSHFP records
+    /// may name its host key at the default level DNSSEC. A peer that is there takes a "url" without them, and
     /// keeps its pins; with them, they are its pins from then on. A name
     /// "sshPeers" leaves out is a peer no longer; one it adds is refused, as
     /// its name alone is no peer.
@@ -79,6 +84,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("hostKeyPins",         "HostKeyPins",         true),
             ("hostCAs",             "HostCAs",             true),
             ("onPinMismatch",       "OnPinMismatch",       true),
+            ("sshfp",               "SSHFP",               true),
+            ("sshfpUpdates",        "SSHFPUpdates",        true),
+            ("sshfpHostKeyPins",    "SSHFPHostKeyPins",    true),
             ("hostKeyFingerprint",  "HostKeyFingerprint",  false),
             ("connected",           "Connected",           false),
             ("problem",             "Problem",             false),
@@ -253,7 +261,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (id is null)
                     {
 
-                        if (pins is null || pins.Count == 0)
+                        if ((pins is null || pins.Count == 0) && !SSHFPRules.HasRecords(host))
                             return OCPP16.ConfigurationStatus.Rejected;
 
                         entries.Add(NodeEntry("Peers", String.Join(",", Were.Append(peer)), String.Join(",", Were)));

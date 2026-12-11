@@ -198,6 +198,67 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region (private) FollowSSHFPEvents()
+
+        /// <summary>
+        /// Tell the CSMS of host keys adopted from SSHFP records that replace
+        /// others, where the rules say it is told (white paper "SSH Host Key
+        /// Fingerprints in the DNS", section 8): FollowAndReport, or Follow
+        /// below DNSSEC. A first adoption, and a replacement at DNSSEC with
+        /// Follow, are in the metrological log alone. One event per kind of
+        /// client, its techInfo "SSHFP &lt;level&gt; &lt;old&gt; -&gt; &lt;new&gt;"
+        /// (Q3, 2026-12-10); an ssh:// connection's in the protocol of that
+        /// connection, as its other host key events.
+        /// </summary>
+        private void FollowSSHFPEvents()
+        {
+            node.OnSSHFPPinsChanged += WhenSSHFPPinsChanged;
+        }
+
+        #endregion
+
+        #region (internal) WhenSSHFPPinsChanged(Change)
+
+        /// <summary>
+        /// Tell the CSMS of a change of host keys adopted from SSHFP records,
+        /// where the rules say it is told. Of its own, so that a test can say
+        /// it without a name server.
+        /// </summary>
+        internal void WhenSSHFPPinsChanged(SSHFPPinsChange Change)
+        {
+
+            if (!Change.Judgement.Report)
+                return;
+
+            switch (Change.Client)
+            {
+
+                case SSHFPClient.TimeServer:
+                    TellCSMS("TimeServerHostKeyChanged",  Change.TechInfo, CertificateUsages.NTS);
+                    break;
+
+                case SSHFPClient.NameServer:
+                    TellCSMS("NameServerHostKeyChanged",  Change.TechInfo, CertificateUsages.DNS);
+                    break;
+
+                case SSHFPClient.SSHPeer:
+                    TellCSMS("SSHPeerHostKeyChanged",     Change.TechInfo, "ssh");
+                    break;
+
+                case SSHFPClient.FileServer:
+                    TellCSMS("FileServerHostKeyChanged",  Change.TechInfo, "ssh");
+                    break;
+
+                case SSHFPClient.Connection:
+                    node.SshSecurityEvent(node.Connections.CopyOf(Change.Name), "CsmsHostKeyChanged", Change.TechInfo);
+                    break;
+
+            }
+
+        }
+
+        #endregion
+
         #region (private) FollowMeterEvents()
 
         /// <summary>

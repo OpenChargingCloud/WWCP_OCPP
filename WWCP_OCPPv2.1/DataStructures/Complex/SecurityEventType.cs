@@ -543,6 +543,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 false);
 
         /// <summary>
+        /// An ssh:// connection to a CSMS or another next hop is held to another host key than before, adopted from the SSHFP records of its server (SSH Host Key Fingerprints in the DNS, section 8).
+        /// </summary>
+        public readonly static SecurityEventType CsmsHostKeyChanged                     = new ("CsmsHostKeyChanged",
+                                                                                               "An ssh:// connection to a CSMS or another next hop is held to another host key than before, adopted from the SSHFP records of its server (SSH Host Key Fingerprints in the DNS, section 8).",
+                                                                                                false);
+
+        /// <summary>
+        /// An SSH peer is held to another host key than before, adopted from its SSHFP records (SSH Host Key Fingerprints in the DNS, section 8).
+        /// </summary>
+        public readonly static SecurityEventType SSHPeerHostKeyChanged                  = new ("SSHPeerHostKeyChanged",
+                                                                                               "An SSH peer is held to another host key than before, adopted from its SSHFP records (SSH Host Key Fingerprints in the DNS, section 8).",
+                                                                                                false);
+
+        /// <summary>
+        /// A file server over SFTP is held to another host key than before, adopted from its SSHFP records (SSH Host Key Fingerprints in the DNS, section 8).
+        /// </summary>
+        public readonly static SecurityEventType FileServerHostKeyChanged               = new ("FileServerHostKeyChanged",
+                                                                                               "A file server over SFTP is held to another host key than before, adopted from its SSHFP records (SSH Host Key Fingerprints in the DNS, section 8).",
+                                                                                                false);
+
+        /// <summary>
         /// The certificate of an energy meter read over Modbus/TLS or over wss:// was refused: wrong name, untrusted chain, no certificate, or a pin mismatch with OnPinMismatch = Refuse (Secure Modbus, section 9.3).
         /// </summary>
         public readonly static SecurityEventType InvalidEnergyMeterCertificate          = new ("InvalidEnergyMeterCertificate",

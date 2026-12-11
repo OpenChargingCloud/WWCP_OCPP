@@ -69,9 +69,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         private static readonly String[] nodeVariables          = [ "Peers", "ClientPublicKey" ];
         private static readonly String[] writableNodeVariables  = [ "Peers" ];
-        private static readonly String[] peerVariables          = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch", "HostKeyFingerprint", "Connected", "Problem",
+        private static readonly String[] peerVariables          = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch", "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins", "HostKeyFingerprint", "Connected", "Problem",
                                                                     "FileTransfers", "FileTransferUsers", "UploadPaths", "DownloadPaths", "FileTransferConnection", "FileTransferPublicKeys", "FileTransferPendingPublicKeys", "FileTransferKeyStates" ];
-        private static readonly String[] writablePeerVariables  = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch",
+        private static readonly String[] writablePeerVariables  = [ "Address", "Port", "UserName", "HostKeyPins", "HostCAs", "OnPinMismatch", "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins",
                                                                     "FileTransfers", "FileTransferUsers", "UploadPaths", "DownloadPaths", "FileTransferConnection" ];
 
         private static readonly Regex    peerId                 = new ("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$", RegexOptions.CultureInvariant);
@@ -155,6 +155,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        "hostkeypins"         => String.Join(",", entry.Trust.Pins),
                        "hostcas"             => String.Join(",", entry.Trust.CAs),
                        "onpinmismatch"       => entry.Trust.OnMismatch.ToString(),
+                       "sshfp"               => entry.Trust.SSHFP.AsOption(),
+                       "sshfpupdates"        => entry.Trust.SSHFPUpdates.AsOption(),
+                       "sshfphostkeypins"    => String.Join(",", entry.Trust.AdoptedPins),
                        "hostkeyfingerprint"  => judgement?.Shown ?? "",
                        "connected"           => node.SSHPeerTo(entry.Address)?.Connection.Current is not null ? "true" : "false",
                        "problem"             => judgement is { Accepted: false } ? "true" : "false",
@@ -355,6 +358,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public List<String>  CAs         { get; set; } = [];
             public String        OnMismatch  { get; set; } = "refuse";
 
+            // Where SSHFP records may name its host key (white paper "SSH Host
+            // Key Fingerprints in the DNS", section 9): written into its entry
+            // as the node reads it, the adopted pins only where cleared.
+            public SSHFPDeviceModel.Settings SSHFP { get; set; } = SSHFPDeviceModel.Settings.Of(null);
+
             // What the peer may be used for as a file server, as its entry has it: carried
             // through every change of the peers, or it would be lost at the first one.
             public JObject?      FileTransfers  { get; set; }
@@ -396,6 +404,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (Pins.Count > 0)          json.Add("hostKeyPins",  new JArray(Pins));
                 if (CAs. Count > 0)          json.Add("hostCAs",      new JArray(CAs));
                 if (OnMismatch != "refuse")  json.Add("onMismatch",   OnMismatch);
+                SSHFP.Write(json);
                 if (FileTransfers is not null) json.Add("fileTransfers", FileTransfers.DeepClone());
 
                 return json;
@@ -413,6 +422,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                              Pins        = [.. peer.Trust.Pins],
                                              CAs         = [.. peer.Trust.CAs],
                                              OnMismatch  = peer.Trust.OnMismatch.AsText(),
+                                             SSHFP       = SSHFPDeviceModel.Settings.Of(peer.Trust.ToJSON()),
                                              FileTransfers  = peer.FileTransfers?.ToJSON()
                                          })];
 
@@ -520,8 +530,27 @@ namespace cloud.charging.open.protocols.OCPP.Node
             switch (variable.ToLowerInvariant())
             {
 
+                // Another host: the keys adopted from the SSHFP records of the
+                // one before are none of its own.
                 case "address":
+                    if (!String.Equals(row.Address.TrimEnd('.'), value.Trim().TrimEnd('.'), StringComparison.OrdinalIgnoreCase) &&
+                        row.SSHFP.AdoptedPins.Count > 0)
+                    {
+                        row.SSHFP.TrySet("SSHFPHostKeyPins", "", Where(Entry), out _);
+                    }
                     row.Address     = value.Trim();
+                    break;
+
+                // Where SSHFP records may name its host key; the pins adopted
+                // from them are only cleared.
+                case "sshfp":
+                case "sshfpupdates":
+                case "sshfphostkeypins":
+                    if (!row.SSHFP.TrySet(variable, value, Where(Entry), out var notSSHFP))
+                    {
+                        AdditionalInfo = notSSHFP;
+                        return false;
+                    }
                     break;
 
                 case "port":

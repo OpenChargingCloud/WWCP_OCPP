@@ -84,6 +84,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// before it: a login or a shared connection repeated onto the next
     /// server would sign in, or look for an SSH peer, where nobody meant to.
     /// </para>
+    /// <para>
+    /// Where SSHFP records may name the host key of a name server over SSH -
+    /// white paper "SSH Host Key Fingerprints in the DNS", section 9 -,
+    /// "dns.sshfp" and "dns.sshfpUpdates" are lists per server whose empty or
+    /// missing entry is the default, DNSSEC and Follow, and so the entry of
+    /// every server not asked over SSH; "dns.sshfpHostKeyPins.n" are the host
+    /// keys the n-th server adopted from them, which only an empty value
+    /// changes: it clears them.
+    /// </para>
     /// </remarks>
     public sealed partial class DNSDeviceModel : OCPP16.CP.IConfigurationKeySource
     {
@@ -115,6 +124,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("dns.rootCAs",           "RootCAs",           true,   ""),
             ("dns.sshUserNames",      "SSHUserName",       true,   ""),
             ("dns.sshConnection",     "SSHConnection",     true,   "Dedicated"),
+            ("dns.sshfp",             "SSHFP",             true,   "DNSSEC"),
+            ("dns.sshfpUpdates",      "SSHFPUpdates",      true,   "Follow"),
             ("dns.sshHostKeyFingerprints", "SSHHostKeyFingerprint", true, ""),
             ("dns.multicast.enabled",      "MulticastEnabled",           false,  ""),
             ("dns.multicast.interfaces",   "MulticastInterfaces",        false,  ""),
@@ -136,14 +147,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("dns.certificatePins",   "CertificatePins"),
             ("dns.rootPins",          "RootPins"),
             ("dns.sshHostKeyPins",    "SSHHostKeyPins"),
-            ("dns.sshHostCAs",        "SSHHostCAs")
+            ("dns.sshHostCAs",        "SSHHostCAs"),
+            ("dns.sshfpHostKeyPins",  "SSHFPHostKeyPins")
         ];
 
         /// <summary>
         /// The lists whose empty or missing entry is the server's own default
         /// rather than the entry before it.
         /// </summary>
-        private static readonly String[] ownDefaults16 = [ "dns.ports", "dns.queryTimeouts", "dns.sshUserNames", "dns.sshConnection" ];
+        private static readonly String[] ownDefaults16 = [ "dns.ports", "dns.queryTimeouts", "dns.sshUserNames", "dns.sshConnection", "dns.sshfp", "dns.sshfpUpdates" ];
 
         /// <summary>
         /// What a server added by "dns.servers" takes from the last one: the

@@ -211,7 +211,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
 
                 Assert.That(StatusesOf(noPins),                              Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
-                Assert.That(noPins[0].AttributeStatusInfo?.AdditionalInfo,   Does.Contain("SSHPeerController[time]").And.Contain("held to no host key and no CA"));
+                Assert.That(noPins[0].AttributeStatusInfo?.AdditionalInfo,   Does.Contain("SSHPeerController[time]").And.Contain("held to no host key, no CA and no SSHFP records"));
 
                 Assert.That(StatusesOf(noAddress),                           Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
                 Assert.That(noAddress[0].AttributeStatusInfo?.AdditionalInfo, Does.Contain("SSHPeerController[time].address"));
@@ -260,8 +260,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         /// <summary>
         /// A variable of a peer the node has is set by itself: its port, its
-        /// login, what its host key is held to. What only reads is refused. A
-        /// peer that Peers leaves out is no peer any more, and no instance.
+        /// login, what its host key is held to. What only reads is refused, and
+        /// so is a peer left with nothing to hold it to - by a name, that is
+        /// SSHFP Off as well. A peer that Peers leaves out is no peer any more,
+        /// and no instance.
         /// </summary>
         [Test]
         public async Task APeerIsChangedAndTakenOut()
@@ -282,7 +284,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             var now       = station.Node.SSHPeerTo(DomainName.Parse("lc.example"));
 
             var readOnly  = await Set(null, ("lc", "HostKeyFingerprint", PinA));
-            var nothing   = await Set(null, ("lc", "HostCAs", ""));
+            var nothing   = await Set(OCPP21.DataConsistencyModel.ACID, ("lc", "HostCAs", ""), ("lc", "SSHFP", "Off"));
             var badPort   = await Set(null, ("lc", "Port", "0"));
 
             var takenOut  = await Set(null, (null, "Peers", ""));
@@ -297,7 +299,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
                 Assert.That(StatusesOf(readOnly),                            Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
                 Assert.That(StatusesOf(nothing),                             Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected), "a peer was left with nothing to hold it to");
-                Assert.That(nothing[0].AttributeStatusInfo?.AdditionalInfo,  Does.Contain("SSHPeerController[lc]").And.Contain("held to no host key and no CA"));
+                Assert.That(nothing[0].AttributeStatusInfo?.AdditionalInfo,  Does.Contain("SSHPeerController[lc]").And.Contain("held to no host key, no CA and no SSHFP records"));
                 Assert.That(StatusesOf(badPort),                             Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
 
                 Assert.That(StatusesOf(takenOut),                            Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));

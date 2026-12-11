@@ -160,6 +160,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             FollowNTSEvents();
             FollowDNSEvents();
             FollowMeterEvents();
+            FollowSSHFPEvents();
 
         }
 

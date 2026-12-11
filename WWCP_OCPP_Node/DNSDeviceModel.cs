@@ -135,6 +135,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("SSHUserName",             server => TextOf     (Child(server["ssh"], "user"))),
             ("SSHHostKeyPins",          server => TextsOf    (Child(server["ssh"], "hostKeyPins"))),
             ("SSHHostCAs",              server => TextsOf    (Child(server["ssh"], "hostCAs"))),
+            // Where SSHFP records may name its host key, asked through the
+            // other name servers (white paper "SSH Host Key Fingerprints in the
+            // DNS", sections 7 and 9).
+            ("SSHFP",                   server => SSHFPDeviceModel.LevelOf  (server["ssh"])),
+            ("SSHFPUpdates",            server => SSHFPDeviceModel.UpdatesOf(server["ssh"])),
+            ("SSHFPHostKeyPins",        server => SSHFPDeviceModel.PinsOf   (server["ssh"])),
             ("SSHConnection",           server => IsShared(server) ? "Shared" : "Dedicated"),
             ("SSHClientPublicKey",      server => TextOf     (server["sshClientPublicKey"])),
             ("SSHHostKeyFingerprint",   server => TextOf     (server["sshHostKey"])),

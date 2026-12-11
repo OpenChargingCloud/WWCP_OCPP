@@ -35,6 +35,7 @@ using OCPPv2_1 = cloud.charging.open.protocols.OCPPv2_1;
 
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
+using cloud.charging.open.protocols.WWCP.Node.SecureShell;
 
 using cloud.charging.open.protocols.WWCP.Node.KeyPins;
 
@@ -637,8 +638,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 => [.. Station.WWCPNode.Connections.Connections.Where(entry => entry.IsSSH).Select(entry => entry.Id)];
 
-            public IEnumerable<String> ConnectionVariables          => [ "HostKeyPins", "HostKeyPinsVersion", "TrustOnFirstUse", "ProbationTime", "OnPinMismatch", "HostKeyFingerprint", "LearnedHostKey" ];
-            public IEnumerable<String> WritableConnectionVariables  => [ "HostKeyPins", "HostKeyPinsVersion", "TrustOnFirstUse", "ProbationTime", "OnPinMismatch" ];
+            public IEnumerable<String> ConnectionVariables          => [ "HostKeyPins", "HostKeyPinsVersion", "TrustOnFirstUse", "ProbationTime", "OnPinMismatch", "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins", "HostKeyFingerprint", "LearnedHostKey" ];
+            public IEnumerable<String> WritableConnectionVariables  => [ "HostKeyPins", "HostKeyPinsVersion", "TrustOnFirstUse", "ProbationTime", "OnPinMismatch", "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins" ];
             public IEnumerable<String> Purposes                     => [ "Station", "NTS", "SFTP", "DNS" ];
             public IEnumerable<String> KeyVariables                 => [ "ClientPublicKey", "ClientPendingPublicKey", "ClientCertificate", "ClientKeyMaxAge", "ClientKeyAlgorithms" ];
             public IEnumerable<String> WritableKeyVariables         => [ "ClientKeyMaxAge" ];
@@ -655,6 +656,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                            "TrustOnFirstUse"     => entry.SshTrustOnFirstUse.ToString(),
                            "ProbationTime"       => ((Int64) entry.SshProbationTime.TotalSeconds).ToString(),
                            "OnPinMismatch"       => entry.SshOnPinMismatch.ToString(),
+                           "SSHFP"               => entry.SshFPLevel.AsOption(),
+                           "SSHFPUpdates"        => entry.SshFPUpdates.AsOption(),
+                           "SSHFPHostKeyPins"    => String.Join(",", entry.SshFPHostKeyPins),
                            "HostKeyFingerprint"  => Station.WWCPNode.sshTrusts.TryGetValue(Connection, out var trust) ? trust.Shown ?? "" : "",
                            "LearnedHostKey"      => entry.SshLearnedHostKey ?? "",
                            _                     => null
@@ -828,7 +832,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     }
 
-                    var trustEntries = new[] { "TrustOnFirstUse", "ProbationTime", "OnPinMismatch" }.
+                    // How it takes SSHFP records is said as how it believes its
+                    // server beyond its pins: within the time window (white paper
+                    // "SSH Host Key Fingerprints in the DNS", section 9).
+                    var trustEntries = new[] { "TrustOnFirstUse", "ProbationTime", "OnPinMismatch", "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins" }.
                                            Where (name => values.ContainsKey(name)).
                                            Select(name => (Name: name, values[name].Index, values[name].Value)).
                                            ToArray();
@@ -846,11 +853,26 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     else if (trustEntries.Length > 0)
                     {
 
+                        String? notChanged = null;
+
                         var settings = new SshTrustSettings(trustEntries.FirstOrDefault(one => one.Name == "TrustOnFirstUse").Value,
                                                             trustEntries.FirstOrDefault(one => one.Name == "OnPinMismatch").Value,
                                                             trustEntries.FirstOrDefault(one => one.Name == "ProbationTime").Value is String seconds && Int64.TryParse(seconds, out var s) ? s : null);
 
-                        var changed  = Station.WWCPNode.Connections.TryChangeSshTrust(connection, settings, out var notChanged);
+                        // SSHFP as the node writes it; its adopted pins only cleared.
+                        var adopted  = trustEntries.FirstOrDefault(one => one.Name == "SSHFPHostKeyPins");
+                        var sshfp    = new SshFPSettings(trustEntries.FirstOrDefault(one => one.Name == "SSHFP").Value,
+                                                         trustEntries.FirstOrDefault(one => one.Name == "SSHFPUpdates").Value,
+                                                         adopted.Name is not null,
+                                                         adopted.Name is not null
+                                                             ? adopted.Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                                                             : null);
+
+                        var saysTrust  = trustEntries.Any(one => one.Name is "TrustOnFirstUse" or "ProbationTime" or "OnPinMismatch");
+                        var saysSSHFP  = trustEntries.Any(one => one.Name is "SSHFP" or "SSHFPUpdates" or "SSHFPHostKeyPins");
+
+                        var changed  = (!saysTrust || Station.WWCPNode.Connections.TryChangeSshTrust(connection, settings, out notChanged)) &&
+                                       (!saysSSHFP || Station.WWCPNode.Connections.TryChangeSshFP   (connection, sshfp,    out notChanged));
 
                         foreach (var one in trustEntries)
                             if (changed)

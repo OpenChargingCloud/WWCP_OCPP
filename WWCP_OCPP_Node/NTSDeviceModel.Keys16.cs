@@ -93,7 +93,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// "sshUserNames" and "sshConnection" are lists per server,
     /// "ntske.&lt;group&gt;.sshHostKeyPins.n" and "sshHostCAs.n" the n-th
     /// server's, and the common "ntske.sshClientPublicKey" is the key the node
-    /// signs in with, made at the first read, and read-only.
+    /// signs in with, made at the first read, and read-only. Where SSHFP records
+    /// may name a host key (white paper "SSH Host Key Fingerprints in the DNS",
+    /// section 9), "ntske.&lt;group&gt;.sshfp" and "sshfpUpdates" are lists per
+    /// server, and "ntske.&lt;group&gt;.sshfpHostKeyPins.n" the n-th server's
+    /// adopted host keys, which only an empty value changes: it clears them.
     /// </para>
     /// <para>
     /// A list is written for the servers it applies to in their mode, and an
@@ -158,7 +162,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("ntske.maxRefresh",         "MaxRefresh",       true,   "86400"),
             ("ntske.sshPorts",           "SSHPort",          true,   NTSServerSSH.DefaultPort.ToString()),
             ("ntske.sshUserNames",       "SSHUserName",      true,   NTSServerSSH.DefaultUser),
-            ("ntske.sshConnection",      "SSHConnection",    true,   "Dedicated")
+            ("ntske.sshConnection",      "SSHConnection",    true,   "Dedicated"),
+            ("ntske.sshfp",              "SSHFP",            true,   "DNSSEC"),
+            ("ntske.sshfpUpdates",       "SSHFPUpdates",     true,   "Follow")
         ];
 
         /// <summary>
@@ -177,7 +183,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("ntske.certificatePins",    "CertificatePins"),
             ("ntske.rootPins",           "RootPins"),
             ("ntske.sshHostKeyPins",     "SSHHostKeyPins"),
-            ("ntske.sshHostCAs",         "SSHHostCAs")
+            ("ntske.sshHostCAs",         "SSHHostCAs"),
+            ("ntske.sshfpHostKeyPins",   "SSHFPHostKeyPins")
         ];
 
         /// <summary>
@@ -866,7 +873,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 "ServerPort"                                                 =>  mode != TimeServerModes.NTPSSH,
                 "SSHConnection"                                              =>  overSSH,
                 "SSHPort"         or "SSHUserName"    or
-                "SSHHostKeyPins"  or "SSHHostCAs"                            =>  overSSH && !shared,
+                "SSHHostKeyPins"  or "SSHHostCAs"     or
+                "SSHFP"           or "SSHFPUpdates"   or
+                "SSHFPHostKeyPins"                                           =>  overSSH && !shared,
                 "OnPinMismatch"                                              => !shared && mode != TimeServerModes.NTP,
                 _                                                            =>  true
             };

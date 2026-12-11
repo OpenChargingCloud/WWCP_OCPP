@@ -137,8 +137,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <para>
     /// For a name server asked over SSH the rules of the white paper "DNS over
     /// SSH" (section 7.2) join these. A server must be believable: over SSH
-    /// with neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared
-    /// it is InvalidSSHHostKeyConfig, and never stored. The SSH variables
+    /// with neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared,
+    /// nor SSHFP records that may name its host key - SSHFP not Off, and an
+    /// Address that is a name - it is InvalidSSHHostKeyConfig, and never
+    /// stored. The SSH variables
     /// belong to SSH servers, and Transport does not change away from SSH
     /// while one of them is set; nothing of a certificate applies to an SSH
     /// server, and TrustOnFirstUse stays None. On a shared connection Port,
@@ -226,6 +228,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static readonly String[] writableServerVariables = [
             "Address", "Port", "Transport", "QueryTimeout", "CertificatePins", "RootPins", "OnPinMismatch", "TrustOnFirstUse", "RootCAs",
             "SSHUserName", "SSHHostKeyPins", "SSHHostCAs", "SSHConnection",
+            "SSHFP", "SSHFPUpdates", "SSHFPHostKeyPins",
             "OCPPTimeout"
         ];
 
@@ -677,6 +680,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             server.SSHHostKeyPins  = [];
                             server.SSHHostCAs      = [];
                             server.OnMismatch      = "refuse";
+                            server.SSHFP.Reset();
                         }
 
                         server.SSHShared       = shared;
@@ -715,6 +719,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         else
                             server.SSHHostCAs      = fingerprints;
 
+                        break;
+
+                    // Where SSHFP records may name its host key; the pins
+                    // adopted from them are only cleared.
+                    case "sshfp":
+                    case "sshfpupdates":
+                    case "sshfphostkeypins":
+                        if (!server.SSHFP.TrySet(item.Name, item.Value, $"'{Where(item.Entry)}'", out var notSSHFP))
+                        {
+                            Refuse(Change, [ item ], Results, Atomic, "InvalidValue", notSSHFP);
+                            return;
+                        }
                         break;
 
                     case "port":
@@ -863,10 +879,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 var its = Change.Where(item => Is(item.Server, server.Id)).ToArray();
 
-                if (!server.SSHShared && server.SSHHostKeyPins.Count == 0 && server.SSHHostCAs.Count == 0)
+                if (!server.SSHShared && server.SSHHostKeyPins.Count == 0 && server.SSHHostCAs.Count == 0 && !server.SSHFP.MayName(server.Address))
                 {
                     Refuse(Change, its, Results, Atomic, InvalidSSHHostKeyConfig,
-                           $"'{ServerComponent}[{server.Id}]' would be asked over SSH with neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared: a name server without a way to authenticate it is never stored!");
+                           $"'{ServerComponent}[{server.Id}]' would be asked over SSH with neither SSHHostKeyPins, nor SSHHostCAs, nor SSHConnection Shared, nor SSHFP records that could name its host key (SSHFP Off, or an Address that is no name): a name server without a way to authenticate it is never stored!");
                     return;
                 }
 
@@ -1383,6 +1399,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             public Boolean       SSHShared        { get; set; }
 
             /// <summary>
+            /// Where SSHFP records may name its host key (white paper "SSH Host
+            /// Key Fingerprints in the DNS", section 9).
+            /// </summary>
+            public SSHFPDeviceModel.Settings SSHFP { get; set; } = SSHFPDeviceModel.Settings.Of(null);
+
+            /// <summary>
             /// Whether it is asked over SSH.
             /// </summary>
             public Boolean       IsOverSSH
@@ -1457,7 +1479,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                      SSHUser          = ssh?.Value<String>("user") is { Length: > 0 } user ? user : null,
                                      SSHHostKeyPins   = ssh?["hostKeyPins"] is JArray hostKeyPins ? [.. hostKeyPins.Values<String>().OfType<String>()] : [],
                                      SSHHostCAs       = ssh?["hostCAs"]     is JArray hostCAs     ? [.. hostCAs.    Values<String>().OfType<String>()] : [],
-                                     SSHShared        = String.Equals(ssh?.Value<String>("connection"), "shared", StringComparison.OrdinalIgnoreCase)
+                                     SSHShared        = String.Equals(ssh?.Value<String>("connection"), "shared", StringComparison.OrdinalIgnoreCase),
+                                     SSHFP            = SSHFPDeviceModel.Settings.Of(ssh)
                                  };
 
                     server.ShownAsSent();
@@ -1486,6 +1509,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        SSHHostKeyPins   = [.. SSHHostKeyPins],
                        SSHHostCAs       = [.. SSHHostCAs],
                        SSHShared        = SSHShared,
+                       SSHFP            = SSHFP.Clone(),
                        AsShown          = AsShown
                    };
 
@@ -1515,6 +1539,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // SSH variables belong to SSH servers.
                 if (!IsOverSSH &&
                     ((variable is "sshusername" or "sshhostkeypins" or "sshhostcas" && value.Length > 0) ||
+                     (variable is "sshfp"        && !String.Equals(value, "DNSSEC", StringComparison.OrdinalIgnoreCase)) ||
+                     (variable is "sshfpupdates" && !String.Equals(value, "Follow", StringComparison.OrdinalIgnoreCase)) ||
                      (variable is "sshconnection" && String.Equals(value, "Shared", StringComparison.OrdinalIgnoreCase))))
                 {
                     return $"'{Where}' applies to a name server whose Transport is SSH only, and this one is asked over {Transport}: set its Transport to SSH in the same request!";
@@ -1549,6 +1575,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // it is held to are the SSH peer's.
                 if (SSHShared &&
                     ((variable is "port" or "sshusername" or "sshhostkeypins" or "sshhostcas" && value.Length > 0) ||
+                     (variable is "sshfp"        && !String.Equals(value, "DNSSEC", StringComparison.OrdinalIgnoreCase)) ||
+                     (variable is "sshfpupdates" && !String.Equals(value, "Follow", StringComparison.OrdinalIgnoreCase)) ||
                      (variable is "onpinmismatch" && !String.Equals(value, "Refuse", StringComparison.OrdinalIgnoreCase))))
                 {
                     return $"'{Where}' does not apply with SSHConnection Shared: name resolution goes over the SSH connection the station keeps to that SSH peer, with its port, its login and the host key it is held to!";
@@ -1655,7 +1683,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (SSHHostKeyPins.Count > 0)                              ssh["hostKeyPins"]  = new JArray(SSHHostKeyPins);
                     if (SSHHostCAs.    Count > 0)                              ssh["hostCAs"]      = new JArray(SSHHostCAs);
                     if (OnMismatch != "refuse" &&
-                        SSHHostKeyPins.Count + SSHHostCAs.Count > 0)           ssh["onMismatch"]   = OnMismatch;
+                        (SSHHostKeyPins.Count + SSHHostCAs.Count > 0 ||
+                         SSHFP.MayName(Address)))                              ssh["onMismatch"]   = OnMismatch;
+
+                    SSHFP.Write(ssh);
 
                     json["ssh"]                  = ssh;
 

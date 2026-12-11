@@ -113,6 +113,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(Keys.Keys, Is.EqualTo(new[] {
                                            "sshPeers", "sshPeers.clientPublicKey",
                                            "sshPeer.lc.url", "sshPeer.lc.hostKeyPins", "sshPeer.lc.hostCAs", "sshPeer.lc.onPinMismatch",
+                                           "sshPeer.lc.sshfp", "sshPeer.lc.sshfpUpdates", "sshPeer.lc.sshfpHostKeyPins",
                                            "sshPeer.lc.hostKeyFingerprint", "sshPeer.lc.connected", "sshPeer.lc.problem",
                                            "sshPeer.lc.fileTransfers", "sshPeer.lc.fileTransferUsers", "sshPeer.lc.uploadPaths", "sshPeer.lc.downloadPaths",
                                            "sshPeer.lc.fileTransferConnection", "sshPeer.lc.fileTransferPublicKeys", "sshPeer.lc.fileTransferPendingPublicKeys", "sshPeer.lc.fileTransferKeyStates"
@@ -210,6 +211,9 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             var mismatch   = await Change("SSHPeer.LC.OnPinMismatch",  "Record");
             var noPins     = await Change("sshPeer.lc.hostKeyPins",    "");
 
+            // By its name, SSHFP records could name its host key: off, the
+            // CA is the last thing it is held to.
+            var sshfpOff   = await Change("sshPeer.lc.sshfp",          "Off");
             var nothing    = await Change("sshPeer.lc.hostCAs",        "");
             var readOnly   = await Change("sshPeer.lc.connected",      "true");
             var itsKey     = await Change("sshPeers.clientPublicKey",  "ssh-ed25519 AAAA");
@@ -231,6 +235,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                 Assert.That(Value("sshPeer.lc.onPinMismatch"),         Is.EqualTo("Record"));
                 Assert.That(Value("sshPeer.lc.hostKeyPins"),           Is.EqualTo(""));
 
+                Assert.That(sshfpOff,                                  Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
                 Assert.That(nothing,                                   Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "a peer was left with nothing to hold it to");
                 Assert.That(readOnly,                                  Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
                 Assert.That(itsKey,                                    Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
