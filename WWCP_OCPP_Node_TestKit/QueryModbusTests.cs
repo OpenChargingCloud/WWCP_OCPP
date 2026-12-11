@@ -269,21 +269,21 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
         #region ANodeThatReadsNoMeterSaysSo()
 
         /// <summary>
-        /// A node that does not implement IModbusQueryNode reads no meter: it
-        /// answers Rejected with NoMeter, in both versions, and names the EVSE.
-        /// A kind of node that reads meters is asked this of a bare node's
-        /// bridge instead.
+        /// A node where no meter may be read - none configured, and no EVSE a
+        /// meter could be read at - answers Rejected with NoMeter, in both
+        /// versions, and names the EVSE. A kind of node that has a place for a
+        /// meter is not asked this.
         /// </summary>
         [Test]
         public async Task ANodeThatReadsNoMeterSaysSo()
         {
 
-            var bridge = station!.Node is IModbusQueryNode
+            var bridge = station!.Node.MeterSlots().Count > 0
                              ? null
                              : station.Bridge;
 
             if (bridge is null)
-                Assert.Ignore($"This kind of node, {station.Node.Kind.Name}, reads meters.");
+                Assert.Ignore($"This kind of node, {station.Node.Kind.Name}, has a place for a meter.");
 
             var response    = await Ask  (bridge!, 2, 3, 40000, 2);
             var response16  = await Ask16(bridge!, 2, 3, 40000, 2);
