@@ -164,6 +164,33 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
         #endregion
 
+        #region AChargePointsTicketMessages_AskWhatTheCatalogueAsks(Action)
+
+        /// <summary>
+        /// SetTicketIssuers and SetTicketStatus, messages of their own in OCPP 1.6
+        /// as well, need of a signer of an OCPP 1.6 charge point what the catalogue
+        /// asks of a login: "tickets:edit".
+        /// </summary>
+        [TestCase("SetTicketIssuers")]
+        [TestCase("SetTicketStatus")]
+        public void AChargePointsTicketMessages_AskWhatTheCatalogueAsks(String Action)
+        {
+
+            var chargePoints  = OCPPv1_6.CP.ChargePointActionPermissions.Default().
+                                    FirstOrDefault(permission => permission.Action == Action);
+
+            var ours          = OCPPActionPermissions.All.
+                                    FirstOrDefault(permission => permission.Action == Action);
+
+            Assert.That(chargePoints,               Is.Not.Null, $"{Action} is not in the charge point's table.");
+            Assert.That(ours,                       Is.Not.Null, $"{Action} is not in the catalogue.");
+            Assert.That(chargePoints!.Permissions,  Is.EquivalentTo(ours!.Permissions));
+            Assert.That(chargePoints. Permissions,  Is.EquivalentTo(new[] { "tickets:edit" }));
+
+        }
+
+        #endregion
+
         #region TheEntryThatDecides_IsTheMostSpecific(...)
 
         /// <summary>

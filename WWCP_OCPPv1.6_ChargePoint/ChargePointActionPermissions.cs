@@ -94,6 +94,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                    ActionPermission.Needs  ("CertificateSigned",       "certificates:edit"),
                    ActionPermission.Needs  ("EnrollCertificate",       "certificates:edit"),
 
+                   // Whose charging tickets the charge point believes offline, and which of them
+                   // were taken back (white paper "Charging Tickets", section 10).
+                   ActionPermission.Needs  ("SetTicketIssuers",        "tickets:edit"),
+                   ActionPermission.Needs  ("SetTicketStatus",         "tickets:edit"),
+
                    ActionPermission.Needs  ("GetLog",                  "log:read"),
                    ActionPermission.Needs  ("GetDiagnostics",          "log:read"),
 

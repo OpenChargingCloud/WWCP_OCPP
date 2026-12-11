@@ -551,6 +551,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<OpenSSHTunnelResponse>?                               CustomOpenSSHTunnelResponseSerializer                        { get; set; }
         public CustomJObjectSerializerDelegate<EnrollCertificateResponse>?                           CustomEnrollCertificateResponseSerializer                    { get; set; }
 
+        // Charging tickets offline at the charge point (white paper "Charging Tickets", section 10)
+        public CustomJObjectSerializerDelegate<CS.SetTicketIssuersRequest>?                          CustomSetTicketIssuersRequestSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CP.SetTicketIssuersResponse>?                         CustomSetTicketIssuersResponseSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CS.SetTicketStatusRequest>?                           CustomSetTicketStatusRequestSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CP.SetTicketStatusResponse>?                          CustomSetTicketStatusResponseSerializer                      { get; set; }
+
         // NTS: synchronization and server tests on demand
         public CustomJObjectSerializerDelegate<SyncNetworkTimeRequest>?                              CustomSyncNetworkTimeRequestSerializer                       { get; set; }
         public CustomJObjectSerializerDelegate<SyncNetworkTimeResponse>?                             CustomSyncNetworkTimeResponseSerializer                      { get; set; }
@@ -1009,6 +1015,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<EnrollCertificateRequest>?                                  CustomEnrollCertificateRequestParser                     { get; set; }
         public CustomJObjectParserDelegate<OpenSSHTunnelResponse>?                                     CustomOpenSSHTunnelResponseParser                        { get; set; }
         public CustomJObjectParserDelegate<EnrollCertificateResponse>?                                 CustomEnrollCertificateResponseParser                    { get; set; }
+
+        // Charging tickets offline at the charge point (white paper "Charging Tickets", section 10)
+        public CustomJObjectParserDelegate<CS.SetTicketIssuersRequest>?                                CustomSetTicketIssuersRequestParser                      { get; set; }
+        public CustomJObjectParserDelegate<CP.SetTicketIssuersResponse>?                               CustomSetTicketIssuersResponseParser                     { get; set; }
+        public CustomJObjectParserDelegate<CS.SetTicketStatusRequest>?                                 CustomSetTicketStatusRequestParser                       { get; set; }
+        public CustomJObjectParserDelegate<CP.SetTicketStatusResponse>?                                CustomSetTicketStatusResponseParser                      { get; set; }
 
         // NTS: synchronization and server tests on demand
         public CustomJObjectParserDelegate<SyncNetworkTimeRequest>?                                    CustomSyncNetworkTimeRequestParser                       { get; set; }
