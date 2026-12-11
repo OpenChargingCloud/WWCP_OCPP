@@ -62,6 +62,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
                    TariffKind.DefaultTariff
                ).ToJSON();
 
+#pragma warning disable CS0618 // the older JSON ticket model, obsolete until it is decided what becomes of it
         /// <summary>
         /// A charging ticket up to its provider URL - not one ChargingTicket.ToJSON()
         /// writes: it names no property as TryParse does.
@@ -89,6 +90,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
                    );
 
         }
+#pragma warning restore CS0618
 
         #endregion
 
@@ -147,6 +149,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
         #region ChargingTicket_ProviderURLNotValid_IsRefused()
 
+#pragma warning disable CS0618 // the older JSON ticket model, obsolete until it is decided what becomes of it
         /// <summary>
         /// The parse goes on to the properties after the provider URL - and stops at
         /// the first of them, as this ticket ends with it - while it is not there or
@@ -166,6 +169,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             Assert.That(errorResponse, Does.Contain("provider URL"));
 
         }
+#pragma warning restore CS0618
 
         #endregion
 

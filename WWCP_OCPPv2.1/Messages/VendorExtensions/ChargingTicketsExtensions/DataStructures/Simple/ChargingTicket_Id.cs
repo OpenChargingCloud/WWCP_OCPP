@@ -27,6 +27,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// <summary>
     /// Extension methods for charging ticket identifications.
     /// </summary>
+    [Obsolete("The older JSON model of charging tickets, not that of the white paper \"Charging Tickets\" (cloud.charging.open.protocols.WWCP.ChargingTickets in WWCP_CoreData). Kept until it is decided what becomes of it.")]
     public static class ChargingTicketIdExtensions
     {
 
@@ -50,6 +51,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// <summary>
     /// The unique identification of a charging ticket.
     /// </summary>
+    [Obsolete("The older JSON model of charging tickets, not that of the white paper \"Charging Tickets\" (cloud.charging.open.protocols.WWCP.ChargingTickets in WWCP_CoreData). Kept until it is decided what becomes of it.")]
     public readonly struct ChargingTicket_Id : IId<ChargingTicket_Id>
     {
 
