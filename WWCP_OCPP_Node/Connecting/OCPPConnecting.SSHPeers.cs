@@ -84,7 +84,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         public override User_Id? DefaultSSHPeerUser
 
-            => User_Id.Parse(Node21.Id.ToString());
+            => Node21?.Id.ToString() is String id && User_Id.TryParse(id, out var userId)
+                   ? userId
+                   : null;
 
         #endregion
 

@@ -261,6 +261,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                 Is.All.EqualTo("NotAuthorized"));
                 });
 
+                // Authorization runs before OldAttributeValue (CAS): an unauthorized
+                // signer cannot probe a variable's current value via ValueChanged.
+                var casProbe = await testCSMS1!.SetVariables(
+                                         Destination:   SourceRouting.To(chargingStation1.Id),
+                                         VariableData:  [
+                                                            new SetVariableData(
+                                                                Component:          new Component(Name: "DNSClientController"),
+                                                                Variable:           new Variable (Name: "Servers"),
+                                                                AttributeValue:     "192.0.2.53",
+                                                                OldAttributeValue:  "wrong-guess"
+                                                            )
+                                                        ],
+                                         SignInfos:     [ keyPair.ToSignInfo1("configurator") ]
+                                     );
+
+                Assert.Multiple(() => {
+                    Assert.That(casProbe.SetVariableResults.Single().AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rejected));
+                    Assert.That(casProbe.SetVariableResults.Single().AttributeStatusInfo?.ReasonCode,  Is.EqualTo("NotAuthorized"));
+                });
+
             }
             finally
             {

@@ -810,16 +810,47 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                         CancellationToken  CancellationToken   = default)
         {
 
+            var displayName = $"{Name}{(Instance is not null ? $"({Instance})" : "")}";
+
+            if (Attributes?.Mutability == MutabilityTypes.ReadOnly)
+                return ValueSetterResponse.Rejected(
+                           Value,
+                           "ReadOnly",
+                           $"{displayName} is read-only!"
+                       );
+
+            if (AsyncValueSetter is null && ValueSetter is null)
+                return ValueSetterResponse.Rejected(
+                           Value,
+                           "UnsupportedRequest",
+                           $"{displayName} cannot be set!"
+                       );
+
+            if (OldValue is not null && ValueGetter is not null)
+            {
+
+                var currentValue = ValueGetter();
+
+                if (!String.Equals(currentValue ?? "", OldValue, StringComparison.Ordinal))
+                {
+
+                    var isSecret = Attributes?.Mutability == MutabilityTypes.WriteOnly || IsSecret;
+
+                    return ValueSetterResponse.Rejected(
+                               isSecret ? null : currentValue,
+                               "ValueChanged",
+                               isSecret
+                                   ? $"'{displayName}' does not match the expected value!"
+                                   : $"'{displayName}' is \"{currentValue ?? ""}\" now, not \"{OldValue}\"!"
+                           );
+
+                }
+
+            }
+
             var response = AsyncValueSetter is not null
                                ? await AsyncValueSetter(NewValue, OldValue, CancellationToken).ConfigureAwait(false)
-                               : ValueSetter?.Invoke(NewValue, OldValue)
-                                     ?? ValueSetterResponse.Rejected(
-                                            Value,
-                                            Attributes?.Mutability == MutabilityTypes.ReadOnly
-                                                ? "ReadOnly"
-                                                : "UnsupportedRequest",
-                                            $"{Name}{(Instance is not null ? $"({Instance})" : "")} cannot be set!"
-                                        );
+                               : ValueSetter!(NewValue, OldValue);
 
             if (response.Status == SetVariableStatus.Accepted ||
                 response.Status == SetVariableStatus.RebootRequired)

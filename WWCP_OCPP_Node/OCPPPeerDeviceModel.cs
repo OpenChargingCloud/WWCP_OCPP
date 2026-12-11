@@ -43,12 +43,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// </summary>
     /// <remarks>
     /// <para>
-    /// OCPP has no atomic SetVariables, and a peer is written one variable at a
-    /// time: its Url adds it - disabled, so that a peer written half is never
-    /// connected to -, and Enabled activates it once it is whole and tested.
-    /// A request with ACID or BASE is refused here: the peers are set one entry
-    /// at a time ("Safe and Secure Device Model Updates" would matter much for
-    /// them; section 4.4 of the paper).
+    /// With IndependentRequests, each entry is applied one at a time in request
+    /// order: a peer's Url adds it disabled, and Enabled activates it once it is
+    /// whole. With ACID, all entries of OCPPPeersController and OCPPPeerController
+    /// in the request are validated and applied as one atomic transaction in
+    /// dependency order (Url, Identity, credentials/version/profile, Kind/MayTakeOver,
+    /// Enabled, ConnectionMode, Role, Remove), persisted together or rolled back
+    /// completely. With BASE, each peer (and OCPPPeersController) is one atomic
+    /// transaction of its own.
     /// </para>
     /// <para>
     /// Who may write what is asked here, by the peer the request came from:
@@ -149,8 +151,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (PeerOf(Peer) is not PeerEntry peer)
                 return null;
 
-            var endpoint  = EndpointOf(peer);
-            var live      = node.LiveConnections().FirstOrDefault(connection => connection.Peer.Id == peer.Id);
+            var endpoint = EndpointOf(peer);
+
+            LiveConnection? Live()
+                => node.LiveConnections().FirstOrDefault(connection => connection.Peer.Id == peer.Id);
 
             return Variable.ToLowerInvariant() switch {
                        "url"                 => endpoint is not null ? WithoutLogin(endpoint.URL.ToString()) : "",
@@ -165,9 +169,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
                        "maytakeover"         => peer.MayTakeOver ? "true" : "false",
                        "connectionmode"      => node.Connections.IsPersistent(peer) ? "Persistent" : "OnDemand",
                        "remove"              => "false",
-                       "connected"           => live?.State?.Status == ConnectionStatus.Connected ? "true" : "false",
-                       "connectionid"        => live?.ConnectionId ?? "",
-                       "registrationstatus"  => (live is not null ? registrationOf?.Invoke(live.ConnectionId) : null) ?? "NotAsked",
+                       "connected"           => Live()?.State?.Status == ConnectionStatus.Connected ? "true" : "false",
+                       "connectionid"        => Live()?.ConnectionId ?? "",
+                       "registrationstatus"  => (Live() is LiveConnection live ? registrationOf?.Invoke(live.ConnectionId) : null) ?? "NotAsked",
                        "ondnschange"         => DNSChangeSettings.AsText(peer.DNSChanges.ModeFor(peer.Kind)),
                        "dnsmovespread"       => (peer.DNSChanges.MoveSpread ?? (UInt32) node.DNSPushMoveSpread.TotalSeconds).ToString(CultureInfo.InvariantCulture),
                        "dnsmovesettle"       => peer.DNSChanges.SettleOrDefault.ToString(CultureInfo.InvariantCulture),
@@ -210,52 +214,61 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         #endregion
 
+        #region BaseUnitOf(Component)
+
+        /// <summary>
+        /// What is set as one with BASE: each peer by itself (existing or newly
+        /// added in the same request), and OCPPPeersController by itself.
+        /// </summary>
+        /// <param name="Component">A component of this source.</param>
+        public Object BaseUnitOf(ComponentConfig Component)
+
+            => Component is OCPPPeerController peer
+                   ? "peer:" + peer.Peer.ToLowerInvariant()
+                   : "peers";
+
+        #endregion
+
         #region SetVariablesAsync(Entries, DataConsistencyModel, CancellationToken)
 
         /// <summary>
-        /// Set variables of the peers, one entry at a time, in the order of the
-        /// request.
+        /// Set variables of the peers: as one atomic transaction under ACID or
+        /// BASE (in dependency order, persisted together or rolled back
+        /// completely), or one entry at a time in request order under
+        /// IndependentRequests.
         /// </summary>
         public async Task<IReadOnlyList<SetVariableResult>> SetVariablesAsync(IReadOnlyList<SetVariableEntry>  Entries,
                                                                               DataConsistencyModel             DataConsistencyModel,
                                                                               CancellationToken                CancellationToken)
         {
 
-            var results = new List<SetVariableResult>(Entries.Count);
+            var atomic = DataConsistencyModel == DataConsistencyModel.ACID ||
+                         DataConsistencyModel == DataConsistencyModel.BASE;
 
-            if (DataConsistencyModel == DataConsistencyModel.ACID ||
-                DataConsistencyModel == DataConsistencyModel.BASE)
-            {
-
-                foreach (var entry in Entries)
-                    results.Add(Result(entry, SetVariableStatus.Rejected, "UnsupportedRequest",
-                                       $"{Component} is set one entry at a time: a peer is added disabled by its Url, and enabled once it is whole. " +
-                                       $"Send the request with the data consistency model IndependentRequests."));
-
-                return results;
-
-            }
-
-            await oneRequestAtATime.WaitAsync(CancellationToken);
+            await oneRequestAtATime.WaitAsync(CancellationToken).ConfigureAwait(false);
 
             try
             {
 
+                if (atomic)
+                    return SetVariablesAtomic(Entries);
+
+                var results = new List<SetVariableResult>(Entries.Count);
+
                 foreach (var entry in Entries)
                 {
 
-                    var sender  = SenderOf(entry.Request);
+                    var sender = SenderOf(entry.Request);
+
+                    if (!CheckOldAttributeValue(entry, out var casReason, out var casInfo))
+                    {
+                        results.Add(Result(entry, SetVariableStatus.Rejected, casReason, casInfo));
+                        continue;
+                    }
 
                     // OCPPPeersController: the limits of the requests of a sender.
                     if (entry.Component is OCPPPeersController)
                     {
-
-                        if (entry.Data.OldAttributeValue is String believedOfAll &&
-                            believedOfAll != (PeersValue(entry.Variable.Name) ?? ""))
-                        {
-                            results.Add(Result(entry, SetVariableStatus.Rejected, "ValueChanged", $"{nameof(OCPPPeersController)}.{entry.Variable.Name} is no longer '{believedOfAll}'."));
-                            continue;
-                        }
 
                         var (reasonOfAll, infoOfAll) = WritePeers(entry.Variable.Name, entry.Data.AttributeValue ?? "", sender);
 
@@ -267,22 +280,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     }
 
-                    var peer    = (entry.Component as OCPPPeerController)?.Peer ?? entry.Component.Instance ?? "";
-
-                    // Set only where it still is what the sender believes it to be.
-                    if (entry.Data.OldAttributeValue is String believed &&
-                        !(entry.Component is OCPPPeerController { IsNew: true }) &&
-                        believed != (PeerValue(peer, entry.Variable.Name) ?? ""))
-                    {
-                        results.Add(Result(entry, SetVariableStatus.Rejected, "ValueChanged", $"{Component}[{peer}].{entry.Variable.Name} is no longer '{believed}'."));
-                        continue;
-                    }
+                    var peer = (entry.Component as OCPPPeerController)?.Peer ?? entry.Component.Instance ?? "";
 
                     var (reason, info) = await Write(peer,
                                                      entry.Variable.Name,
                                                      entry.Data.AttributeValue ?? "",
                                                      sender,
-                                                     OCPPVersion.OCPP2_1);
+                                                     OCPPVersion.OCPP2_1).ConfigureAwait(false);
 
                     results.Add(reason is null
                                     ? Result(entry, SetVariableStatus.Accepted)
@@ -297,6 +301,233 @@ namespace cloud.charging.open.protocols.OCPP.Node
             {
                 oneRequestAtATime.Release();
             }
+
+        }
+
+        #endregion
+
+        #region (private) SetVariablesAtomic(Entries)
+
+        /// <summary>
+        /// Apply all given entries as one atomic ConnectionStore transaction in
+        /// semantic dependency order: either every entry succeeds and is
+        /// persisted together, or the failing entry is Rejected and every other
+        /// entry is Rolledback with nothing modified in memory or on disk.
+        /// </summary>
+        private IReadOnlyList<SetVariableResult> SetVariablesAtomic(IReadOnlyList<SetVariableEntry> Entries)
+        {
+
+            var results = new SetVariableResult?[Entries.Count];
+
+            #region Pre-flight: duplicate targets and Remove conflicts
+
+            var keys = new Dictionary<(Boolean IsPeers, String Peer, String Variable), List<Int32>>();
+
+            for (var i = 0; i < Entries.Count; i++)
+            {
+                var key = TargetKeyOf(Entries[i]);
+                if (!keys.TryGetValue(key, out var list))
+                    keys[key] = list = [];
+                list.Add(i);
+            }
+
+            foreach (var duplicate in keys.Values.Where(list => list.Count > 1))
+                foreach (var index in duplicate)
+                    results[index] = Result(Entries[index],
+                                            SetVariableStatus.Rejected,
+                                            "InvalidValue",
+                                            $"'{Where(Entries[index])}' is set more than once in this request!");
+
+            var removedPeers = new HashSet<String>(StringComparer.OrdinalIgnoreCase);
+
+            for (var i = 0; i < Entries.Count; i++)
+            {
+                if (Entries[i].Component is not OCPPPeersController &&
+                    Entries[i].Variable.Name.Equals("Remove", StringComparison.OrdinalIgnoreCase) &&
+                    (Entries[i].Data.AttributeValue ?? "").Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
+                {
+                    removedPeers.Add(PeerIdOf(Entries[i]));
+                }
+            }
+
+            foreach (var removedPeer in removedPeers)
+            {
+
+                var ofPeer = Enumerable.Range(0, Entries.Count).
+                                        Where(i => Entries[i].Component is not OCPPPeersController &&
+                                                   String.Equals(PeerIdOf(Entries[i]), removedPeer, StringComparison.OrdinalIgnoreCase)).
+                                        ToArray();
+
+                if (ofPeer.Length > 1)
+                {
+                    foreach (var index in ofPeer)
+                        results[index] ??= Result(Entries[index],
+                                                  SetVariableStatus.Rejected,
+                                                  "InvalidValue",
+                                                  $"'{Component}[{removedPeer}]' is taken away by Remove in the same change, and cannot be set as well!");
+                }
+
+            }
+
+            if (results.Any(result => result is not null))
+            {
+                for (var i = 0; i < Entries.Count; i++)
+                    results[i] ??= Result(Entries[i],
+                                          SetVariableStatus.Rolledback,
+                                          "Unspecified",
+                                          "Not set, because another entry of the same change could not be!");
+                return [.. results.Select(result => result!)];
+            }
+
+            #endregion
+
+            // Capture live connection and registration state BEFORE acquiring
+            // ConnectionStore.updateLock to avoid lock-order inversion with WWCPNode.
+            var connectedEndpoints = node.Connections.Connections.
+                                         Select(connection => connection.Id).
+                                         Where (node.IsConnectedNow).
+                                         ToHashSet(StringComparer.Ordinal);
+
+            var registeredPeers    = node.LiveConnections().
+                                         Where (connection => connection.State?.Status == ConnectionStatus.Connected &&
+                                                              registrationOf?.Invoke(connection.ConnectionId) is "Accepted").
+                                         Select(connection => connection.Peer.Id).
+                                         ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var moves              = Entries.Any(entry =>
+                                         entry.Component is not OCPPPeersController &&
+                                         ((entry.Variable.Name.Equals("Role", StringComparison.OrdinalIgnoreCase) &&
+                                           (entry.Data.AttributeValue ?? "").Trim().Equals("Primary", StringComparison.OrdinalIgnoreCase)) ||
+                                          (entry.Variable.Name.Equals("ConnectionMode", StringComparison.OrdinalIgnoreCase) &&
+                                           (entry.Data.AttributeValue ?? "").Trim().Equals("OnDemand", StringComparison.OrdinalIgnoreCase) &&
+                                           PeerOf(PeerIdOf(entry))?.Role == PeerRole.Primary)));
+
+            var pendingLogs        = new List<String>();
+            var abortedInAction    = false;
+
+            var committed = node.Connections.TryTransaction(
+                                () => {
+
+                                    #region 1. Snapshot sender roles & run Compare-and-Swap checks before any mutation
+
+                                    var writersBySender = new Dictionary<String, PeerEntry?>(StringComparer.Ordinal);
+
+                                    for (var i = 0; i < Entries.Count; i++)
+                                    {
+
+                                        if (SenderOf(Entries[i].Request) is String sender && !writersBySender.ContainsKey(sender))
+                                            writersBySender[sender] = WriterOf(sender)?.Copy();
+
+                                        if (!CheckOldAttributeValue(Entries[i], out var casReason, out var casInfo))
+                                            results[i] = Result(Entries[i], SetVariableStatus.Rejected, casReason, casInfo);
+
+                                    }
+
+                                    if (results.Any(result => result is not null))
+                                    {
+                                        for (var i = 0; i < Entries.Count; i++)
+                                            results[i] ??= Result(Entries[i],
+                                                                  SetVariableStatus.Rolledback,
+                                                                  "Unspecified",
+                                                                  "Not set, because another entry of the same change could not be!");
+                                        abortedInAction = true;
+                                        return false;
+                                    }
+
+                                    #endregion
+
+                                    #region 2. Apply every entry in semantic dependency order
+
+                                    var ordered = Enumerable.Range(0, Entries.Count).
+                                                             OrderBy(i => PriorityOf(Entries[i])).
+                                                             ThenBy (i => i).
+                                                             ToArray();
+
+                                    foreach (var index in ordered)
+                                    {
+
+                                        var entry          = Entries[index];
+                                        var sender         = SenderOf(entry.Request);
+                                        var writerSnapshot = sender is not null && writersBySender.TryGetValue(sender, out var w)
+                                                                 ? w
+                                                                 : null;
+
+                                        (String? ReasonCode, String? AdditionalInfo) outcome =
+                                            entry.Component is OCPPPeersController
+                                                ? WritePeersCore(entry.Variable.Name,
+                                                                 entry.Data.AttributeValue ?? "",
+                                                                 sender,
+                                                                 pendingLogs.Add,
+                                                                 HasWriterOverride: true,
+                                                                 WriterOverride:    writerSnapshot)
+                                                : WritePeerCore(PeerIdOf(entry),
+                                                                entry.Variable.Name,
+                                                                entry.Data.AttributeValue ?? "",
+                                                                sender,
+                                                                OCPPVersion.OCPP2_1,
+                                                                connectedEndpoints,
+                                                                registeredPeers,
+                                                                pendingLogs.Add,
+                                                                out _,
+                                                                HasWriterOverride: true,
+                                                                WriterOverride:    writerSnapshot);
+
+                                        if (outcome.ReasonCode is not null)
+                                        {
+
+                                            results[index] = Result(entry,
+                                                                    SetVariableStatus.Rejected,
+                                                                    outcome.ReasonCode,
+                                                                    outcome.AdditionalInfo);
+
+                                            var why = Where(entry);
+
+                                            for (var j = 0; j < Entries.Count; j++)
+                                                if (j != index)
+                                                    results[j] = Result(Entries[j],
+                                                                        SetVariableStatus.Rolledback,
+                                                                        "Unspecified",
+                                                                        $"Not set, because {why} of the same change could not be!");
+
+                                            abortedInAction = true;
+                                            return false;
+
+                                        }
+
+                                    }
+
+                                    #endregion
+
+                                    return true;
+
+                                },
+                                out var saveError,
+                                moves ? AfterTheResponse : null
+                            );
+
+            if (!committed)
+            {
+
+                if (abortedInAction)
+                    return [.. results.Select(result => result!)];
+
+                for (var i = 0; i < Entries.Count; i++)
+                    results[i] = Result(Entries[i],
+                                        SetVariableStatus.Rejected,
+                                        "InternalError",
+                                        $"The peers could not be saved, and nothing of the change was put into effect: {saveError}");
+
+                return [.. results.Select(result => result!)];
+
+            }
+
+            foreach (var sentence in pendingLogs)
+                log?.Invoke(sentence);
+
+            for (var i = 0; i < Entries.Count; i++)
+                results[i] = Result(Entries[i], SetVariableStatus.Accepted);
+
+            return [.. results.Select(result => result!)];
 
         }
 
@@ -422,6 +653,15 @@ namespace cloud.charging.open.protocols.OCPP.Node
         internal (String? ReasonCode, String? AdditionalInfo) WritePeers(String   Variable,
                                                                          String   Value,
                                                                          String?  Sender)
+
+            => WritePeersCore(Variable, Value, Sender, sentence => log?.Invoke(sentence));
+
+        private (String? ReasonCode, String? AdditionalInfo) WritePeersCore(String           Variable,
+                                                                            String           Value,
+                                                                            String?          Sender,
+                                                                            Action<String>?  Log,
+                                                                            Boolean          HasWriterOverride   = false,
+                                                                            PeerEntry?       WriterOverride      = null)
         {
 
             var where = $"{nameof(OCPPPeersController)}.{Variable}";
@@ -429,7 +669,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             if (!OCPPPeersController.TryCheck(Variable, Value, out var refusal))
                 return (refusal.ReasonCode, refusal.AdditionalInfo);
 
-            var writer = WriterOf(Sender);
+            var writer = HasWriterOverride ? WriterOverride : WriterOf(Sender);
 
             if (Sender is not null && writer is null)
                 return ("SecurityError", $"'{Sender}' is no peer of this node, and writes nothing of its peers.");
@@ -447,7 +687,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                 out var error))
                 return ("InvalidValue", $"{where}: {error}");
 
-            log?.Invoke($"{where} is {perMinute} now, as {(writer is not null ? $"peer '{writer.Id}'" : "this node")} wrote over OCPP.");
+            Log?.Invoke($"{where} is {perMinute} now, as {(writer is not null ? $"peer '{writer.Id}'" : "this node")} wrote over OCPP.");
             return (null, null);
 
         }
@@ -473,8 +713,53 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                OCPPVersion     Version)
         {
 
-            var variable  = Variable.ToLowerInvariant();
-            var where     = $"{Component}[{Peer}].{Variable}";
+            var result = WritePeerCore(Peer,
+                                       Variable,
+                                       Value,
+                                       Sender,
+                                       Version,
+                                       null,
+                                       null,
+                                       sentence => log?.Invoke(sentence),
+                                       out var deferredChange);
+
+            if (deferredChange is not null)
+            {
+                var error = await LaterWhereItMoves(true, deferredChange).ConfigureAwait(false);
+                return error is null
+                           ? (null, null)
+                           : ("InvalidValue", $"{Component}[{Peer}].{Variable}: {error}");
+            }
+
+            return result;
+
+        }
+
+        /// <summary>
+        /// Write one variable of one peer synchronously. When
+        /// <paramref name="ConnectedEndpoints"/> is provided (running inside a
+        /// <see cref="ConnectionStore.TryTransaction"/>), moving changes execute
+        /// immediately inside the transaction and live state is read from the
+        /// pre-captured snapshots instead of calling back into WWCPNode.
+        /// </summary>
+        private (String? ReasonCode, String? AdditionalInfo) WritePeerCore(String                  Peer,
+                                                                           String                  Variable,
+                                                                           String                  Value,
+                                                                           String?                 Sender,
+                                                                           OCPPVersion             Version,
+                                                                           IReadOnlySet<String>?   ConnectedEndpoints,
+                                                                           IReadOnlySet<String>?   RegisteredPeers,
+                                                                           Action<String>?         Log,
+                                                                           out Func<String?>?      DeferredChange,
+                                                                           Boolean                 HasWriterOverride   = false,
+                                                                           PeerEntry?              WriterOverride      = null)
+        {
+
+            DeferredChange = null;
+
+            var inTransaction = ConnectedEndpoints is not null;
+            var variable      = Variable.ToLowerInvariant();
+            var where         = $"{Component}[{Peer}].{Variable}";
 
             if (!OCPPPeerController.TryCheck(Peer, Variable, Value, out var refusal))
                 return (refusal.ReasonCode, refusal.AdditionalInfo);
@@ -483,7 +768,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 return ("ReadOnly", $"{where} is read-only.");
 
             var peer    = PeerOf(Peer);
-            var writer  = WriterOf(Sender);
+            var writer  = HasWriterOverride ? WriterOverride : WriterOf(Sender);
 
             #region Who may write it
 
@@ -532,7 +817,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                  out var error))
                     return ("InvalidValue", $"{where}: {error}");
 
-                log?.Invoke($"Peer '{Peer}' was added over OCPP by {asked}: {WithoutLogin(url.ToString())}, a Successor, not enabled yet.");
+                Log?.Invoke($"Peer '{Peer}' was added over OCPP by {asked}: {WithoutLogin(url.ToString())}, a Successor, not enabled yet.");
                 return (null, null);
 
             }
@@ -546,8 +831,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // by an explicit command only. Another way to the same back end is
             // another peer, migrated to as any other ("CSMS Migration with EVQI
             // Transport Extensions", section 3.5). Not connected, it may be changed.
+            var isConnected = ConnectedEndpoints is not null
+                                  ? peer.EndpointIds.Any(ConnectedEndpoints.Contains)
+                                  : peer.EndpointIds.Any(node.IsConnectedNow);
+
             if (variable is "url" or "identity" or "basicauthpassword" or "hostkeypins" or "ocppversion" or "securityprofile" &&
-                peer.EndpointIds.Any(node.IsConnectedNow))
+                isConnected)
                 return ("ReadOnly", $"{where} is read-only while peer '{peer.Id}' is connected: how a peer is reached is not changed under a connection. " +
                                     $"Write a new peer, test it, enable it, and migrate to it - or close this connection first.");
 
@@ -567,7 +856,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!URL.TryParse(WithLogin(Value.Trim(), login), out var url))
                         return ("InvalidValue", $"{where}: '{Value}' is no URL.");
 
-                    return Said(UpdateEndpoint(endpoint, url, endpoint.AuthenticationId, null), $"The Url of peer '{Peer}' was written over OCPP by {asked}.");
+                    return Said(UpdateEndpoint(endpoint, url, endpoint.AuthenticationId, null), $"The Url of peer '{Peer}' was written over OCPP by {asked}.", Log);
 
                 }
 
@@ -583,11 +872,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         return ("InvalidValue", $"{where}: '{identity}' makes no URL.");
 
                     // The credentials sign in as it as well.
-                    if (endpoint.AuthenticationId is String authenticationId && identity.Length > 0 &&
-                        !node.Connections.TryUpdateBasicAuthentication(authenticationId, User_Id.Parse(identity), null, null, out var authError))
-                        return ("InvalidValue", $"{where}: {authError}");
+                    if (endpoint.AuthenticationId is String authenticationId && identity.Length > 0)
+                    {
+                        var authDescription = node.Connections.Authentications.FirstOrDefault(a => a.Id == authenticationId)?.Description
+                                              ?? I18NString.Create($"Peer '{Peer}', written over OCPP");
 
-                    return Said(UpdateEndpoint(endpoint, url, endpoint.AuthenticationId, null), $"The identity towards peer '{Peer}' was written over OCPP by {asked}.");
+                        if (!node.Connections.TryUpdateBasicAuthentication(authenticationId, User_Id.Parse(identity), null, authDescription, out var authError))
+                            return ("InvalidValue", $"{where}: {authError}");
+                    }
+
+                    return Said(UpdateEndpoint(endpoint, url, endpoint.AuthenticationId, null), $"The identity towards peer '{Peer}' was written over OCPP by {asked}.", Log);
 
                 }
 
@@ -597,11 +891,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (endpoint is null)
                         return ("NotFound", $"Peer '{Peer}' has no endpoint.");
 
-                    var login = endpoint.URL.Login ?? User_Id.Parse(node.FileTransferIdentity);
+                    var login = endpoint.URL.Login ??
+                                (User_Id.TryParse(node.FileTransferIdentity, out var fileId) ? fileId : (User_Id?) null) ??
+                                User_Id.TryParse(Peer);
+
+                    if (!login.HasValue)
+                        return ("InvalidValue", $"{where}: set Identity before BasicAuthPassword.");
 
                     if (endpoint.AuthenticationId is String authenticationId)
                     {
-                        if (!node.Connections.TryUpdateBasicAuthentication(authenticationId, login, Value, null, out var authError))
+                        var authDescription = node.Connections.Authentications.FirstOrDefault(a => a.Id == authenticationId)?.Description
+                                              ?? I18NString.Create($"Peer '{Peer}', written over OCPP");
+
+                        if (!node.Connections.TryUpdateBasicAuthentication(authenticationId, login, Value, authDescription, out var authError))
                             return ("InvalidValue", $"{where}: {authError}");
                     }
 
@@ -619,7 +921,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                     }
 
-                    log?.Invoke($"The password towards peer '{Peer}' was written over OCPP by {asked}.");
+                    Log?.Invoke($"The password towards peer '{Peer}' was written over OCPP by {asked}.");
                     return (null, null);
 
                 }
@@ -631,7 +933,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         return ("NotFound", $"Peer '{Peer}' has no endpoint.");
 
                     return Said(UpdateEndpoint(endpoint, endpoint.URL, endpoint.AuthenticationId, null, Value.Trim()),
-                                $"The host keys of peer '{Peer}' were written over OCPP by {asked}.");
+                                $"The host keys of peer '{Peer}' were written over OCPP by {asked}.",
+                                Log);
 
                 }
 
@@ -658,7 +961,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     var version = Value.Trim().Equals("OCPP16", StringComparison.OrdinalIgnoreCase) ? OCPPVersion.OCPP1_6 : OCPPVersion.OCPP2_1;
 
                     return Said(UpdateEndpoint(endpoint, endpoint.URL, endpoint.AuthenticationId, ConnectionEntry.AsText(version)),
-                                $"Peer '{Peer}' speaks {ConnectionEntry.AsText(version)} now, as {asked} wrote over OCPP.");
+                                $"Peer '{Peer}' speaks {ConnectionEntry.AsText(version)} now, as {asked} wrote over OCPP.",
+                                Log);
 
                 }
 
@@ -669,10 +973,22 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 case "role":
                 {
 
-                    // Making another one the primary hangs up and connects anew the
-                    // connection the request came over: once its response is on its way.
-                    var error = await LaterWhereItMoves(Value.Trim().Equals("Primary", StringComparison.OrdinalIgnoreCase),
-                                                        () => node.Connections.TryUpdatePeer(peer.Id, null, null, Value.Trim(), null, null, out var why) ? null : why);
+                    var roleValue = Value.Trim();
+
+                    String? ChangeRole()
+                        => node.Connections.TryUpdatePeer(peer.Id, null, null, roleValue, null, null, out var why) ? null : why;
+
+                    // Outside a transaction, making another peer the primary defers
+                    // the mutation so the response can leave the wire first; inside
+                    // TryTransaction, the mutation commits synchronously and only
+                    // OnConnectionsChanged is delayed by AfterTheResponse.
+                    if (!inTransaction && roleValue.Equals("Primary", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DeferredChange = ChangeRole;
+                        return (null, null);
+                    }
+
+                    var error = ChangeRole();
 
                     return error is null
                                ? (null, null)
@@ -697,7 +1013,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!node.Connections.TrySetPeerEnabled(peer.Id, enabled, out var error))
                         return ("InvalidValue", $"{where}: {error}");
 
-                    log?.Invoke($"Peer '{Peer}' was {(enabled ? "enabled" : "disabled")} over OCPP by {asked}.");
+                    Log?.Invoke($"Peer '{Peer}' was {(enabled ? "enabled" : "disabled")} over OCPP by {asked}.");
                     return (null, null);
 
                 }
@@ -710,7 +1026,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!node.Connections.TrySetMayTakeOver(peer.Id, mayTakeOver, out var error))
                         return ("InvalidValue", $"{where}: {error}");
 
-                    log?.Invoke($"Peer '{Peer}' {(mayTakeOver ? "may" : "may not")} take over now, as {asked} wrote over OCPP.");
+                    Log?.Invoke($"Peer '{Peer}' {(mayTakeOver ? "may" : "may not")} take over now, as {asked} wrote over OCPP.");
                     return (null, null);
 
                 }
@@ -733,30 +1049,37 @@ namespace cloud.charging.open.protocols.OCPP.Node
                         if (!writer.MayTakeOver)
                             return ("TakeOverNotAllowed", $"{where}: '{writer.Id}' may not take over: the primary said so with {Component}[{writer.Id}].MayTakeOver.");
 
-                        if (node.LiveConnections().FirstOrDefault(connection => connection.Peer.Id == writer.Id) is not LiveConnection itsConnection ||
-                            itsConnection.State?.Status != ConnectionStatus.Connected ||
-                            registrationOf?.Invoke(itsConnection.ConnectionId) is not "Accepted")
-                        {
+                        var isRegistered = RegisteredPeers is not null
+                                               ? RegisteredPeers.Contains(writer.Id)
+                                               : node.LiveConnections().FirstOrDefault(connection => connection.Peer.Id == writer.Id) is LiveConnection itsConnection &&
+                                                 itsConnection.State?.Status == ConnectionStatus.Connected &&
+                                                 registrationOf?.Invoke(itsConnection.ConnectionId) is "Accepted";
+
+                        if (!isRegistered)
                             return ("NotRegistered", $"{where}: '{writer.Id}' takes over once it is connected and has accepted the BootNotification of this node.");
-                        }
 
                     }
 
-                    // A switchover connects anew the lines whose names change - the
-                    // one this request came over among them -: once the response is
-                    // on its way. Every check that can refuse it was made above.
-                    var error = await LaterWhereItMoves(takesOver,
-                                                        () => {
+                    String? ChangeMode()
+                    {
 
-                                                            if (!node.Connections.TrySetConnectionMode(peer.Id, persistent, writer?.Id, out var why, out var switchover))
-                                                                return why;
+                        if (!node.Connections.TrySetConnectionMode(peer.Id, persistent, writer?.Id, out var why, out var switchover))
+                            return why;
 
-                                                            log?.Invoke($"Peer '{Peer}' is connected to {(persistent ? "always" : "on demand")} now, as {asked} wrote over OCPP" +
-                                                                        (switchover is not null ? $". {switchover}" : "."));
+                        Log?.Invoke($"Peer '{Peer}' is connected to {(persistent ? "always" : "on demand")} now, as {asked} wrote over OCPP" +
+                                    (switchover is not null ? $". {switchover}" : "."));
 
-                                                            return null;
+                        return null;
 
-                                                        });
+                    }
+
+                    if (!inTransaction && takesOver)
+                    {
+                        DeferredChange = ChangeMode;
+                        return (null, null);
+                    }
+
+                    var error = ChangeMode();
 
                     return error is null
                                ? (null, null)
@@ -814,7 +1137,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!node.Connections.TrySetDNSChanges(peer.Id, settings, out var error))
                         return ("InvalidValue", $"{where}: {error}");
 
-                    log?.Invoke($"How peer '{Peer}' follows DNS changes was written over OCPP by {asked}: {Variable} = '{text}'.");
+                    Log?.Invoke($"How peer '{Peer}' follows DNS changes was written over OCPP by {asked}: {Variable} = '{text}'.");
                     return (null, null);
 
                 }
@@ -830,7 +1153,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     if (!node.Connections.TryRemovePeer(peer.Id, out var error))
                         return ("InvalidValue", $"{where}: {error}");
 
-                    log?.Invoke($"Peer '{Peer}' was taken away over OCPP by {asked}.");
+                    Log?.Invoke($"Peer '{Peer}' was taken away over OCPP by {asked}.");
                     return (null, null);
 
                 }
@@ -910,14 +1233,139 @@ namespace cloud.charging.open.protocols.OCPP.Node
                    ? null
                    : error;
 
-        private (String?, String?) Said(String? Error, String Sentence)
+        private static (String?, String?) Said(String?          Error,
+                                               String           Sentence,
+                                               Action<String>?  Log)
         {
 
             if (Error is not null)
                 return ("InvalidValue", Error);
 
-            log?.Invoke(Sentence);
+            Log?.Invoke(Sentence);
             return (null, null);
+
+        }
+
+        private Boolean CheckOldAttributeValue(SetVariableEntry  Entry,
+                                               out String?       ReasonCode,
+                                               out String?       AdditionalInfo)
+        {
+
+            ReasonCode     = null;
+            AdditionalInfo = null;
+
+            if (Entry.Data.OldAttributeValue is not String believed)
+                return true;
+
+            if (Entry.Component is OCPPPeersController)
+            {
+
+                if (believed != (PeersValue(Entry.Variable.Name) ?? ""))
+                {
+                    ReasonCode     = "ValueChanged";
+                    AdditionalInfo = $"{nameof(OCPPPeersController)}.{Entry.Variable.Name} is no longer '{believed}'.";
+                    return false;
+                }
+
+                return true;
+
+            }
+
+            var peer = PeerIdOf(Entry);
+
+            if (Entry.Component is OCPPPeerController { IsNew: true })
+            {
+
+                if (believed.Length > 0)
+                {
+                    ReasonCode     = "ValueChanged";
+                    AdditionalInfo = $"{Component}[{peer}].{Entry.Variable.Name} is new, not '{believed}'.";
+                    return false;
+                }
+
+                return true;
+
+            }
+
+            if (Entry.Variable.Name.Equals("BasicAuthPassword", StringComparison.OrdinalIgnoreCase))
+            {
+
+                if (believed != ActualPasswordOf(peer))
+                {
+                    ReasonCode     = "ValueChanged";
+                    AdditionalInfo = $"{Component}[{peer}].{Entry.Variable.Name} does not match the expected value.";
+                    return false;
+                }
+
+                return true;
+
+            }
+
+            if (believed != (PeerValue(peer, Entry.Variable.Name) ?? ""))
+            {
+                ReasonCode     = "ValueChanged";
+                AdditionalInfo = $"{Component}[{peer}].{Entry.Variable.Name} is no longer '{believed}'.";
+                return false;
+            }
+
+            return true;
+
+        }
+
+        private String ActualPasswordOf(String Peer)
+        {
+
+            if (PeerOf(Peer) is not PeerEntry peer ||
+                EndpointOf(peer) is not ConnectionEntry endpoint ||
+                endpoint.AuthenticationId is not String authId)
+            {
+                return "";
+            }
+
+            return node.Connections.Authentications.
+                       FirstOrDefault(auth => auth.Id == authId)?.Password ?? "";
+
+        }
+
+        private static String PeerIdOf(SetVariableEntry Entry)
+
+            => (Entry.Component as OCPPPeerController)?.Peer ?? Entry.Component.Instance ?? "";
+
+        private static (Boolean IsPeers, String Peer, String Variable) TargetKeyOf(SetVariableEntry Entry)
+
+            => Entry.Component is OCPPPeersController
+                   ? (true,  "",                                   Entry.Variable.Name.ToLowerInvariant())
+                   : (false, PeerIdOf(Entry).ToLowerInvariant(),   Entry.Variable.Name.ToLowerInvariant());
+
+        private static String Where(SetVariableEntry Entry)
+
+            => Entry.Component is OCPPPeersController
+                   ? $"{nameof(OCPPPeersController)}.{Entry.Variable.Name}"
+                   : $"{Component}[{PeerIdOf(Entry)}].{Entry.Variable.Name}";
+
+        private static Int32 PriorityOf(SetVariableEntry Entry)
+        {
+
+            if (Entry.Component is OCPPPeersController)
+                return 0;
+
+            var value = (Entry.Data.AttributeValue ?? "").Trim();
+
+            return Entry.Variable.Name.ToLowerInvariant() switch {
+                       "url"               => 1,
+                       "identity"          => 2,
+                       "basicauthpassword" => 3,
+                       "hostkeypins"       => 3,
+                       "ocppversion"       => 3,
+                       "securityprofile"   => 3,
+                       "kind"              => 4,
+                       "maytakeover"       => 4,
+                       "enabled"           => value.Equals("true",       StringComparison.OrdinalIgnoreCase) ? 5 : 10,
+                       "connectionmode"    => value.Equals("Persistent", StringComparison.OrdinalIgnoreCase) ? 6 : 8,
+                       "role"              => value.Equals("Primary",    StringComparison.OrdinalIgnoreCase) ? 7 : 9,
+                       "remove"            => 11,
+                       _                   => 12
+                   };
 
         }
 

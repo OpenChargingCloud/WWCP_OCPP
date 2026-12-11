@@ -501,6 +501,350 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Connections
 
         #endregion
 
+        #region (private) SetVariablesAsync(Model, Store, DataConsistencyModel, Sender, Entries)
+
+        private static async Task<IReadOnlyList<SetVariableResult>> SetVariablesAsync(OCPPPeerDeviceModel                   Model,
+                                                                                      ConnectionStore                       Store,
+                                                                                      DataConsistencyModel?                 DataConsistencyModel,
+                                                                                      String?                               Sender,
+                                                                                      params SetVariableData[]              Entries)
+        {
+
+            var request = new cloud.charging.open.protocols.OCPPv2_1.CSMS.SetVariablesRequest(
+                              Destination:           SourceRouting.To(NetworkingNode_Id.Parse("node01")),
+                              VariableData:          Entries,
+                              DataConsistencyModel:  DataConsistencyModel,
+                              NetworkPath:           Sender is not null
+                                                         ? NetworkPath.From(NetworkingNode_Id.Parse(Sender))
+                                                         : null
+                          );
+
+            IEnumerable<ComponentConfig> Lookup(String Name, EVSE? EVSE)
+            {
+
+                if (EVSE is not null)
+                    return [];
+
+                if (String.Equals(Name, nameof(OCPPPeersController), StringComparison.OrdinalIgnoreCase))
+                    return [ new OCPPPeersController(Model) ];
+
+                if (String.Equals(Name, nameof(OCPPPeerController), StringComparison.OrdinalIgnoreCase))
+                    return [.. Model.PeerIds.Select(id => new OCPPPeerController(Model, id)) ];
+
+                return [];
+
+            }
+
+            return await DeviceModel.SetVariablesAsync(request, Lookup, default, Model.NewInstance);
+
+        }
+
+        private static SetVariableData Entry(String   Peer,
+                                             String   Variable,
+                                             String   Value,
+                                             String?  OldValue   = null)
+
+            => new (Component:          new Component(nameof(OCPPPeerController), Peer),
+                    Variable:           new Variable (Variable),
+                    AttributeValue:     Value,
+                    OldAttributeValue:  OldValue);
+
+        #endregion
+
+
+        #region ACID_CreatesAnEnabledPeerWithCredentialsInAnyOrder_AsOneChange()
+
+        /// <summary>
+        /// With ACID, a new peer is created enabled with its identity, password,
+        /// version and security profile in one request, regardless of array
+        /// order: persisted together, announced once, and kept across reload.
+        /// </summary>
+        [Test]
+        public async Task ACID_CreatesAnEnabledPeerWithCredentialsInAnyOrder_AsOneChange()
+        {
+
+            var (node, store, model, primary, _, _) = Peers();
+
+            await using var _node = node;
+
+            var notifications = 0;
+            store.OnConnectionsChanged += () => Interlocked.Increment(ref notifications);
+
+            var results = await SetVariablesAsync(
+                                    model,
+                                    store,
+                                    DataConsistencyModel.ACID,
+                                    $"connection-{primary}",
+                                    Entry("csms-new", "Enabled",           "true"),
+                                    Entry("csms-new", "BasicAuthPassword", "super-secret-password-42"),
+                                    Entry("csms-new", "Identity",          "cs-001"),
+                                    Entry("csms-new", "SecurityProfile",   "2"),
+                                    Entry("csms-new", "OCPPVersion",       "OCPP21"),
+                                    Entry("csms-new", "Url",               "wss://new.example.com/ocpp/cs-001")
+                                );
+
+            await Task.Delay(50);
+
+            var peer      = store.Peers.FirstOrDefault(p => p.Id == "csms-new");
+            var endpoint  = peer is not null ? store.Connections.FirstOrDefault(c => c.Id == peer.EndpointIds[0]) : null;
+            var auth      = endpoint?.AuthenticationId is String authId
+                                ? store.Authentications.FirstOrDefault(a => a.Id == authId)
+                                : null;
+
+            Assert.Multiple(() => {
+
+                Assert.That(results.Select(r => r.AttributeStatus), Is.All.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(notifications,                          Is.EqualTo(1), "committed as one change");
+
+                Assert.That(peer,                                   Is.Not.Null);
+                Assert.That(peer!.Enabled,                          Is.True);
+                Assert.That(peer.Role,                              Is.EqualTo(PeerRole.Successor));
+                Assert.That(model.PeerValue("csms-new", "Url"),     Is.EqualTo("wss://new.example.com/ocpp/cs-001"));
+                Assert.That(model.PeerValue("csms-new", "Identity"), Is.EqualTo("cs-001"));
+                Assert.That(auth,                                   Is.Not.Null);
+                Assert.That(auth!.Login?.ToString(),                Is.EqualTo("cs-001"));
+                Assert.That(auth.Password,                          Is.EqualTo("super-secret-password-42"));
+
+            });
+
+            var reloaded = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            Assert.Multiple(() => {
+                Assert.That(reloaded.Peers.Any(p => p.Id == "csms-new" && p.Enabled),                      Is.True);
+                Assert.That(reloaded.Authentications.Any(a => a.Password == "super-secret-password-42"),   Is.True);
+            });
+
+        }
+
+        #endregion
+
+        #region ACID_RollsBackPeerAndCredentialsCompletelyWhenOneEntryFails()
+
+        /// <summary>
+        /// When one entry of an ACID peer creation fails (SecurityProfile 2 on
+        /// a ws:// URL), the failing entry is Rejected, every sibling is
+        /// Rolledback, no peer or authentication entry is left behind, and no
+        /// OnConnectionsChanged notification is fired.
+        /// </summary>
+        [Test]
+        public async Task ACID_RollsBackPeerAndCredentialsCompletelyWhenOneEntryFails()
+        {
+
+            var (node, store, model, primary, _, _) = Peers();
+
+            await using var _node = node;
+
+            var peersBefore   = store.Peers.Count;
+            var authsBefore   = store.Authentications.Count;
+            var notifications = 0;
+
+            store.OnConnectionsChanged += () => Interlocked.Increment(ref notifications);
+
+            var results = await SetVariablesAsync(
+                                    model,
+                                    store,
+                                    DataConsistencyModel.ACID,
+                                    $"connection-{primary}",
+                                    Entry("csms-bad", "Url",               "ws://127.0.0.1:9000/ocpp"),
+                                    Entry("csms-bad", "Identity",          "cs-001"),
+                                    Entry("csms-bad", "BasicAuthPassword", "orphan-secret-123456"),
+                                    Entry("csms-bad", "SecurityProfile",   "2"),
+                                    Entry("csms-bad", "Enabled",           "true")
+                                );
+
+            await Task.Delay(50);
+
+            Assert.Multiple(() => {
+
+                Assert.That(results[0].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rolledback));
+                Assert.That(results[1].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rolledback));
+                Assert.That(results[2].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rolledback));
+                Assert.That(results[3].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(results[3].AttributeStatusInfo?.ReasonCode,  Is.EqualTo("InvalidValue"));
+                Assert.That(results[4].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rolledback));
+
+                Assert.That(store.Peers.Count,                           Is.EqualTo(peersBefore));
+                Assert.That(store.Authentications.Count,                 Is.EqualTo(authsBefore), "no orphan credentials left behind");
+                Assert.That(notifications,                               Is.EqualTo(0), "rolled back transaction announces nothing");
+
+            });
+
+            var reloaded = new ConnectionStore(Path.Combine(directory, ConnectionStore.DefaultDirectoryName), Rules: OCPPConnecting.Rules);
+
+            Assert.Multiple(() => {
+                Assert.That(reloaded.Peers.Any(p => p.Id == "csms-bad"),                                 Is.False);
+                Assert.That(reloaded.Authentications.Any(a => a.Password == "orphan-secret-123456"),     Is.False);
+            });
+
+        }
+
+        #endregion
+
+        #region ACID_RotatesUrlAndCredentialsWithCAS_AndRedactsPassword()
+
+        /// <summary>
+        /// Rotating a disconnected peer's URL and password atomically with
+        /// OldAttributeValue rejects a wrong password guess with ValueChanged
+        /// without leaking the current password, rolls back the URL, and
+        /// commits both together once the expected password matches.
+        /// </summary>
+        [Test]
+        public async Task ACID_RotatesUrlAndCredentialsWithCAS_AndRedactsPassword()
+        {
+
+            var (node, store, model, primary, _, _) = Peers();
+
+            await using var _node = node;
+
+            var created = await SetVariablesAsync(
+                                    model,
+                                    store,
+                                    DataConsistencyModel.ACID,
+                                    $"connection-{primary}",
+                                    Entry("csms-rot", "Url",               "wss://old.example.com/ocpp/cs-01"),
+                                    Entry("csms-rot", "Identity",          "cs-01"),
+                                    Entry("csms-rot", "BasicAuthPassword", "old-secret-password-1234")
+                                );
+
+            Assert.That(created.Select(r => r.AttributeStatus), Is.All.EqualTo(SetVariableStatus.Accepted));
+
+            var wrongCas = await SetVariablesAsync(
+                                     model,
+                                     store,
+                                     DataConsistencyModel.ACID,
+                                     $"connection-{primary}",
+                                     Entry("csms-rot", "Url",               "wss://new.example.com/ocpp/cs-01", OldValue: "wss://old.example.com/ocpp/cs-01"),
+                                     Entry("csms-rot", "BasicAuthPassword", "new-secret-password-5678",         OldValue: "wrong-guess")
+                                 );
+
+            Assert.Multiple(() => {
+                Assert.That(wrongCas[0].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Rolledback));
+                Assert.That(wrongCas[1].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(wrongCas[1].AttributeStatusInfo?.ReasonCode,      Is.EqualTo("ValueChanged"));
+                Assert.That(wrongCas[1].AttributeStatusInfo?.AdditionalInfo,  Does.Not.Contain("old-secret-password-1234"));
+                Assert.That(model.PeerValue("csms-rot", "Url"),               Is.EqualTo("wss://old.example.com/ocpp/cs-01"));
+            });
+
+            var rightCas = await SetVariablesAsync(
+                                     model,
+                                     store,
+                                     DataConsistencyModel.ACID,
+                                     $"connection-{primary}",
+                                     Entry("csms-rot", "Url",               "wss://new.example.com/ocpp/cs-01", OldValue: "wss://old.example.com/ocpp/cs-01"),
+                                     Entry("csms-rot", "BasicAuthPassword", "new-secret-password-5678",         OldValue: "old-secret-password-1234")
+                                 );
+
+            var endpoint = store.Connections.First(c => c.Id == store.Peers.First(p => p.Id == "csms-rot").EndpointIds[0]);
+            var auth     = store.Authentications.First(a => a.Id == endpoint.AuthenticationId);
+
+            Assert.Multiple(() => {
+                Assert.That(rightCas.Select(r => r.AttributeStatus),  Is.All.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(model.PeerValue("csms-rot", "Url"),       Is.EqualTo("wss://new.example.com/ocpp/cs-01"));
+                Assert.That(auth.Password,                            Is.EqualTo("new-secret-password-5678"));
+            });
+
+        }
+
+        #endregion
+
+        #region ACID_PromotesNewPrimaryAndRemovesOldPrimaryInOneRequest()
+
+        /// <summary>
+        /// Dependency ordering inside ACID promotes the successor to Primary
+        /// before removing the former primary, even when Remove comes first in
+        /// the request; removing and editing the same peer in one ACID change
+        /// is rejected.
+        /// </summary>
+        [Test]
+        public async Task ACID_PromotesNewPrimaryAndRemovesOldPrimaryInOneRequest()
+        {
+
+            var (node, store, model, primary, _, heir) = Peers();
+
+            await using var _node = node;
+
+            var primaryId = store.PeerOf(primary)!.Id;
+            var heirId    = store.PeerOf(heir)!.Id;
+
+            var conflicting = await SetVariablesAsync(
+                                        model,
+                                        store,
+                                        DataConsistencyModel.ACID,
+                                        $"connection-{primary}",
+                                        Entry(heirId, "Remove",  "true"),
+                                        Entry(heirId, "Enabled", "false")
+                                    );
+
+            Assert.Multiple(() => {
+                Assert.That(conflicting.Select(r => r.AttributeStatus),                  Is.All.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(conflicting.Select(r => r.AttributeStatusInfo?.ReasonCode),  Is.All.EqualTo("InvalidValue"));
+                Assert.That(store.Peers.Any(p => p.Id == heirId),                        Is.True);
+            });
+
+            var handover = await SetVariablesAsync(
+                                     model,
+                                     store,
+                                     DataConsistencyModel.ACID,
+                                     $"connection-{primary}",
+                                     Entry(primaryId, "Remove", "true"),
+                                     Entry(heirId,    "Role",   "Primary")
+                                 );
+
+            Assert.Multiple(() => {
+                Assert.That(handover.Select(r => r.AttributeStatus),             Is.All.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(store.Peers.Any(p => p.Id == primaryId),             Is.False);
+                Assert.That(store.Peers.First(p => p.Id == heirId).Role,         Is.EqualTo(PeerRole.Primary));
+            });
+
+        }
+
+        #endregion
+
+        #region BASE_AppliesEachPeerAsItsOwnAtomicUnit()
+
+        /// <summary>
+        /// With BASE, each peer is its own atomic unit: one new peer with valid
+        /// credentials is committed enabled while another peer with an invalid
+        /// security profile is rolled back without affecting the first.
+        /// </summary>
+        [Test]
+        public async Task BASE_AppliesEachPeerAsItsOwnAtomicUnit()
+        {
+
+            var (node, store, model, primary, _, _) = Peers();
+
+            await using var _node = node;
+
+            var results = await SetVariablesAsync(
+                                    model,
+                                    store,
+                                    DataConsistencyModel.BASE,
+                                    $"connection-{primary}",
+                                    Entry("csms-good", "Enabled",           "true"),
+                                    Entry("csms-good", "Url",               "wss://good.example.com/ocpp/cs-01"),
+                                    Entry("csms-good", "BasicAuthPassword", "good-secret-password-999"),
+                                    Entry("csms-bad",  "Url",               "ws://127.0.0.1:9001/ocpp"),
+                                    Entry("csms-bad",  "SecurityProfile",   "3")
+                                );
+
+            Assert.Multiple(() => {
+
+                Assert.That(results[0].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(results[1].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(results[2].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(results[3].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rolledback));
+                Assert.That(results[4].AttributeStatus,                  Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(results[4].AttributeStatusInfo?.ReasonCode,  Is.EqualTo("InvalidValue"));
+
+                Assert.That(store.Peers.Any(p => p.Id == "csms-good" && p.Enabled), Is.True);
+                Assert.That(store.Peers.Any(p => p.Id == "csms-bad"),               Is.False);
+
+            });
+
+        }
+
+        #endregion
+
     }
 
 }

@@ -699,6 +699,213 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region SetVariables_ConditionalUpdate_RedactsWriteOnlySecrets_Test()
+
+        /// <summary>
+        /// A plain variable with a getter checks OldAttributeValue centrally and
+        /// reports ValueChanged; for a WriteOnly secret, the current secret is
+        /// never echoed in AttributeStatusInfo.AdditionalInfo.
+        /// </summary>
+        [Test]
+        public async Task SetVariables_ConditionalUpdate_RedactsWriteOnlySecrets_Test()
+        {
+
+            var chargingStation  = ChargingStation();
+            var label            = "alpha";
+            var secret           = "super-secret-value-12345";
+
+            chargingStation.AddComponent(
+                new ComponentConfig(
+                    "CasTestCtrlr",
+                    VariableConfigs: [
+
+                        new VariableConfig(
+                            Name:         "Label",
+                            ValueGetter:  () => label,
+                            ValueSetter:  (newValue, _) => {
+                                              label = newValue ?? label;
+                                              return ValueSetterResponse.Accepted(label);
+                                          }
+                        ),
+
+                        new VariableConfig(
+                            Name:         "Secret",
+                            ValueGetter:  () => secret,
+                            ValueSetter:  (newValue, _) => {
+                                              secret = newValue ?? secret;
+                                              return ValueSetterResponse.Accepted(secret);
+                                          },
+                            Attributes:   new VariableAttribute(Mutability: MutabilityTypes.WriteOnly)
+                        )
+                        {
+                            IsSecret = true
+                        }
+
+                    ]
+                )
+            );
+
+            var response = await testCSMS1!.SetVariables(
+                                     Destination:    SourceRouting.To(chargingStation.Id),
+                                     VariableData:   [
+                                                         new SetVariableData(new Component("CasTestCtrlr"), new Variable("Label"),  "beta",              OldAttributeValue: "wrong"),
+                                                         new SetVariableData(new Component("CasTestCtrlr"), new Variable("Label"),  "beta",              OldAttributeValue: "alpha"),
+                                                         new SetVariableData(new Component("CasTestCtrlr"), new Variable("Secret"), "next-secret-67890", OldAttributeValue: "wrong-guess"),
+                                                         new SetVariableData(new Component("CasTestCtrlr"), new Variable("Secret"), "next-secret-67890", OldAttributeValue: "super-secret-value-12345")
+                                                     ]
+                                 );
+
+            var results = response.SetVariableResults.ToArray();
+
+            Assert.Multiple(() => {
+
+                Assert.That(results[0].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(results[0].AttributeStatusInfo?.ReasonCode,      Is.EqualTo("ValueChanged"));
+                Assert.That(results[0].AttributeStatusInfo?.AdditionalInfo,  Does.Contain("alpha"));
+
+                Assert.That(results[1].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(label,                                           Is.EqualTo("beta"));
+
+                Assert.That(results[2].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(results[2].AttributeStatusInfo?.ReasonCode,      Is.EqualTo("ValueChanged"));
+                Assert.That(results[2].AttributeStatusInfo?.AdditionalInfo,  Does.Not.Contain("super-secret-value-12345"));
+                Assert.That(results[2].AttributeStatusInfo?.AdditionalInfo,  Does.Not.Contain("wrong-guess"));
+
+                Assert.That(results[3].AttributeStatus,                      Is.EqualTo(SetVariableStatus.Accepted));
+                Assert.That(secret,                                          Is.EqualTo("next-secret-67890"));
+
+            });
+
+        }
+
+        #endregion
+
+        #region SetVariableDataAndResult_Equality_Test()
+
+        /// <summary>
+        /// SetVariableData.Equals includes OldAttributeValue, and SetVariableResult.Equals
+        /// compares status, component and variable directly.
+        /// </summary>
+        [Test]
+        public void SetVariableDataAndResult_Equality_Test()
+        {
+
+            var component  = new Component("SecurityCtrlr");
+            var variable   = new Variable ("OrganizationName");
+
+            var data1      = new SetVariableData(component, variable, "New", OldAttributeValue: "Old1");
+            var data2      = new SetVariableData(component, variable, "New", OldAttributeValue: "Old1");
+            var data3      = new SetVariableData(component, variable, "New", OldAttributeValue: "Old2");
+            var data4      = new SetVariableData(component, variable, "New", OldAttributeValue: null);
+
+            var result1    = new SetVariableResult(SetVariableStatus.Rejected, component, variable, AttributeTypes.Actual, new StatusInfo("ValueChanged", "changed"));
+            var result2    = new SetVariableResult(SetVariableStatus.Rejected, component, variable, AttributeTypes.Actual, new StatusInfo("ValueChanged", "changed"));
+            var result3    = new SetVariableResult(SetVariableStatus.Accepted, component, variable, AttributeTypes.Actual);
+
+            Assert.Multiple(() => {
+
+                Assert.That(data1.  Equals(data2),   Is.True);
+                Assert.That(data1 == data2,          Is.True);
+                Assert.That(data1.  Equals(data3),   Is.False);
+                Assert.That(data1.  Equals(data4),   Is.False);
+
+                Assert.That(result1.Equals(result2), Is.True);
+                Assert.That(result1 == result2,      Is.True);
+                Assert.That(result1.Equals(result3), Is.False);
+
+            });
+
+        }
+
+        #endregion
+
+        #region DeviceDataCtrlr_AdvertisesTransactionalCapabilities_Test()
+
+        /// <summary>
+        /// DeviceDataCtrlr advertises conditional updates, consistency models,
+        /// transaction scope, dynamic TransactionalComponents, and recursive
+        /// transaction capabilities as read-only variables, and appears in a
+        /// full inventory report.
+        /// </summary>
+        [Test]
+        public async Task DeviceDataCtrlr_AdvertisesTransactionalCapabilities_Test()
+        {
+
+            var chargingStation = ChargingStation();
+            var component       = new Component(nameof(DeviceDataCtrlr));
+
+            var getResponse = await testCSMS1!.GetVariables(
+                                        Destination:    SourceRouting.To(chargingStation.Id),
+                                        VariableData:   [
+                                                            new GetVariableData(component, new Variable("ConditionalUpdatesSupported")),
+                                                            new GetVariableData(component, new Variable("SupportedConsistencyModels")),
+                                                            new GetVariableData(component, new Variable("TransactionScope")),
+                                                            new GetVariableData(component, new Variable("TransactionalComponents")),
+                                                            new GetVariableData(component, new Variable("RecursiveTransactionsSupported")),
+                                                            new GetVariableData(component, new Variable("MaxTransactionDepth"))
+                                                        ]
+                                    );
+
+            var values = getResponse.Results.ToDictionary(r => r.Variable.Name, r => r, StringComparer.OrdinalIgnoreCase);
+
+            // All capability variables are read-only and reject SetVariables.
+            var setResponse = await testCSMS1.SetVariables(
+                                        Destination:    SourceRouting.To(chargingStation.Id),
+                                        VariableData:   [
+                                                            new SetVariableData(component, new Variable("ConditionalUpdatesSupported"), "false"),
+                                                            new SetVariableData(component, new Variable("TransactionScope"),            "CrossSource")
+                                                        ]
+                                    );
+
+            var setResults = setResponse.SetVariableResults.ToArray();
+
+            // Adding a component with an ISetVariablesSource updates TransactionalComponents dynamically.
+            var dynamicSource = new AReadOnlyRecordingSource();
+            chargingStation.AddComponent(new ComponentConfig("DynamicTxCtrlr", VariableConfigs: [ new VariableConfig("X", () => "1") ]) {
+                SetVariablesSource = dynamicSource
+            });
+
+            var afterAdd = await testCSMS1.GetVariables(
+                                     Destination:    SourceRouting.To(chargingStation.Id),
+                                     VariableData:   [ new GetVariableData(component, new Variable("TransactionalComponents")) ]
+                                 );
+
+            chargingStation.RemoveComponent("DynamicTxCtrlr");
+
+            Assert.Multiple(() => {
+
+                Assert.That(getResponse.Results.Select(r => r.AttributeStatus),              Is.All.EqualTo(GetVariableStatus.Accepted));
+                Assert.That(values["ConditionalUpdatesSupported"].   AttributeValue,         Is.EqualTo("true"));
+                Assert.That(values["SupportedConsistencyModels"].    AttributeValue,         Is.EqualTo("IndependentRequests,BASE,ACID"));
+                Assert.That(values["TransactionScope"].              AttributeValue,         Is.EqualTo("PerSource"));
+                Assert.That(values["RecursiveTransactionsSupported"].AttributeValue,         Is.EqualTo("false"));
+                Assert.That(values["MaxTransactionDepth"].           AttributeValue,         Is.EqualTo("0"));
+
+                // TransactionalComponents includes transactional components (e.g. NTPController) and excludes plain ones (SecurityCtrlr).
+                var initialList = (values["TransactionalComponents"].AttributeValue ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+                Assert.That(initialList,                                                     Does.Not.Contain("SecurityCtrlr"));
+                Assert.That(initialList,                                                     Does.Not.Contain("DynamicTxCtrlr"));
+
+                var updatedList = (afterAdd.Results.Single().AttributeValue ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+                Assert.That(updatedList,                                                     Does.Contain("DynamicTxCtrlr"));
+
+                Assert.That(setResults.Select(r => r.AttributeStatus),                       Is.All.EqualTo(SetVariableStatus.Rejected));
+                Assert.That(setResults.Select(r => r.AttributeStatusInfo?.ReasonCode),       Is.All.EqualTo("ReadOnly"));
+
+            });
+
+        }
+
+        private sealed class AReadOnlyRecordingSource : ISetVariablesSource
+        {
+            public Task<IReadOnlyList<SetVariableResult>> SetVariablesAsync(IReadOnlyList<SetVariableEntry>  Entries,
+                                                                            DataConsistencyModel             DataConsistencyModel,
+                                                                            CancellationToken                CancellationToken)
+                => Task.FromResult<IReadOnlyList<SetVariableResult>>([.. Entries.Select(e => new SetVariableResult(SetVariableStatus.Accepted, e.Data.Component, e.Data.Variable, e.Data.AttributeType))]);
+        }
+
+        #endregion
+
         #endregion
 
 

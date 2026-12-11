@@ -193,7 +193,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                    DNSClient,
                    Clock)
 
-        { }
+        {
+            AddComponent(DeviceDataCtrlr.ForNode(this));
+        }
 
         #endregion
 
