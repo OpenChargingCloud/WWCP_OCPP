@@ -224,7 +224,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                                     NextHopNetworkingNodeId:  NetworkingNode_Id.CSMS,
                                     RemoteURL:                URL.Parse("http://127.0.0.1:" + testWebSocketServer01.IPPort.ToString() + "/" + chargingStation1.Id),
                                     HTTPAuthentication:       HTTPBasicAuthentication.Create(chargingStation1.Id.ToString(), "1234abcd"),
-                                    DisableWebSocketPings:    true
+                                    DisableWebSocketPings:    true,
+                                    HandshakeTimeout:         Handshakes.Within
                                 ).Result;
 
                 Assert.That(response1, Is.Not.Null);

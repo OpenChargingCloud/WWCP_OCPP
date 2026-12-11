@@ -223,7 +223,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CPwithCS
             var upgrade   = await connecting.ConnectOCPPWebSocketClient(
                                       URL.Parse($"http://127.0.0.1:{centralSystemWSS!.IPPort}/{connecting.Id}"),
                                       SecWebSocketProtocols:  Offered,
-                                      NetworkingMode:         NetworkingMode.OverlayNetwork
+                                      NetworkingMode:         NetworkingMode.OverlayNetwork,
+                                      HandshakeTimeout:       Handshakes.Within
                                   );
 
             Assert.That(upgrade?.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));

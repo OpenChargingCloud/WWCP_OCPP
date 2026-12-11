@@ -99,7 +99,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                     RemoteURL:                URL.Parse($"http://127.0.0.1:{testBackendWebSockets1!.IPPort}/{chargingStation.Id}"),
                                     HTTPAuthentication:       HTTPBasicAuthentication.Create(chargingStation.Id.ToString(), Password),
                                     SecWebSocketProtocols:    [ Subprotocol ],
-                                    DisableWebSocketPings:    true
+                                    DisableWebSocketPings:    true,
+                                    HandshakeTimeout:         Handshakes.Within
                                 );
 
             Assert.That(upgrade.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));

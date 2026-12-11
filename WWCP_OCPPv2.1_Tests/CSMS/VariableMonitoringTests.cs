@@ -377,7 +377,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                               NextHopNetworkingNodeId:  NetworkingNode_Id.CSMS,
                               RemoteURL:                URL.Parse($"http://127.0.0.1:{testBackendWebSockets1!.IPPort}/{id}"),
                               HTTPAuthentication:       HTTPBasicAuthentication.Create(id.ToString(), "1234abcd"),
-                              DisableWebSocketPings:    true
+                              DisableWebSocketPings:    true,
+                              HandshakeTimeout:         Handshakes.Within
                           );
 
                     var sent = await back.FlushOfflineQueueAsync();

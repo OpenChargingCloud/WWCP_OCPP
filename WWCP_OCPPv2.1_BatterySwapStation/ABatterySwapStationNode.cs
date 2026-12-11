@@ -867,7 +867,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
                                        ILoggerFactory?                                                 LoggerFactory                    = null,
 
                                        EventTracking_Id?                                               EventTrackingId                  = null,
-                                       CancellationToken                                               CancellationToken                = default)
+                                       CancellationToken                                               CancellationToken                = default,
+                                       TimeSpan?                                                       HandshakeTimeout                 = null)
 
             => base.ConnectOCPPWebSocketClient(
 
@@ -929,7 +930,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
                    LoggerFactory,
 
                    EventTrackingId,
-                   CancellationToken
+                   CancellationToken,
+                   HandshakeTimeout
 
                );
 

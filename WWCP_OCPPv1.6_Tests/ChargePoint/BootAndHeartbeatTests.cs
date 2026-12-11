@@ -196,7 +196,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
             var response = await chargePoint.ConnectOCPPWebSocketClient(
                                      RemoteURL:                centralSystem!.URL,
                                      NextHopNetworkingNodeId:  NetworkingNode_Id.CentralSystem,
-                                     DisableWebSocketPings:    true
+                                     DisableWebSocketPings:    true,
+                                     HandshakeTimeout:         Handshakes.Within
                                  );
 
             Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols), "the charge point did not connect");

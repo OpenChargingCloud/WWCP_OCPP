@@ -116,7 +116,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                                HTTPAuthentication:       HTTPBasicAuthentication.Create(forwarder.Id.ToString(), Password),
                                SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Uplink),
                                DisableWebSocketPings:    true,
-                               NetworkingMode:           NetworkingMode.Standard
+                               NetworkingMode:           NetworkingMode.Standard,
+                               HandshakeTimeout:         Handshakes.Within
                            ).GetAwaiter().GetResult();
 
             Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));
@@ -183,7 +184,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                                      RemoteURL:                URL.Parse($"http://127.0.0.1:{forwarderServer.IPPort}/{chargePoint.Id}"),
                                      HTTPAuthentication:       HTTPBasicAuthentication.Create(chargePoint.Id.ToString(), Password),
                                      SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Downlink),
-                                     DisableWebSocketPings:    true
+                                     DisableWebSocketPings:    true,
+                                     HandshakeTimeout:         Handshakes.Within
                                  );
 
             Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));

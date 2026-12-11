@@ -277,7 +277,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                                            ILoggerFactory?                                                 LoggerFactory                    = null,
 
                                                                            EventTracking_Id?                                               EventTrackingId                  = null,
-                                                                           CancellationToken                                               CancellationToken                = default)
+                                                                           CancellationToken                                               CancellationToken                = default,
+                                                                           TimeSpan?                                                       HandshakeTimeout                 = null)
 
 
         {
@@ -355,7 +356,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                              NextHopNetworkingNodeId,
                              RoutingNetworkingNodeIds,
                              EventTrackingId,
-                             CancellationToken
+                             CancellationToken,
+                             HandshakeTimeout: HandshakeTimeout
 
                          );
 

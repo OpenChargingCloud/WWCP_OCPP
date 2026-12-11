@@ -194,7 +194,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CPwithCS
 
 
 
-            var response1 = await chargePoint.ConnectOCPPWebSocketClient(URL.Parse($"http://127.0.0.1:{centralSystemWSS.IPPort}/{chargePoint.Id}"), SecWebSocketProtocols: Offered);
+            var response1 = await chargePoint.ConnectOCPPWebSocketClient(URL.Parse($"http://127.0.0.1:{centralSystemWSS.IPPort}/{chargePoint.Id}"), SecWebSocketProtocols: Offered, HandshakeTimeout: Handshakes.Within);
 
             Assert.That(response1, Is.Not.Null);
 

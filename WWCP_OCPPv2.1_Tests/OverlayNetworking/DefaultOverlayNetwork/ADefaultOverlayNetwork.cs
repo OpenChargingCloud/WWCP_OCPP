@@ -321,7 +321,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.Overlay
                                                      HTTPAuthentication:       HTTPBasicAuthentication.Create(localController.Id.ToString(), "1234abcd"),
                                                      SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Uplink),
                                                      DisableWebSocketPings:    true,
-                                                     NetworkingMode:           UplinkNetworkingMode
+                                                     NetworkingMode:           UplinkNetworkingMode,
+                                                     HandshakeTimeout:         Handshakes.Within
                                                  );
 
             Assert.That(connectionSetupResponse1, Is.Not.Null);
@@ -429,7 +430,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.Overlay
                                                       RemoteURL:                URL.Parse("http://127.0.0.1:" + lcOCPPWebSocketServer.IPPort.ToString() + "/" + chargingStation.Id),
                                                       HTTPAuthentication:       HTTPBasicAuthentication.Create(chargingStation.Id.ToString(), "1234abcd"),
                                                       SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Downlink),
-                                                      DisableWebSocketPings:    true
+                                                      DisableWebSocketPings:    true,
+                                                      HandshakeTimeout:         Handshakes.Within
                                                   );
 
             Assert.That(connectionSetupResponse2, Is.Not.Null);

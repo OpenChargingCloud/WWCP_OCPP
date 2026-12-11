@@ -154,7 +154,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking
                                        RemoteURL:                URL.Parse("http://127.0.0.1:" + testBackendWebSockets1.IPPort.ToString() + "/" + localController1.Id),
                                        HTTPAuthentication:       HTTPBasicAuthentication.Create(localController1.Id.ToString(), "1234abcd"),
                                        DisableWebSocketPings:    true,
-                                       NetworkingMode:           NetworkingMode.OverlayNetwork
+                                       NetworkingMode:           NetworkingMode.OverlayNetwork,
+                                       HandshakeTimeout:         Handshakes.Within
                                    ).Result;
 
                     Assert.That(response, Is.Not.Null);
