@@ -34,7 +34,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
     {
 
         /// <summary>
-        /// Send one Modbus request to the meter of an EVSE, as the query says,
+        /// Send one Modbus request to the meter of an EVSE or to the meter of
+        /// the id the query names, as the query says,
         /// and say what came back - or why nothing was sent.
         /// </summary>
         /// <param name="Query">What to ask, of which meter, signed in as whom.</param>
@@ -77,7 +78,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <summary>
     /// One QueryModbus: what to send to the meter of an EVSE, and how.
     /// </summary>
-    /// <param name="EVSE">The EVSE whose meter is asked; its id in OCPP 2.1, n of meters.&lt;n&gt; in OCPP 1.6.</param>
+    /// <param name="EVSE">The EVSE whose meter is asked; its id in OCPP 2.1, n of meters.&lt;n&gt; in OCPP 1.6; null where the meter is named by its id.</param>
     /// <param name="Function">The Modbus function: 3, 4, 6 or 16 - checked by the node.</param>
     /// <param name="Address">The first register, as on the wire.</param>
     /// <param name="Count">For a read: how many registers.</param>
@@ -88,7 +89,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// <param name="NewConnection">Over a WebSocket or SSH: a connection of its own with the configured credentials.</param>
     /// <param name="Timeout">For opening the connection and for the exchange, each; null for the node's own.</param>
     /// <param name="AskedBy">Who asked, for the log: "ocpp:CSMS1", "cli:root", "web:root".</param>
-    public sealed record ModbusQuery(UInt32                   EVSE,
+    /// <param name="Meter">The meter asked, by its id, instead of the meter of an EVSE (white paper "Secure Modbus", section 9.7.3): a charging station takes either, a node whose meters are of no EVSE only this.</param>
+    public sealed record ModbusQuery(UInt32?                  EVSE,
                                      Int64                    Function,
                                      Int64                    Address,
                                      Int64?                   Count,
@@ -98,7 +100,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                      ModbusQueryCredentials?  Credentials,
                                      Boolean                  NewConnection,
                                      TimeSpan?                Timeout,
-                                     String                   AskedBy);
+                                     String                   AskedBy,
+                                     String?                  Meter          = null);
 
 
     /// <summary>

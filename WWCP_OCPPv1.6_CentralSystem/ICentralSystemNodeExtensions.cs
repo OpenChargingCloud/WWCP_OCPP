@@ -2259,6 +2259,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
         /// <param name="Credentials">Configured (null), Ephemeral or None.</param>
         /// <param name="NewConnection">Over a WebSocket or SSH: a connection of its own.</param>
         /// <param name="QueryTimeout">For opening the connection and for the exchange, each; null for the charge point's own, 5 seconds.</param>
+        /// <param name="Meter">The meter asked, by its id, instead of the meter of an EVSE - then EVSE is null.</param>
         ///
         /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
         ///
@@ -2271,7 +2272,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
             QueryModbus(this ICentralSystemNode  CentralSystem,
                         SourceRouting            Destination,
-                        UInt32                   EVSE,
+                        UInt32?                  EVSE,
                         Int64                    Function,
                         Int64                    Address,
                         Int64?                   Count                 = null,
@@ -2281,6 +2282,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                         String?                  Credentials           = null,
                         Boolean?                 NewConnection         = null,
                         TimeSpan?                QueryTimeout          = null,
+                        String?                  Meter                 = null,
 
                         IEnumerable<KeyPair>?    SignKeys              = null,
                         IEnumerable<SignInfo>?   SignInfos             = null,
@@ -2307,6 +2309,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
                            Credentials,
                            NewConnection,
                            QueryTimeout,
+                           Meter,
 
                            SignKeys,
                            SignInfos,

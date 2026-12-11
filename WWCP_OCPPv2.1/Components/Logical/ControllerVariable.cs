@@ -43,6 +43,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// <param name="MayBeEmpty">Whether "" is a value it may be set to: an unused slot, or the default.</param>
     /// <param name="MaxItems">The most entries of a comma separated list.</param>
     /// <param name="WriteOnly">Whether it is written and never read out: a password, a shared secret.</param>
+    /// <param name="Unit">Its unit, where it is a measured quantity: W, Wh; seconds are said by InSeconds.</param>
     internal sealed record ControllerVariable(String                Name,
                                        DataTypes             DataType,
                                        String                Description,
@@ -53,7 +54,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                        Boolean               Writable     = false,
                                        Boolean               MayBeEmpty   = false,
                                        Int32?                MaxItems     = null,
-                                       Boolean               WriteOnly    = false)
+                                       Boolean               WriteOnly    = false,
+                                       UnitsOfMeasure?       Unit         = null)
     {
 
         #region ValuesOf(Supported)
@@ -121,7 +123,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                    Characteristics:  new VariableCharacteristics(
                                          DataType:            DataType,
                                          SupportsMonitoring:  Monitored,
-                                         Unit:                InSeconds ? UnitsOfMeasure.TimeSpan() : null,
+                                         Unit:                InSeconds ? UnitsOfMeasure.TimeSpan() : Unit,
                                          MinLimit:            MinLimit,
                                          MaxLimit:            MaxLimit,
                                          ValuesList:          ValuesOf(Supported)

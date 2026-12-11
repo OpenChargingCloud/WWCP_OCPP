@@ -439,6 +439,40 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region AMeterNamedByItsIdReachesTheNode()
+
+        /// <summary>
+        /// A meter named by its id instead of the meter of an EVSE (white paper
+        /// "Secure Modbus", section 9.7.3) reaches the node as named, in both
+        /// versions, with no EVSE.
+        /// </summary>
+        [Test]
+        public async Task AMeterNamedByItsIdReachesTheNode()
+        {
+
+            await fakeBridge!.QueryModbus(new OCPPv2_1.CSMS.QueryModbusRequest(SourceRouting.To(NetworkingNode_Id.Parse("cs1")),
+                                                                                null, 3, 40000, 2,
+                                                                                Meter:        "grid-1",
+                                                                                NetworkPath:  NetworkPath.From(NetworkingNode_Id.Parse("CSMS1"))));
+
+            await fakeBridge!.QueryModbus(new OCPPv1_6.CS.QueryModbusRequest(SourceRouting.To(NetworkingNode_Id.Parse("cp1")),
+                                                                              null, 3, 40000, 2,
+                                                                              Meter:        "pool.a",
+                                                                              NetworkPath:  NetworkPath.From(NetworkingNode_Id.Parse("CentralSystem1"))));
+
+            Assert.That(fake!.Asked, Has.Count.EqualTo(2));
+
+            Assert.Multiple(() => {
+                Assert.That(fake.Asked[0].Meter,  Is.EqualTo("grid-1"));
+                Assert.That(fake.Asked[0].EVSE,   Is.Null);
+                Assert.That(fake.Asked[1].Meter,  Is.EqualTo("pool.a"));
+                Assert.That(fake.Asked[1].EVSE,   Is.Null);
+            });
+
+        }
+
+        #endregion
+
         #region AWayOfSigningInNobodyKnowsIsRefused()
 
         /// <summary>

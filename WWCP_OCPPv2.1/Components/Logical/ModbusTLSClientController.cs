@@ -141,7 +141,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             new ("WriteIdentity",  DataTypes.String,   "The id of the TLS identity shown to the meter to write to it; empty: nothing is written to it.",                                         MaxLimit: 64,  Writable: true, MayBeEmpty: true),
             new ("ReadRole",       DataTypes.String,   "The SunSpec role of the identity the meter is read with right now; empty where there is none.",                                                         MayBeEmpty: true),
             new ("WriteRole",      DataTypes.String,   "The SunSpec role of the identity the meter is written with right now; empty where there is none.",                                                      MayBeEmpty: true),
-            new ("State",          DataTypes.String,   "How the meter stands: notRead, connecting, reading, noIdentity, untrusted, refused, unreachable, notSunSpec or failed."),
+            new ("State",          DataTypes.String,   "How the meter stands: notRead, connecting, reading, noIdentity, untrusted, refused, unreachable, notSunSpec or failed. A meter whose last reading no longer counts (ReadingTimeout) is unreachable."),
+
+            // What the meter is read for, and how long a reading of it counts
+            // (white paper "Secure Modbus", section 9.7.3).
+            new ("Purpose",        DataTypes.OptionList, "What the meter is read for beside being shown: GridConnection (the meter at the grid connection point, which load management and the reports to the grid operator go by), Generation (a photovoltaic system or storage behind it), Other.", ValuesList: [ "GridConnection", "Generation", "Other" ], Writable: true),
+            new ("ReadingTimeout", DataTypes.Integer,  "How long the meter's last reading counts without a new one; empty for three read intervals and a timeout.",                    MinLimit: 1, MaxLimit: 3600, InSeconds: true, Writable: true, MayBeEmpty: true),
+
+            // What it reads: from its last reading, as long as that counts;
+            // empty otherwise. Each may be monitored, so that a CSMS is told
+            // when a reading crosses a threshold.
+            new ("PowerImported",  DataTypes.Decimal,  "The real power drawn through the meter at its last reading; 0 while power flows back; empty without a reading that counts.",       MayBeEmpty: true, Unit: UnitsOfMeasure.Watts()),
+            new ("PowerExported",  DataTypes.Decimal,  "The real power flowing back through the meter at its last reading; 0 while power is drawn; empty without a reading that counts.",  MayBeEmpty: true, Unit: UnitsOfMeasure.Watts()),
+            new ("EnergyImported", DataTypes.Decimal,  "The energy the meter counted drawn, at its last reading; empty without a reading that counts.",                                       MayBeEmpty: true, Unit: UnitsOfMeasure.Wh()),
+            new ("EnergyExported", DataTypes.Decimal,  "The energy the meter counted flowing back, at its last reading; empty without a reading that counts.",                                MayBeEmpty: true, Unit: UnitsOfMeasure.Wh()),
+            new ("ReadAt",         DataTypes.DateTime, "When the reading the meter's readings are of was read; empty without a reading that counts.",                                        MayBeEmpty: true),
 
             // What the meter's certificate is held to, and how it was judged at
             // the last handshake - over mbaps:// and over wss:// alike - as for

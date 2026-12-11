@@ -60,6 +60,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         {
 
             var (result, refused) = await QueryModbus(Request.EVSE,
+                                                      Request.Meter,
                                                       Request.Function,
                                                       Request.Address,
                                                       Request.Count,
@@ -139,6 +140,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         {
 
             var (result, refused) = await QueryModbus(Request.EVSE,
+                                                      Request.Meter,
                                                       Request.Function,
                                                       Request.Address,
                                                       Request.Count,
@@ -202,7 +204,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #endregion
 
 
-        #region (private) QueryModbus(EVSE, Function, Address, Count, Values, Unit, Identity, Credentials, NewConnection, Timeout, NetworkPath, CancellationToken)
+        #region (private) QueryModbus(EVSE, Meter, Function, Address, Count, Values, Unit, Identity, Credentials, NewConnection, Timeout, NetworkPath, CancellationToken)
 
         /// <summary>
         /// What both versions share: the way of signing in read from its text,
@@ -212,7 +214,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <returns>The node's result, or a refusal of the bridge's own.</returns>
         private async Task<(ModbusQueryResult? Result, ModbusQueryResult? Refused)>
 
-            QueryModbus(UInt32               EVSE,
+            QueryModbus(UInt32?              EVSE,
+                        String?              Meter,
                         Int64                Function,
                         Int64                Address,
                         Int64?               Count,
@@ -243,7 +246,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             // The line the web interface and the command line write, naming
             // whoever sent the request.
-            node.Log.Info($"'{askedBy}' asked this {node.Kind.Name} over OCPP to send Modbus function {Function} at {Address} to the meter of EVSE {EVSE}.",
+            node.Log.Info($"'{askedBy}' asked this {node.Kind.Name} over OCPP to send Modbus function {Function} at {Address} to {(Meter is not null ? $"the meter '{Meter}'" : $"the meter of EVSE {EVSE}")}.",
                           "modbus", "test", "ocpp");
 
             var result = await modbusQueryNode.QueryModbusAsync(
@@ -258,7 +261,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                        credentials,
                                        NewConnection ?? false,
                                        Timeout,
-                                       askedBy
+                                       askedBy,
+                                       Meter
                                    ),
                                    CancellationToken
                                );

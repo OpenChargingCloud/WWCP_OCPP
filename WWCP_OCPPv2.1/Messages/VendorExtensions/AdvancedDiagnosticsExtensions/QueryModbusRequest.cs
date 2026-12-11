@@ -61,6 +61,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// </summary>
         public const Int32 MaxIdentityLength = 64;
 
+        /// <summary>
+        /// The longest id of a meter a request may carry: what an instance of a
+        /// component may have.
+        /// </summary>
+        public const Int32 MaxMeterLength    = 50;
+
         #endregion
 
         #region Properties
@@ -74,8 +80,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// <summary>
         /// The EVSE whose meter is asked: the instance of its ModbusTLSClientController.
         /// </summary>
-        [Mandatory]
-        public UInt32               EVSE             { get; }
+        /// <remarks>Either this or <see cref="Meter"/>.</remarks>
+        [Optional]
+        public UInt32?              EVSE             { get; }
+
+        /// <summary>
+        /// The meter asked, by its id - the instance of its ModbusTLSClientController; a
+        /// node that reads meters of its own, not of EVSEs, takes only this.
+        /// </summary>
+        /// <remarks>Either this or <see cref="EVSE"/>.</remarks>
+        [Optional]
+        public String?              Meter            { get; }
 
         /// <summary>
         /// The Modbus function: 3, 4, 6 or 16.
@@ -153,6 +168,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// <param name="Credentials">Configured (null), Ephemeral or None.</param>
         /// <param name="NewConnection">Over a WebSocket or SSH: a connection of its own.</param>
         /// <param name="QueryTimeout">For opening the connection and for the exchange, each, in whole seconds.</param>
+        /// <param name="Meter">The meter asked, by its id, instead of the meter of an EVSE.</param>
         ///
         /// <param name="SignKeys">An optional enumeration of keys to sign this request.</param>
         /// <param name="SignInfos">An optional enumeration of key algorithm information to sign this request.</param>
@@ -168,7 +184,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// <param name="SerializationFormat">The optional serialization format for this request.</param>
         /// <param name="CancellationToken">An optional token to cancel this request.</param>
         public QueryModbusRequest(SourceRouting            Destination,
-                                  UInt32                   EVSE,
+                                  UInt32?                  EVSE,
                                   Int64                    Function,
                                   Int64                    Address,
                                   Int64?                   Count                 = null,
@@ -178,6 +194,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                   String?                  Credentials           = null,
                                   Boolean?                 NewConnection         = null,
                                   TimeSpan?                QueryTimeout          = null,
+                                  String?                  Meter                 = null,
 
                                   IEnumerable<KeyPair>?    SignKeys              = null,
                                   IEnumerable<SignInfo>?   SignInfos             = null,
@@ -213,6 +230,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         {
 
             this.EVSE           = EVSE;
+            this.Meter          = Meter?.Trim() is { Length: > 0 } meter ? meter : null;
             this.Function       = Function;
             this.Address        = Address;
             this.Count          = Count;
@@ -228,7 +246,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
             unchecked
             {
 
-                hashCode = this.EVSE.          GetHashCode()       * 37 ^
+                hashCode = (this.EVSE?.        GetHashCode() ?? 0) * 37 ^
+                          (this.Meter?.        GetHashCode() ?? 0) * 41 ^
                            this.Function.      GetHashCode()       * 31 ^
                            this.Address.       GetHashCode()       * 29 ^
                           (this.Count?.        GetHashCode() ?? 0) * 23 ^
@@ -250,7 +269,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         #region Documentation
 
         // {
-        //   "evseId":       1,                         // mandatory, ≥ 1
+        //   "meter":        "grid-1",                  // optional, ≤ 50: either this or the EVSE
+        //   "evseId":       1,                         // optional, ≥ 1: either this or the meter
         //   "unit":          1,                         // optional, 0…255
         //   "function":      3,                         // mandatory: 3, 4, 6, 16
         //   "address":       40000,                     // mandatory, 0…65535
@@ -354,7 +374,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region EVSE, Function, Address    [mandatory]
 
-                if (!TryParseInteger(JSON, "evseId",    out var evse,      out ErrorResponse, Mandatory: true) ||
+                if (!TryParseInteger(JSON, "evseId",    out var evse,      out ErrorResponse) ||
                     !TryParseInteger(JSON, "function", out var function,  out ErrorResponse, Mandatory: true) ||
                     !TryParseInteger(JSON, "address",  out var address,   out ErrorResponse, Mandatory: true))
                 {
@@ -383,7 +403,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region Identity, Credentials      [optional]
 
-                if (!TryParseText(JSON, "identity",     out var identity,     out ErrorResponse) ||
+                if (!TryParseText(JSON, "meter",        out var meter,        out ErrorResponse) ||
+                    !TryParseText(JSON, "identity",     out var identity,     out ErrorResponse) ||
                     !TryParseText(JSON, "credentials",  out var credentials,  out ErrorResponse))
                 {
                     return false;
@@ -439,13 +460,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 #endregion
 
 
-                if (!TryCheck(evse!.Value, identity, timeout, out ErrorResponse))
+                if (!TryCheck(evse, meter, identity, timeout, out ErrorResponse))
                     return false;
 
                 QueryModbusRequest = new QueryModbusRequest(
 
                                          Destination,
-                                         (UInt32) evse.Value,
+                                         (UInt32?) evse,
                                          function!.Value,
                                          address!.Value,
                                          count,
@@ -455,6 +476,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                          credentials,
                                          newConnection,
                                          timeout.HasValue ? TimeSpan.FromSeconds(timeout.Value) : null,
+                                         meter,
 
                                          null,
                                          null,
@@ -503,7 +525,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             var json = JSONObject.Create(
 
-                                 new JProperty("evseId",          EVSE),
+                           EVSE.HasValue               ? new JProperty("evseId",         EVSE.Value)                                  : null,
+                           Meter         is not null   ? new JProperty("meter",          Meter)                                       : null,
                            Unit.HasValue               ? new JProperty("unit",           Unit.Value)                                  : null,
                                  new JProperty("function",       Function),
                                  new JProperty("address",        Address),
@@ -572,8 +595,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     return false;
                 }
 
-                if (!CBOR.ParseMandatoryInt64("evseId",    "EVSE",             out var evse,      out ErrorResponse) ||
-                    !CBOR.ParseMandatoryInt64("function", "Modbus function",  out var function,  out ErrorResponse) ||
+                CBOR.ParseOptionalInt64("evseId", "EVSE", out var evse, out ErrorResponse);
+                if (ErrorResponse is not null)
+                    return false;
+
+                CBOR.ParseOptionalText("meter", "meter", out var meter, out ErrorResponse);
+                if (ErrorResponse is not null)
+                    return false;
+
+                if (!CBOR.ParseMandatoryInt64("function", "Modbus function",  out var function,  out ErrorResponse) ||
                     !CBOR.ParseMandatoryInt64("address",  "first register",   out var address,   out ErrorResponse))
                 {
                     return false;
@@ -631,13 +661,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     return false;
 
 
-                if (!TryCheck(evse, identity, timeout, out ErrorResponse))
+                if (!TryCheck(evse, meter, identity, timeout, out ErrorResponse))
                     return false;
 
                 QueryModbusRequest = new QueryModbusRequest(
 
                                          Destination,
-                                         (UInt32) evse,
+                                         (UInt32?) evse,
                                          function,
                                          address,
                                          count,
@@ -647,6 +677,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                          credentials,
                                          newConnection,
                                          timeout.HasValue ? TimeSpan.FromSeconds(timeout.Value) : null,
+                                         meter,
 
                                          null,
                                          null,
@@ -692,7 +723,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         {
 
             var cbor = OCPPCBORExtensions.Map(
-                           ("evseId",         CBORValue.FromUInt64(EVSE)),
+                           ("evseId",         OCPPCBORExtensions.UInt(EVSE)),
+                           ("meter",          OCPPCBORExtensions.Text(Meter)),
                            ("unit",           OCPPCBORExtensions.Int(Unit)),
                            ("function",       CBORValue.FromInt64(Function)),
                            ("address",        CBORValue.FromInt64(Address)),
@@ -858,18 +890,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         #region (private static) TryCheck(EVSE, Identity, Timeout, out ErrorResponse)
 
         /// <summary>
-        /// What cannot be carried at all: an EVSE that is no EVSE number, an id
+        /// What cannot be carried at all: neither an EVSE nor a meter, or both,
+        /// an EVSE that is no EVSE number, a meter id of more than 50 characters, an id
         /// of a TLS identity of more than 64 characters, a negative timeout or
         /// one too long to be one. Whether they mean anything, and the Modbus
         /// numbers, are the charging station's to say.
         /// </summary>
-        private static Boolean TryCheck(Int64                             EVSE,
+        private static Boolean TryCheck(Int64?                            EVSE,
+                                        String?                           Meter,
                                         String?                           Identity,
                                         Int64?                            Timeout,
                                         [NotNullWhen(false)] out String?  ErrorResponse)
         {
 
-            ErrorResponse = EVSE    < 0 || EVSE > UInt32.MaxValue          ? "The EVSE must be a whole number that is not negative!"
+            var meter     = Meter?.Trim() is { Length: > 0 } text ? text : null;
+
+            ErrorResponse = EVSE is null && meter is null                   ? "Either an EVSE or a meter must be named!"
+                          : EVSE is not null && meter is not null           ? "Either an EVSE or a meter must be named, not both!"
+                          : EVSE    < 0 || EVSE > UInt32.MaxValue          ? "The EVSE must be a whole number that is not negative!"
+                          : meter?.Length > MaxMeterLength                  ? $"The meter must not be longer than {MaxMeterLength} characters!"
                           : Identity?.Length > MaxIdentityLength            ? $"The TLS identity must not be longer than {MaxIdentityLength} characters!"
                           : Timeout < 0   || Timeout > Int32.MaxValue       ? "The timeout must be a number of seconds that is not negative!"
                           : null;
@@ -952,6 +991,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
             => QueryModbusRequest is not null &&
 
                EVSE          == QueryModbusRequest.EVSE          &&
+               String.Equals(Meter,       QueryModbusRequest.Meter,       StringComparison.Ordinal) &&
                Function      == QueryModbusRequest.Function      &&
                Address       == QueryModbusRequest.Address       &&
                Count         == QueryModbusRequest.Count         &&
@@ -989,7 +1029,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             => String.Concat(
 
-                   $"EVSE {EVSE}: function {Function} at {Address}",
+                   Meter is not null ? $"Meter {Meter}: " : $"EVSE {EVSE}: ",
+                   $"function {Function} at {Address}",
 
                    Count.HasValue
                        ? $", {Count} register(s)"

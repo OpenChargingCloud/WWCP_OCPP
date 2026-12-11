@@ -99,8 +99,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem.CommandLine
             if (Arguments.Length < 4)
                 return [ $"Usage: {Help()}" ];
 
-            if (!UInt32.TryParse(Arguments[1], NumberStyles.None, CultureInfo.InvariantCulture, out var evse))
-                return [ $"'{Arguments[1]}' is no EVSE." ];
+            // The meter of an EVSE by the EVSE's number, or a meter by its id:
+            // "meter:grid-1".
+            UInt32? evse  = null;
+            String? meter = null;
+
+            if (Arguments[1].StartsWith("meter:", StringComparison.OrdinalIgnoreCase))
+            {
+                meter = Arguments[1]["meter:".Length..];
+                if (meter.Length == 0)
+                    return [ "'meter:' takes the id of a meter, e.g. 'meter:grid-1'." ];
+            }
+            else if (UInt32.TryParse(Arguments[1], NumberStyles.None, CultureInfo.InvariantCulture, out var evseNumber))
+                evse = evseNumber;
+            else
+                return [ $"'{Arguments[1]}' is neither an EVSE nor 'meter:' and the id of a meter." ];
 
             if (!TryParseNumber(Arguments[2], out var function))
                 return [ $"'{Arguments[2]}' is no Modbus function." ];
@@ -210,6 +223,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem.CommandLine
                                          Credentials:        credentials,
                                          NewConnection:      newConnection,
                                          QueryTimeout:       timeout,
+                                         Meter:              meter,
                                          // Twice the timeout, and time for a name to resolve.
                                          RequestTimeout:     TimeSpan.FromTicks(Math.Max(cli.OCPP.DefaultRequestTimeout.Ticks,
                                                                                          (2 * (timeout ?? TimeSpan.FromSeconds(5)) + TimeSpan.FromSeconds(5)).Ticks)),
@@ -244,8 +258,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem.CommandLine
 
         public override String Help()
 
-            => $"{CommandName} <evse> <function> <address> (<count> | <value> ...) [unit <n>] [as <identity> | ephemeral | none] [new] [timeout <seconds>] - " +
-                "have the charge point send one Modbus request (3, 4, 6 or 16) to the meter of an EVSE, by n of its configuration keys meters.<n>, as it talks to it or signed in otherwise";
+            => $"{CommandName} (<evse> | meter:<id>) <function> <address> (<count> | <value> ...) [unit <n>] [as <identity> | ephemeral | none] [new] [timeout <seconds>] - " +
+                "have the charge point send one Modbus request (3, 4, 6 or 16) to the meter of an EVSE, by n of its configuration keys meters.<n>, or to a meter by its id, as it talks to it or signed in otherwise";
 
         #endregion
 
