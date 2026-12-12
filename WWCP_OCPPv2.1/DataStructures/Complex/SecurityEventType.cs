@@ -578,6 +578,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                 false);
 
         /// <summary>
+        /// A pushed change of a name in a zone the station validates (DNSClientController.ValidateZones) did not validate with DNSSEC, or could not be validated: no connection moved. Once per name (DNS Push in Operation, section 4.3).
+        /// </summary>
+        public readonly static SecurityEventType DNSChangeBogus                         = new ("DNSChangeBogus",
+                                                                                               "A pushed change of a name in a zone the station validates (DNSClientController.ValidateZones) did not validate with DNSSEC, or could not be validated: no connection moved. Once per name (DNS Push in Operation, section 4.3).",
+                                                                                                false);
+
+        /// <summary>
         /// An ssh:// connection to a CSMS or another next hop is held to another host key than before, adopted from the SSHFP records of its server (SSH Host Key Fingerprints in the DNS, section 8).
         /// </summary>
         public readonly static SecurityEventType CsmsHostKeyChanged                     = new ("CsmsHostKeyChanged",

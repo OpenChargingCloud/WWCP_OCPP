@@ -210,7 +210,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         private static readonly String[] writableClientVariables = [
             "Enabled", "QueryTimeout", "MaxRetries", "RecursionDesired", "UseCache", "DNSSECOK", "FollowCNAMEs", "MaxCNAMEFollows", "EncryptedOnly", "ServeStale", "ServerSource", "Servers",
             "MulticastEnabled", "MulticastInterfaces", "MulticastIPv4", "MulticastIPv6", "MulticastResponderEnabled", "MulticastHostName",
-            "PushNames", "PushMoveSpread"
+            "PushNames", "PushMoveSpread", "ValidateZones"
         ];
 
         /// <summary>
@@ -639,6 +639,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
                     // (white paper "DNS Push for OCPP", section 7.2): checked by the node.
                     else if (item.Is("PushNames"))
                         section["pushNames"] = new JArray(ListOf(item.Value));
+
+                    // The zones validated with DNSSEC before a move ("DNS Push in Operation",
+                    // section 6.2); the trust anchors beside them stay as the node has them -
+                    // they are not set over OCPP.
+                    else if (item.Is("ValidateZones"))
+                        section["dnssec"] = new JObject { ["validateZones"] = new JArray(ListOf(item.Value)) };
 
                     // Said with the list of servers - see below and above.
                     else if (!item.Is("ServerSource") && !item.Is("Servers"))

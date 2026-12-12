@@ -101,6 +101,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             // DNS Push (white paper "DNS Push for OCPP", section 7.2).
             ("PushNames",         dns    => TextsOf    (Child(dns["settings"], "pushNames"))),
             ("PushMoveSpread",    dns    => IntegerOf  (Child(dns["settings"], "pushMoveSpread"))),
+            // DNSSEC for pushed changes ("DNS Push in Operation", section 6.2).
+            ("ValidateZones",     dns    => TextsOf    (Child(dns["dnssec"],   "validateZones"))),
+            ("DNSSECStatus",      dns    => OptionOf   (dns["dnssecStatus"], "Off")),
             ("MulticastEnabled",           dns => BooleanOf(Child(dns["multicast"], "enabled"))),
             ("MulticastInterfaces",        dns => TextsOf  (Child(dns["multicast"], "interfaces"))),
             ("MulticastIPv4",              dns => BooleanOf(Child(dns["multicast"], "ipv4"))),
