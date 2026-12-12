@@ -540,6 +540,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<GetExecutingEnvironmentResponse>?                     CustomGetExecutingEnvironmentResponseSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<QueryDNSRequest>?                                     CustomQueryDNSRequestSerializer                              { get; set; }
         public CustomJObjectSerializerDelegate<QueryDNSResponse>?                                    CustomQueryDNSResponseSerializer                             { get; set; }
+        public CustomJObjectSerializerDelegate<CS.GetDNSSubscriptionsRequest>?                              CustomGetDNSSubscriptionsRequestSerializer                   { get; set; }
+        public CustomJObjectSerializerDelegate<CP.GetDNSSubscriptionsResponse>?                             CustomGetDNSSubscriptionsResponseSerializer                  { get; set; }
+        public CustomJObjectSerializerDelegate<CS.TestDNSPushRequest>?                                      CustomTestDNSPushRequestSerializer                           { get; set; }
+        public CustomJObjectSerializerDelegate<CP.TestDNSPushResponse>?                                     CustomTestDNSPushResponseSerializer                          { get; set; }
+        public CustomJObjectSerializerDelegate<CP.NotifyDNSPushTestResultRequest>?                          CustomNotifyDNSPushTestResultRequestSerializer               { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyDNSPushTestResultResponse>?                         CustomNotifyDNSPushTestResultResponseSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<QueryModbusRequest>?                                   CustomQueryModbusRequestSerializer                           { get; set; }
         public CustomJObjectSerializerDelegate<QueryModbusResponse>?                                  CustomQueryModbusResponseSerializer                          { get; set; }
         public CustomJObjectSerializerDelegate<TimeTravelRequest>?                                   CustomTimeTravelRequestSerializer                            { get; set; }
@@ -1005,6 +1011,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<GetExecutingEnvironmentResponse>?                           CustomGetExecutingEnvironmentResponseParser              { get; set; }
         public CustomJObjectParserDelegate<QueryDNSRequest>?                                           CustomQueryDNSRequestParser                              { get; set; }
         public CustomJObjectParserDelegate<QueryDNSResponse>?                                          CustomQueryDNSResponseParser                             { get; set; }
+        public CustomJObjectParserDelegate<CS.GetDNSSubscriptionsRequest>?                                    CustomGetDNSSubscriptionsRequestParser                   { get; set; }
+        public CustomJObjectParserDelegate<CP.GetDNSSubscriptionsResponse>?                                   CustomGetDNSSubscriptionsResponseParser                  { get; set; }
+        public CustomJObjectParserDelegate<CS.TestDNSPushRequest>?                                            CustomTestDNSPushRequestParser                           { get; set; }
+        public CustomJObjectParserDelegate<CP.TestDNSPushResponse>?                                           CustomTestDNSPushResponseParser                          { get; set; }
+        public CustomJObjectParserDelegate<CP.NotifyDNSPushTestResultRequest>?                                CustomNotifyDNSPushTestResultRequestParser               { get; set; }
+        public CustomJObjectParserDelegate<CS.NotifyDNSPushTestResultResponse>?                               CustomNotifyDNSPushTestResultResponseParser              { get; set; }
         public CustomJObjectParserDelegate<QueryModbusRequest>?                                         CustomQueryModbusRequestParser                           { get; set; }
         public CustomJObjectParserDelegate<QueryModbusResponse>?                                        CustomQueryModbusResponseParser                          { get; set; }
         public CustomJObjectParserDelegate<TimeTravelRequest>?                                         CustomTimeTravelRequestParser                            { get; set; }

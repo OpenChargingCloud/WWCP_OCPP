@@ -989,6 +989,31 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
+            #region OnNotifyDNSPushTestResult
+
+            // How a TestDNSPush this central system sent stands: taken, and nothing else.
+            // Whoever wants it listens to
+            // OCPP.IN.OnNotifyDNSPushTestResultRequestReceived.
+            OCPP.IN.OnNotifyDNSPushTestResult += (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  cancellationToken) => {
+
+                DebugX.Log($"Central system '{Id}': Incoming NotifyDNSPushTestResult for request {request.TestRequestId}: {request.Stage}{(request.Outcome is not null ? " " + request.Outcome : "")}!");
+
+                return Task.FromResult(
+                           new CS.NotifyDNSPushTestResultResponse(
+                               Request:      request,
+                               Destination:  SourceRouting.To(request.NetworkPath.Source),
+                               NetworkPath:  NetworkPath.From(Id)
+                           )
+                       );
+
+            };
+
+            #endregion
+
             #region OnNotifyConnectionTestResult
 
             // The outcome of a TestConnection this central system sent: taken,

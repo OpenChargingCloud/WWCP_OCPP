@@ -241,6 +241,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (Node is OCPPv2_1.IQueryDNSNode queryDNSNode)
                     queryDNSNode.QueryDNSProcessor = (timestamp, sender, connection, request, cancellationToken) => QueryDNS(request, cancellationToken);
 
+                // GetDNSSubscriptions and TestDNSPush, answered with the node's DNS
+                // Push - see DeviceModelBridge.DNSPushTests.cs.
+                if (Node is OCPPv2_1.IDNSPushTestNode dnsPushTestNode)
+                {
+
+                    dnsPushTestNode.GetDNSSubscriptionsProcessor = (timestamp, sender, connection, request, cancellationToken) => GetDNSSubscriptions(request);
+
+                    if (Node is OCPPv2_1.NetworkingNode.INetworkingNode ocppNode)
+                        dnsPushTestNode.TestDNSPushProcessor     = (timestamp, sender, connection, request, cancellationToken) => TestDNSPush(request, ocppNode);
+
+                }
+
                 // QueryModbus, answered with the node's meters, where it reads
                 // any - see DeviceModelBridge.QueryModbus.cs.
                 if (Node is OCPPv2_1.IQueryModbusNode queryModbusNode)
@@ -309,6 +321,18 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 // DeviceModelBridge.QueryDNS.cs.
                 if (ChargePoint is OCPPv1_6.IQueryDNSNode queryDNSNode)
                     queryDNSNode.QueryDNSProcessor = (timestamp, sender, connection, request, cancellationToken) => QueryDNS(request, cancellationToken);
+
+                // GetDNSSubscriptions and TestDNSPush, answered with the node's DNS
+                // Push - see DeviceModelBridge.DNSPushTests.cs.
+                if (ChargePoint is OCPPv1_6.IDNSPushTestNode dnsPushTestNode)
+                {
+
+                    dnsPushTestNode.GetDNSSubscriptionsProcessor = (timestamp, sender, connection, request, cancellationToken) => GetDNSSubscriptions(request);
+
+                    if (ChargePoint is OCPPv1_6.NetworkingNode.INetworkingNode ocppNode)
+                        dnsPushTestNode.TestDNSPushProcessor     = (timestamp, sender, connection, request, cancellationToken) => TestDNSPush(request, ocppNode);
+
+                }
 
                 // QueryModbus, answered with the node's meters, where it reads
                 // any - see DeviceModelBridge.QueryModbus.cs.

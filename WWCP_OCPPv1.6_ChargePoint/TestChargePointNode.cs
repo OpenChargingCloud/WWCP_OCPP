@@ -48,6 +48,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
     public partial class TestChargePointNode : AChargePointNode,
                                        IChargePointNode,
                                        IQueryDNSNode,
+                                       IDNSPushTestNode,
                                        IQueryModbusNode,
                                        IOpenSSHTunnelNode,
                                        IEnrollCertificateNode,
@@ -616,6 +617,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// "Disabled", since nothing here resolves names that could be asked.
         /// </summary>
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a GetDNSSubscriptions request: the DNS Push client of whatever
+        /// this charge point runs in. Without one, it is answered Rejected with "Disabled".
+        /// </summary>
+        public OnGetDNSSubscriptionsDelegate? GetDNSSubscriptionsProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a TestDNSPush request, and runs the test. Without one, it is
+        /// answered Rejected with "Disabled".
+        /// </summary>
+        public OnTestDNSPushDelegate? TestDNSPushProcessor { get; set; }
 
         /// <summary>
         /// What answers a QueryModbus request: the meters of whatever this
@@ -2125,6 +2138,52 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                            request,
                            "Disabled",
                            "This charge point has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnGetDNSSubscriptions
+
+            OCPP.IN.OnGetDNSSubscriptions += async (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming GetDNSSubscriptions!");
+
+                if (GetDNSSubscriptionsProcessor is OnGetDNSSubscriptionsDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return GetDNSSubscriptionsResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charge point has no DNS Push client."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnTestDNSPush
+
+            OCPP.IN.OnTestDNSPush += async (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming TestDNSPush!");
+
+                if (TestDNSPushProcessor is OnTestDNSPushDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return TestDNSPushResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charge point has no DNS Push client."
                        );
 
             };

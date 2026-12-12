@@ -562,8 +562,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 // as for a binary request and in OCPP 1.6. A refusal used to go to whoever
                 // asked first, and the request on all the same when the default is FORWARD:
                 // the asker took the refusal for the answer, and the real one after it found
-                // nobody waiting. So for SyncNetworkTime, TestTimeServer, QueryDNS and
-                // NotifyNetworkTimeResult through a local controller.
+                // nobody waiting. So for SyncNetworkTime, TestTimeServer, QueryDNS,
+                // GetDNSSubscriptions, TestDNSPush, NotifyNetworkTimeResult and
+                // NotifyDNSPushTestResult through a local controller.
                 else
                     DebugX.Log($"Undefined '{JSONRequestMessage.Action}' JSON request message handler within {nameof(OCPPWebSocketAdapterFORWARD)}, the default decision {DefaultForwardingDecision} applies!");
 

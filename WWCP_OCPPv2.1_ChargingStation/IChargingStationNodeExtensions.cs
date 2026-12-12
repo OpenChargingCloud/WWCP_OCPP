@@ -2236,6 +2236,97 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region NotifyDNSPushTestResult       (TestRequestId, Stage, Outcome = null, ...)
+
+        /// <summary>
+        /// Tell the CSMS how a TestDNSPush it asked for stands: subscribed, or
+        /// completed with its outcome - the white paper "DNS Push in Operation",
+        /// section 5.3.
+        /// </summary>
+        /// <param name="TestRequestId">The requestId of the TestDNSPush request.</param>
+        /// <param name="Stage">Subscribed or Completed.</param>
+        /// <param name="Outcome">With Completed: Received, NoPush, Refused, NotSupported, NotConnected or Bogus.</param>
+        /// <param name="ServerId">The name server it subscribed at.</param>
+        /// <param name="Transport">Its transport: TLS, SSH or OCPP.</param>
+        /// <param name="SubscribedAt">When the subscription was accepted.</param>
+        /// <param name="ReceivedAt">When the expected record arrived.</param>
+        /// <param name="Records">The records of the first PUSH (with Subscribed) or of the last (with Completed).</param>
+        /// <param name="DNSSEC">The validation status of the records, where the zone is validated.</param>
+        /// <param name="Error">In words, where something failed.</param>
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        ///
+        /// <param name="Destination">Whom to tell: the CSMS that asked; the CSMS when none.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CSMS.NotifyDNSPushTestResultResponse>
+
+            NotifyDNSPushTestResult(this IChargingStationNode  ChargingStation,
+
+                                    Int32                      TestRequestId,
+                                    String                     Stage,
+                                    String?                    Outcome               = null,
+                                    String?                    ServerId              = null,
+                                    String?                    Transport             = null,
+                                    DateTimeOffset?            SubscribedAt          = null,
+                                    DateTimeOffset?            ReceivedAt            = null,
+                                    IEnumerable<DNSAnswer>?    Records               = null,
+                                    String?                    DNSSEC                = null,
+                                    String?                    Error                 = null,
+                                    CustomData?                CustomData            = null,
+
+                                    SourceRouting?             Destination           = null,
+
+                                    IEnumerable<KeyPair>?      SignKeys              = null,
+                                    IEnumerable<SignInfo>?     SignInfos             = null,
+                                    IEnumerable<Signature>?    Signatures            = null,
+
+                                    Request_Id?                RequestId             = null,
+                                    DateTimeOffset?            RequestTimestamp      = null,
+                                    TimeSpan?                  RequestTimeout        = null,
+                                    EventTracking_Id?          EventTrackingId       = null,
+                                    SerializationFormats?      SerializationFormat   = null,
+                                    CancellationToken          CancellationToken     = default)
+
+
+                => ChargingStation.OCPP.OUT.NotifyDNSPushTestResult(
+                       new NotifyDNSPushTestResultRequest(
+
+                           Destination ?? SourceRouting.CSMS,
+
+                           TestRequestId,
+                           Stage,
+                           Outcome,
+                           ServerId,
+                           Transport,
+                           SubscribedAt,
+                           ReceivedAt,
+                           Records,
+                           DNSSEC,
+                           Error,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? ChargingStation.NextRequestId,
+                           RequestTimestamp ?? ChargingStation.Now,
+                           RequestTimeout   ?? ChargingStation.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.Empty,
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
         #region NotifyConnectionTestResult            (ConnectionTestRequestId, GeneratedAt, Test, ...)
 
         /// <summary>

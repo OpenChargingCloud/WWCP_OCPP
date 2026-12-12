@@ -3677,6 +3677,144 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         #endregion
 
+        #region GetDNSSubscriptions         (Destination, ServerId = null, Name = null, IncludeRecords = null, ...)
+
+        /// <summary>
+        /// Ask the charging station what it holds at its name servers, which of its connections
+        /// follow DNS changes and, of a Local Controller, what it holds upstream for its
+        /// stations - the white paper "DNS Push in Operation", section 5.2.
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="ServerId">Only the subscriptions at this name server, as the instance of its DNSServerController.</param>
+        /// <param name="Name">Only the subscriptions of this name.</param>
+        /// <param name="IncludeRecords">Whether the records currently held are included.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.GetDNSSubscriptionsResponse>
+
+            GetDNSSubscriptions(this ICSMSNode           CSMS,
+                                SourceRouting            Destination,
+                                String?                  ServerId              = null,
+                                String?                  Name                  = null,
+                                Boolean?                 IncludeRecords        = null,
+
+                                IEnumerable<KeyPair>?    SignKeys              = null,
+                                IEnumerable<SignInfo>?   SignInfos             = null,
+                                IEnumerable<Signature>?  Signatures            = null,
+
+                                Request_Id?              RequestId             = null,
+                                DateTimeOffset?          RequestTimestamp      = null,
+                                TimeSpan?                RequestTimeout        = null,
+                                EventTracking_Id?        EventTrackingId       = null,
+                                SerializationFormats?    SerializationFormat   = null,
+                                CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.GetDNSSubscriptions(
+                       new GetDNSSubscriptionsRequest(
+                           Destination,
+                           ServerId,
+                           Name,
+                           IncludeRecords,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
+        #region TestDNSPush                 (Destination, TestRequestId, Name, Expect, Type = null, ServerId = null, Timeout = null, ...)
+
+        /// <summary>
+        /// Have the charging station subscribe to a probe name and tell when the expected record
+        /// arrives - the white paper "DNS Push in Operation", section 5.3. Answered at once;
+        /// how the test stands follows in NotifyDNSPushTestResult requests with the same
+        /// requestId.
+        /// </summary>
+        /// <param name="Destination">The charging station.</param>
+        /// <param name="TestRequestId">The requestId the NotifyDNSPushTestResult requests will carry.</param>
+        /// <param name="Name">The probe name.</param>
+        /// <param name="Expect">The record, in presentation format, whose arrival completes the test.</param>
+        /// <param name="Type">The record type; TXT when none.</param>
+        /// <param name="ServerId">Subscribe at this name server only, as the instance of its DNSServerController.</param>
+        /// <param name="Timeout">How long to wait for the expected record after subscribing, 1 to 600 s; 60 s when none.</param>
+        ///
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.TestDNSPushResponse>
+
+            TestDNSPush(this ICSMSNode           CSMS,
+                        SourceRouting            Destination,
+                        Int32                    TestRequestId,
+                        String                   Name,
+                        String                   Expect,
+                        String?                  Type                  = null,
+                        String?                  ServerId              = null,
+                        TimeSpan?                Timeout               = null,
+
+                        IEnumerable<KeyPair>?    SignKeys              = null,
+                        IEnumerable<SignInfo>?   SignInfos             = null,
+                        IEnumerable<Signature>?  Signatures            = null,
+
+                        Request_Id?              RequestId             = null,
+                        DateTimeOffset?          RequestTimestamp      = null,
+                        TimeSpan?                RequestTimeout        = null,
+                        EventTracking_Id?        EventTrackingId       = null,
+                        SerializationFormats?    SerializationFormat   = null,
+                        CancellationToken        CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.TestDNSPush(
+                       new TestDNSPushRequest(
+                           Destination,
+                           TestRequestId,
+                           Name,
+                           Expect,
+                           Type,
+                           ServerId,
+                           Timeout,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           null,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region QueryModbus                 (Destination, EVSE, Function, Address, Count = null, Values = null, ...)
 
         /// <summary>
