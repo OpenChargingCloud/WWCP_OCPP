@@ -629,6 +629,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                Component.     Equals(VariableData.Component)      &&
                Variable.      Equals(VariableData.Variable)       &&
 
+             ((OldAttributeValue is     null &&  VariableData.OldAttributeValue is     null) ||
+              (OldAttributeValue is not null &&  VariableData.OldAttributeValue is not null && OldAttributeValue.Equals(VariableData.OldAttributeValue))) &&
+
             ((!AttributeType.HasValue && !VariableData.AttributeType.HasValue) ||
                AttributeType.HasValue &&  VariableData.AttributeType.HasValue && AttributeType.Value.Equals(VariableData.AttributeType.Value)) &&
 

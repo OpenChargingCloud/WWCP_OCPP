@@ -348,6 +348,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
 
                 Assert.That(response.Result.ResultCode,                                         Is.EqualTo(OCPP.ResultCode.OK));
                 Assert.That(response.Results.Take(5).Select(result => result.AttributeStatus),  Is.All.EqualTo(GetVariableStatus.Accepted));
+
+            });
+
+            // The local controller also exposes DeviceDataCtrlr capability discovery of its own Device Model.
+            var capabilities = await testCSMS1.GetVariables(
+                                         Destination:    SourceRouting.To(localController1.Id),
+                                         VariableData:   [
+                                                             new GetVariableData(new Component(nameof(DeviceDataCtrlr)), new Variable("ConditionalUpdatesSupported")),
+                                                             new GetVariableData(new Component(nameof(DeviceDataCtrlr)), new Variable("SupportedConsistencyModels")),
+                                                             new GetVariableData(new Component(nameof(DeviceDataCtrlr)), new Variable("TransactionScope")),
+                                                             new GetVariableData(new Component(nameof(DeviceDataCtrlr)), new Variable("TransactionalComponents"))
+                                                         ]
+                                     );
+
+            var capByName = capabilities.Results.ToDictionary(r => r.Variable.Name, r => r.AttributeValue, StringComparer.OrdinalIgnoreCase);
+
+            Assert.Multiple(() => {
+                Assert.That(capabilities.Results.Select(r => r.AttributeStatus), Is.All.EqualTo(GetVariableStatus.Accepted));
+                Assert.That(capByName["ConditionalUpdatesSupported"],            Is.EqualTo("true"));
+                Assert.That(capByName["SupportedConsistencyModels"],             Is.EqualTo("IndependentRequests,BASE,ACID"));
+                Assert.That(capByName["TransactionScope"],                       Is.EqualTo("PerSource"));
+                Assert.That((capByName["TransactionalComponents"] ?? "").Split(','), Does.Contain(nameof(EVQICtrlr)));
+            });
+
+            Assert.Multiple(() => {
                 Assert.That(response.Results.Take(5).Select(result => result.AttributeValue),   Is.EqualTo(new[] { $"{pinA},{pinB}", pinB, "2026-11-01T08:00:00Z", "Off", pinA }));
                 Assert.That(response.Results.LastOrDefault()?.AttributeStatus,                   Is.EqualTo(GetVariableStatus.UnknownComponent), "EVQICtrlr[TLSClient] is a station's");
 

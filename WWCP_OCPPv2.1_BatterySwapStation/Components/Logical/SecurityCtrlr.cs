@@ -195,13 +195,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
                     ValueSetter:      (newValue, oldValue) => {
 
                                                                   if (newValue is null)
-                                                                      return new ValueSetterResponse(this.OrganizationName, "The new OrganizationName must not be null!");
+                                                                      return ValueSetterResponse.Rejected(this.OrganizationName, "InvalidValue", "The new OrganizationName must not be null!");
 
                                                                   if (oldValue is not null && oldValue != this.OrganizationName)
-                                                                      return new ValueSetterResponse(this.OrganizationName, "The old OrganizationName is no longer valid!");
+                                                                      return ValueSetterResponse.Rejected(this.OrganizationName, "ValueChanged", $"The old OrganizationName is \"{this.OrganizationName}\" now, not \"{oldValue}\"!");
 
                                                                   this.OrganizationName = newValue;
-                                                                  return new ValueSetterResponse(this.OrganizationName);
+                                                                  return ValueSetterResponse.Accepted(this.OrganizationName);
 
                                                               },
 

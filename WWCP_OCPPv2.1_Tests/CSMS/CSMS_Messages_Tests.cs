@@ -1217,6 +1217,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                     var secondResult = setVariablesResponse.SetVariableResults.Skip(1).First();
                     Assert.That(secondResult.AttributeStatus,                               Is.EqualTo(SetVariableStatus.Rejected));
+                    Assert.That(secondResult.AttributeStatusInfo?.ReasonCode,               Is.EqualTo("ValueChanged"));
 
                     var thirdResult  = setVariablesResponse.SetVariableResults.Skip(2).First();
                     Assert.That(thirdResult. AttributeStatus,                               Is.EqualTo(SetVariableStatus.Accepted));

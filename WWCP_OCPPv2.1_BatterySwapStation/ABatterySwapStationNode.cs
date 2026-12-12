@@ -767,6 +767,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
                              MaxCertificateChainSize:            128
                          ));
 
+            AddComponent(new DeviceDataCtrlr(
+                             BytesPerMessage:                new DeviceDataCtrlr.BytesPerMessageClass { GetReport = 65536, GetVariables = 65536, SetVariables = 65536 },
+                             ItemsPerMessage:                new DeviceDataCtrlr.ItemsPerMessageClass { GetReport = 100,   GetVariables = 100,   SetVariables = 100   },
+                             ValueSize:                      new DeviceDataCtrlr.ValueSizeClass       { Configuration = 2500, Reporting = 2500 },
+                             TransactionalComponentsGetter:  () => OCPPv2_1.DeviceDataCtrlr.TransactionalComponentsOf(AllComponentConfigs)
+                         ));
+
             // A CSMS can request a report of the CustomizationCtrlr component to get a list of all customizations that are supported by the battery swap station.
 
             #endregion

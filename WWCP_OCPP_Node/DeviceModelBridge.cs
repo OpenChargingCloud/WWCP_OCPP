@@ -192,6 +192,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 deviceModelNode = Node;
 
+                // Advertise message limits and transactional capabilities of this node's Device Model.
+                Node.AddComponent(OCPPv2_1.DeviceDataCtrlr.ForNode(Node));
+
                 // SyncNetworkTime and TestTimeServer, answered with the node's
                 // time servers - see DeviceModelBridge.NetworkTime.cs.
                 ServeNetworkTimeOnDemand(Node);

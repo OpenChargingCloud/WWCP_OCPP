@@ -647,9 +647,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             => SetVariableResult is not null &&
 
-               AttributeStatus.     Equals(Equals(SetVariableResult.AttributeStatus))      &&
-               Component.  Equals(Equals(SetVariableResult.Component))   &&
-               Variable.   Equals(Equals(SetVariableResult.Variable))    &&
+               AttributeStatus.Equals(SetVariableResult.AttributeStatus) &&
+               Component.      Equals(SetVariableResult.Component)       &&
+               Variable.       Equals(SetVariableResult.Variable)        &&
 
             ((!AttributeType.      HasValue    && !SetVariableResult.AttributeType.      HasValue)    ||
                AttributeType.      HasValue    &&  SetVariableResult.AttributeType.      HasValue    && AttributeType.Value.Equals(SetVariableResult.AttributeType.Value)) &&

@@ -806,6 +806,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              MaxCertificateChainSize:            128
                          ));
 
+            AddComponent(DeviceDataCtrlr.ForNode(this));
+
             // A CSMS can request a report of the CustomizationCtrlr component to get a list of all customizations that are supported by the charging station.
 
             #endregion
