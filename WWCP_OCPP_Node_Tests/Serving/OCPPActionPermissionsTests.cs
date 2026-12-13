@@ -217,6 +217,32 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
         #endregion
 
+        #region AChargePointsSetDefaultTariff_AsksWhatTheCatalogueAsks()
+
+        /// <summary>
+        /// SetDefaultTariff, a message of its own in OCPP 1.6 as well, needs of a
+        /// signer of an OCPP 1.6 charge point what the catalogue asks of a login:
+        /// "tariffs:edit".
+        /// </summary>
+        [Test]
+        public void AChargePointsSetDefaultTariff_AsksWhatTheCatalogueAsks()
+        {
+
+            var chargePoints  = OCPPv1_6.CP.ChargePointActionPermissions.Default().
+                                    FirstOrDefault(permission => permission.Action == "SetDefaultTariff");
+
+            var ours          = OCPPActionPermissions.All.
+                                    FirstOrDefault(permission => permission.Action == "SetDefaultTariff");
+
+            Assert.That(chargePoints,               Is.Not.Null, "SetDefaultTariff is not in the charge point's table.");
+            Assert.That(ours,                       Is.Not.Null, "SetDefaultTariff is not in the catalogue.");
+            Assert.That(chargePoints!.Permissions,  Is.EquivalentTo(ours!.Permissions));
+            Assert.That(chargePoints. Permissions,  Is.EquivalentTo(new[] { "tariffs:edit" }));
+
+        }
+
+        #endregion
+
         #region TheEntryThatDecides_IsTheMostSpecific(...)
 
         /// <summary>

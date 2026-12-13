@@ -707,6 +707,74 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         #endregion
 
+        #region SetDefaultTariff           (Destination, ConnectorId, Tariff, ...)
+
+        /// <summary>
+        /// Give the given connector of the given charge point/networking node, or all of its
+        /// connectors (connector 0), a default tariff - the SetDefaultTariff of OCPP 2.1, as a
+        /// message of its own of OCPP 1.6.
+        /// </summary>
+        /// <param name="CentralSystem">The central system.</param>
+        /// <param name="Destination">The charge point/networking node identification.</param>
+        /// <param name="ConnectorId">The identification of the connector the default tariff applies to. A value of 0 means "all connectors".</param>
+        /// <param name="Tariff">The default tariff.</param>
+        ///
+        /// <param name="SignKeys">An optional enumeration of keys to sign this request.</param>
+        /// <param name="SignInfos">An optional enumeration of key algorithm information to sign this request.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="SerializationFormat">The optional serialization format for this request.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<SetDefaultTariffResponse>
+
+            SetDefaultTariff(this ICentralSystemNode  CentralSystem,
+                             SourceRouting            Destination,
+                             Connector_Id             ConnectorId,
+                             Tariff                   Tariff,
+
+                             IEnumerable<KeyPair>?    SignKeys              = null,
+                             IEnumerable<SignInfo>?   SignInfos             = null,
+                             IEnumerable<Signature>?  Signatures            = null,
+
+                             CustomData?              CustomData            = null,
+
+                             Request_Id?              RequestId             = null,
+                             DateTime?                RequestTimestamp      = null,
+                             TimeSpan?                RequestTimeout        = null,
+                             EventTracking_Id?        EventTrackingId       = null,
+                             SerializationFormats?    SerializationFormat   = null,
+                             CancellationToken        CancellationToken     = default)
+
+                => CentralSystem.OCPP.OUT.SetDefaultTariff(
+                       new SetDefaultTariffRequest(
+                           Destination,
+                           ConnectorId,
+                           Tariff,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CentralSystem.NextRequestId,
+                           RequestTimestamp ?? CentralSystem.Now,
+                           RequestTimeout   ?? CentralSystem.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CentralSystem.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region ReserveNow                 (Destination, ConnectorId, ReservationId, ExpiryDate, IdTag, ParentIdTag = null, ...)
 
         /// <summary>

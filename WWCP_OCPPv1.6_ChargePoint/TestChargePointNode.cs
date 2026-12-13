@@ -813,6 +813,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         public Func<ChangeTransactionTariffRequest, CancellationToken, Task<ChangeTransactionTariffResponse?>>?  OnChangeTransactionTariffByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a SetDefaultTariff - the owner of this node knows its connectors
+        /// and keeps their default tariffs - or null to leave it to this node, which
+        /// keeps no tariffs and rejects it.
+        /// </summary>
+        public Func<SetDefaultTariffRequest, CancellationToken, Task<SetDefaultTariffResponse?>>?  OnSetDefaultTariffByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a DataTransfer before this node does - the owner of this node
         /// knows the vendor extensions it speaks, such as the web payments of
         /// cloud.charging.open - or null where it knows none, and this node
@@ -1571,6 +1578,31 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 return new ChangeTransactionTariffResponse(
                            request,
                            TariffChangeStatus.Rejected
+                       );
+
+            };
+
+            #endregion
+
+            #region OnSetDefaultTariff
+
+            OCPP.IN.OnSetDefaultTariff += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
+
+                // The owner's to answer, where it has an answer: its connectors are
+                // the ones that have default tariffs.
+                if (OnSetDefaultTariffByOwner is Func<SetDefaultTariffRequest, CancellationToken, Task<SetDefaultTariffResponse?>> owner &&
+                    await owner(request, cancellationToken) is SetDefaultTariffResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming SetDefaultTariff of tariff '{request.Tariff.Id}' for connector {request.ConnectorId} rejected: no tariffs are kept here.");
+
+                return new SetDefaultTariffResponse(
+                           request,
+                           TariffSetStatus.Rejected
                        );
 
             };

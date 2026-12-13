@@ -248,7 +248,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         public CustomJObjectSerializerDelegate<CP.ChangeTransactionTariffResponse>?                     CustomChangeTransactionTariffResponseSerializer              { get; set; }
         //public CustomJObjectSerializerDelegate<CP.ClearTariffsResponse>?                                CustomClearTariffsResponseSerializer                         { get; set; }
-        //public CustomJObjectSerializerDelegate<CP.SetDefaultTariffResponse>?                            CustomSetDefaultTariffResponseSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CP.SetDefaultTariffResponse>?                            CustomSetDefaultTariffResponseSerializer                     { get; set; }
         //public CustomJObjectSerializerDelegate<CP.GetTariffsResponse>?                                  CustomGetTariffsResponseSerializer                           { get; set; }
 
 
@@ -315,7 +315,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         public CustomJObjectSerializerDelegate<CS.ChangeTransactionTariffRequest>?                 CustomChangeTransactionTariffRequestSerializer               { get; set; }
         //public CustomJObjectSerializerDelegate<CS.ClearTariffsRequest>?                            CustomClearTariffsRequestSerializer                          { get; set; }
-        //public CustomJObjectSerializerDelegate<CS.SetDefaultTariffRequest>?                        CustomSetDefaultTariffRequestSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CS.SetDefaultTariffRequest>?                        CustomSetDefaultTariffRequestSerializer                      { get; set; }
         //public CustomJObjectSerializerDelegate<CS.GetTariffsRequest>?                              CustomGetTariffsRequestSerializer                            { get; set; }
 
 
@@ -860,8 +860,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<CP.  ChangeTransactionTariffResponse>?             CustomChangeTransactionTariffResponseParser              { get; set; }
         //public CustomJObjectParserDelegate<CS.ClearTariffsRequest>?                         CustomClearTariffsRequestParser                          { get; set; }
         //public CustomJObjectParserDelegate<CP.  ClearTariffsResponse>?                        CustomClearTariffsResponseParser                         { get; set; }
-        //public CustomJObjectParserDelegate<CS.SetDefaultTariffRequest>?                     CustomSetDefaultTariffRequestParser                      { get; set; }
-        //public CustomJObjectParserDelegate<CP.  SetDefaultTariffResponse>?                    CustomSetDefaultTariffResponseParser                     { get; set; }
+        public CustomJObjectParserDelegate<CS.SetDefaultTariffRequest>?                     CustomSetDefaultTariffRequestParser                      { get; set; }
+        public CustomJObjectParserDelegate<CP.  SetDefaultTariffResponse>?                    CustomSetDefaultTariffResponseParser                     { get; set; }
         //public CustomJObjectParserDelegate<CS.GetTariffsRequest>?                           CustomGetTariffsRequestParser                            { get; set; }
         //public CustomJObjectParserDelegate<CP.  GetTariffsResponse>?                          CustomGetTariffsResponseParser                           { get; set; }
 

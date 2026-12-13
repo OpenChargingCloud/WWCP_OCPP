@@ -890,6 +890,24 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             public const String SecurityProfile                             = "SecurityProfile";
 
 
+            // Signed meter values after the OCA paper "Signed Meter Values in OCPP" v1.0 (2025-02-10)
+
+            /// <summary>
+            /// Whether the public key of the meter is sent with a signed meter value:
+            /// Never, OncePerTransaction or EveryMeterValue (see PublicKeyWithSignedMeterValue).
+            /// optional, RW, String
+            /// </summary>
+            public const String PublicKeyWithSignedMeterValue               = "PublicKeyWithSignedMeterValue";
+
+            /// <summary>
+            /// The prefix of the keys that hold the public key of the meter of a connector:
+            /// MeterPublicKey[ConnectorId], e.g. "MeterPublicKey1", in the OCA form of a public
+            /// key (see OCAPublicKey). Note that OCPP 1.6 limits a configuration value to 500 bytes.
+            /// optional, R, String
+            /// </summary>
+            public const String MeterPublicKeyPrefix                        = "MeterPublicKey";
+
+
             // CertificateSignedMaxSize
 
             // public const String Central System Certificate
