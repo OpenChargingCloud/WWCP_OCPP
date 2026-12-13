@@ -806,6 +806,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         public Func<RemoteStopTransactionRequest, CancellationToken, Task<RemoteStopTransactionResponse?>>?  OnRemoteStopTransactionByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a ChangeTransactionTariff - the owner of this node knows which
+        /// of its transactions that is, and what its tariff is - or null to leave
+        /// it to this node, which has no transactions and rejects it.
+        /// </summary>
+        public Func<ChangeTransactionTariffRequest, CancellationToken, Task<ChangeTransactionTariffResponse?>>?  OnChangeTransactionTariffByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a DataTransfer before this node does - the owner of this node
         /// knows the vendor extensions it speaks, such as the web payments of
         /// cloud.charging.open - or null where it knows none, and this node
@@ -1539,6 +1546,31 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 return new RemoteStopTransactionResponse(
                            request,
                            RemoteStartStopStatus.Rejected
+                       );
+
+            };
+
+            #endregion
+
+            #region OnChangeTransactionTariff
+
+            OCPP.IN.OnChangeTransactionTariff += async (timestamp,
+                                                        sender,
+                                                        connection,
+                                                        request,
+                                                        cancellationToken) => {
+
+                // The owner's to answer, where it has an answer: its transactions
+                // are the ones that have a tariff.
+                if (OnChangeTransactionTariffByOwner is Func<ChangeTransactionTariffRequest, CancellationToken, Task<ChangeTransactionTariffResponse?>> owner &&
+                    await owner(request, cancellationToken) is ChangeTransactionTariffResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming ChangeTransactionTariff of transaction '{request.TransactionId}' to tariff '{request.Tariff.Id}' rejected: there is none here.");
+
+                return new ChangeTransactionTariffResponse(
+                           request,
+                           TariffChangeStatus.Rejected
                        );
 
             };

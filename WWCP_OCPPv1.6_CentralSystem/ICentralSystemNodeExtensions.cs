@@ -640,6 +640,73 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CS
 
         #endregion
 
+        #region ChangeTransactionTariff    (Destination, TransactionId, Tariff, ...)
+
+        /// <summary>
+        /// Give the given running transaction at the given charge point/networking node another
+        /// tariff - the ChangeTransactionTariff of OCPP 2.1, as a message of its own of OCPP 1.6.
+        /// </summary>
+        /// <param name="CentralSystem">The central system.</param>
+        /// <param name="Destination">The charge point/networking node identification.</param>
+        /// <param name="TransactionId">The identification of the transaction whose tariff is to be changed.</param>
+        /// <param name="Tariff">The tariff to be applied to the transaction from now on.</param>
+        ///
+        /// <param name="SignKeys">An optional enumeration of keys to sign this request.</param>
+        /// <param name="SignInfos">An optional enumeration of key algorithm information to sign this request.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        ///
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        ///
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="SerializationFormat">The optional serialization format for this request.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<ChangeTransactionTariffResponse>
+
+            ChangeTransactionTariff(this ICentralSystemNode  CentralSystem,
+                                    SourceRouting            Destination,
+                                    Transaction_Id           TransactionId,
+                                    Tariff                   Tariff,
+
+                                    IEnumerable<KeyPair>?    SignKeys              = null,
+                                    IEnumerable<SignInfo>?   SignInfos             = null,
+                                    IEnumerable<Signature>?  Signatures            = null,
+
+                                    CustomData?              CustomData            = null,
+
+                                    Request_Id?              RequestId             = null,
+                                    DateTime?                RequestTimestamp      = null,
+                                    TimeSpan?                RequestTimeout        = null,
+                                    EventTracking_Id?        EventTrackingId       = null,
+                                    SerializationFormats?    SerializationFormat   = null,
+                                    CancellationToken        CancellationToken     = default)
+
+                => CentralSystem.OCPP.OUT.ChangeTransactionTariff(
+                       new ChangeTransactionTariffRequest(
+                           Destination,
+                           TransactionId,
+                           Tariff,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CentralSystem.NextRequestId,
+                           RequestTimestamp ?? CentralSystem.Now,
+                           RequestTimeout   ?? CentralSystem.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CentralSystem.Id),
+                           SerializationFormat,
+                           CancellationToken
+                       )
+                   );
+
+        #endregion
+
         #region ReserveNow                 (Destination, ConnectorId, ReservationId, ExpiryDate, IdTag, ParentIdTag = null, ...)
 
         /// <summary>

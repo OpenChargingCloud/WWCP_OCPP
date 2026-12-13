@@ -246,15 +246,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
                         $"Expected:       {Normalized(sample). ToString(Newtonsoft.Json.Formatting.None)}{Environment.NewLine}" +
                         $"CBOR:           {cbor.ToDiagnosticString()}");
 
-            SameKeys(sample, cbor, "");
+            // The prices of a tariff (ChangeTransactionTariff) are rates with their unit in
+            // CBOR, under the key "price", as with OCPP 2.1.
+            SameKeys(sample, cbor, "", new Dictionary<String, String> { { "priceKwh", "price" }, { "priceMinute", "price" } });
 
         }
 
         /// <summary>
-        /// The keys of every object of the JSON are the keys of every map of the CBOR.
+        /// The keys of every object of the JSON are the keys of every map of the CBOR -
+        /// or the keys they are given in CBOR.
         /// </summary>
-        internal static void SameKeys(JToken JSON, CBORValue CBOR, String Path)
+        internal static void SameKeys(JToken JSON, CBORValue CBOR, String Path, IDictionary<String, String>? KeysInCBOR = null)
         {
+
+            String keyInCBOR(String name)
+                => KeysInCBOR is not null && KeysInCBOR.TryGetValue(name, out var key) ? key : name;
 
             if (JSON is JObject jsonObject)
             {
@@ -264,12 +270,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
                     return;
 
                 Assert.That(CBOR.AsMap().Select(entry => entry.Key.AsText()).OrderBy(key => key, StringComparer.Ordinal),
-                            Is.EqualTo(jsonObject.Properties().Select(property => property.Name).OrderBy(key => key, StringComparer.Ordinal)),
+                            Is.EqualTo(jsonObject.Properties().Select(property => keyInCBOR(property.Name)).OrderBy(key => key, StringComparer.Ordinal)),
                             $"The keys of the map at '{Path}'");
 
                 foreach (var property in jsonObject.Properties())
-                    if (CBOR.TryGetValue(CBORValue.FromText(property.Name), out var value))
-                        SameKeys(property.Value, value, $"{Path}/{property.Name}");
+                    if (CBOR.TryGetValue(CBORValue.FromText(keyInCBOR(property.Name)), out var value))
+                        SameKeys(property.Value, value, $"{Path}/{property.Name}", KeysInCBOR);
 
             }
 
@@ -278,7 +284,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
                 var cborArray = CBOR.AsArray();
                 Assert.That(cborArray.Count, Is.EqualTo(jsonArray.Count), $"The items of the array at '{Path}'");
                 for (var i = 0; i < jsonArray.Count; i++)
-                    SameKeys(jsonArray[i], cborArray[i], $"{Path}[{i}]");
+                    SameKeys(jsonArray[i], cborArray[i], $"{Path}[{i}]", KeysInCBOR);
             }
 
         }

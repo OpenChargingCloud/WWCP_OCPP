@@ -191,6 +191,32 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
         #endregion
 
+        #region AChargePointsChangeTransactionTariff_AsksWhatTheCatalogueAsks()
+
+        /// <summary>
+        /// ChangeTransactionTariff, a message of its own in OCPP 1.6 as well, needs
+        /// of a signer of an OCPP 1.6 charge point what the catalogue asks of a
+        /// login: "session:run".
+        /// </summary>
+        [Test]
+        public void AChargePointsChangeTransactionTariff_AsksWhatTheCatalogueAsks()
+        {
+
+            var chargePoints  = OCPPv1_6.CP.ChargePointActionPermissions.Default().
+                                    FirstOrDefault(permission => permission.Action == "ChangeTransactionTariff");
+
+            var ours          = OCPPActionPermissions.All.
+                                    FirstOrDefault(permission => permission.Action == "ChangeTransactionTariff");
+
+            Assert.That(chargePoints,               Is.Not.Null, "ChangeTransactionTariff is not in the charge point's table.");
+            Assert.That(ours,                       Is.Not.Null, "ChangeTransactionTariff is not in the catalogue.");
+            Assert.That(chargePoints!.Permissions,  Is.EquivalentTo(ours!.Permissions));
+            Assert.That(chargePoints. Permissions,  Is.EquivalentTo(new[] { "session:run" }));
+
+        }
+
+        #endregion
+
         #region TheEntryThatDecides_IsTheMostSpecific(...)
 
         /// <summary>
