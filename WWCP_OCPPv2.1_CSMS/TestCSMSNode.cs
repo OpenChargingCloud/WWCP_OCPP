@@ -95,6 +95,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// </remarks>
         public OnAuthorizeDelegate?  AuthorizeProcessor    { get; set; }
 
+        /// <summary>
+        /// The limit a charging station is to keep to from now on, given in
+        /// the answer to its TransactionEvent: a limit raised while the
+        /// transaction runs, as OCPP 2.1 lets the CSMS raise it there. Null,
+        /// or null returned, for no limit in the answer.
+        /// </summary>
+        /// <remarks>
+        /// Only the limit: the rest of the answer stays the node's own.
+        /// </remarks>
+        public Func<TransactionEventRequest, TransactionLimits?>?  TransactionEventLimits    { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -863,6 +874,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 // MeterValues
                 // PreconditioningStatus
 
+                var limits = TransactionEventLimits?.Invoke(request);
+
                 return Task.FromResult(
                            // Plugfest 2024-04 fixes...
                            request.TriggerReason == TriggerReason.Authorized ||
@@ -877,6 +890,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                                                    CacheExpiryDateTime:   Now + TimeSpan.FromDays(1)
                                                                ),
                                      UpdatedPersonalMessage:   null,
+                                     TransactionLimits:        limits,
                                      CustomData:               null
                                  )
 
@@ -886,6 +900,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                      ChargingPriority:         null,
                                      IdTokenInfo:              null,
                                      UpdatedPersonalMessage:   null,
+                                     TransactionLimits:        limits,
                                      CustomData:               null
                                  )
 
