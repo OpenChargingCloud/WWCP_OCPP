@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.WWCP;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -371,7 +372,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 if (!CBOR.ParseMandatory("price",
                                          "price per minute",
                                          (CBORValue value, out Decimal amount, out String? errorResponse) =>
-                                             OCPPCBORExtensions.TryParseRate(value, org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Minute, 0, out amount, out errorResponse),
+                                             OCPPCBORExtensions.TryParseRate(value, org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Minute, 0, out amount, out errorResponse),
                                          out Decimal PriceMinute,
                                          out ErrorResponse))
                 {
@@ -450,7 +451,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         {
 
             var cbor = OCPPCBORExtensions.Map(
-                           ("price",                   OCPPCBORExtensions.RateToCBOR(PriceMinute, org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Minute)),
+                           ("price",                   OCPPCBORExtensions.RateToCBOR(PriceMinute, org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Minute)),
                            ("conditions",              Conditions?.ToCBOR()),
                            ("customData",              CustomData?.ToCBOR())
                        );

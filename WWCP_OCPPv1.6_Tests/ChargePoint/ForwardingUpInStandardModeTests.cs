@@ -33,6 +33,7 @@ using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPP.WebSockets;
 using cloud.charging.open.protocols.OCPPv1_6.CP;
 using cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

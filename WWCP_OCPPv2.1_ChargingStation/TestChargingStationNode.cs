@@ -36,6 +36,7 @@ using cloud.charging.open.protocols.WWCP.WebSockets;
 
 using cloud.charging.open.protocols.OCPP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 using CertificateAnswer       = cloud.charging.open.protocols.OCPP.CertificateAnswer;
 using CertificateAnswerStatus = cloud.charging.open.protocols.OCPP.CertificateAnswerStatus;

@@ -36,6 +36,7 @@ using org.GraphDefined.Vanaheimr.Hermod.TCP;
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using Microsoft.Extensions.Logging;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

@@ -37,6 +37,7 @@ using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.OCPP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv2_1.CS;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

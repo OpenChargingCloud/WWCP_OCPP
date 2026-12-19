@@ -25,6 +25,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

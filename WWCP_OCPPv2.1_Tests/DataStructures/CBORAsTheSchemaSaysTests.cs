@@ -24,6 +24,7 @@ using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using static cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures.AsTheSchemaSaysTests;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -344,7 +345,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             Assert.That(cbor.TryGetValue(CBORValue.FromText("unitOfMeasure"), out _), Is.False);
             Assert.That(cbor.TryGetValue(CBORValue.FromText("value"), out var value),  Is.True);
             Assert.That(MetrologicalValue.TryParse(value, out var metrologicalValue, out errorResponse), Is.True, errorResponse);
-            Assert.That(metrologicalValue.Unit == org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour, Is.True);
+            Assert.That(metrologicalValue.Unit == org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour, Is.True);
             Assert.That(metrologicalValue.Prefix.Exponent, Is.EqualTo(6));
             Assert.That(metrologicalValue.Value,           Is.EqualTo(12));
 
@@ -437,7 +438,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             Assert.That(cbor.TryGetValue(CBORValue.FromText("price"), out var p),   Is.True);
             Assert.That(MetrologicalValue.TryParse(p, out var metrologicalValue, out errorResponse), Is.True, errorResponse);
             Assert.That(metrologicalValue.Value, Is.EqualTo(0.00039M));
-            Assert.That(metrologicalValue.Unit == new UnitExpression(new UnitFactor(org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour, -1)), Is.True);
+            Assert.That(metrologicalValue.Unit == new UnitExpression(new UnitFactor(org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour, -1)), Is.True);
 
         }
 
@@ -640,12 +641,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             Assert.That(OCPPv2_1.ACChargingParameters.TryParse(JObject.Parse("""{ "energyAmount": 20000.5, "evMinCurrent": 6.5, "evMaxCurrent": 31.5, "evMaxVoltage": 400.5 }"""), out var ac, out var errorResponse), Is.True, errorResponse);
             var current = ValueOf(ac!.ToCBOR(), "evMaxCurrent");
             Assert.That(current.Value, Is.EqualTo(31.5M));
-            Assert.That(current.Unit == new UnitExpression(org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ampere), Is.True);
+            Assert.That(current.Unit == new UnitExpression(org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ampere), Is.True);
 
             Assert.That(OCPPv2_1.EVPriceRule.TryParse(JObject.Parse("""{ "energyFee": 0.39, "powerRangeStart": 0 }"""), out var priceRule, out errorResponse), Is.True, errorResponse);
             var fee = ValueOf(priceRule!.ToCBOR(), "energyFee");
             Assert.That(fee.Value, Is.EqualTo(0.00039M));
-            Assert.That(fee.Unit == new UnitExpression(new UnitFactor(org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour, -1)), Is.True);
+            Assert.That(fee.Unit == new UnitExpression(new UnitFactor(org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour, -1)), Is.True);
 
             Assert.That(OCPPv2_1.Hysteresis.TryParse(JObject.Parse("""{ "hysteresisGradient": 0.5 }"""), out var hysteresis, out errorResponse), Is.True, errorResponse);
             var gradient = ValueOf(hysteresis!.ToCBOR(), "hysteresisGradient");

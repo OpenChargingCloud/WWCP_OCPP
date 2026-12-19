@@ -316,8 +316,8 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             => OCPPCommon.WebSockets.OCPP_CBORFrame.Join(
                    JArray.Parse(Text),
-                   org.GraphDefined.Vanaheimr.Illias.CBORValue.FromMap(
-                       Array.Empty<KeyValuePair<org.GraphDefined.Vanaheimr.Illias.CBORValue, org.GraphDefined.Vanaheimr.Illias.CBORValue>>()
+                   org.GraphDefined.Vanaheimr.MetrologicalCBOR.CBORValue.FromMap(
+                       Array.Empty<KeyValuePair<org.GraphDefined.Vanaheimr.MetrologicalCBOR.CBORValue, org.GraphDefined.Vanaheimr.MetrologicalCBOR.CBORValue>>()
                    )
                ).ToByteArray();
 

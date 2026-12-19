@@ -25,8 +25,9 @@ using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
-using Unit = org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure;
+using Unit = org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure;
 
 #endregion
 

@@ -28,6 +28,7 @@ using cloud.charging.open.protocols.OCPPv2_1.ISO15118_20.CommonTypes;
 using System;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

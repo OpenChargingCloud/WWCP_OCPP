@@ -25,6 +25,7 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv1_6.CP;
 using System.Security.Cryptography.X509Certificates;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

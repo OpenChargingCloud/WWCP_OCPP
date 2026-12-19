@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.WWCP;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -448,32 +449,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// The units of the specification's "Standardized Units of Measure" that are
         /// metrological units: the unit and the power of ten its prefix is.
         /// </summary>
-        private static readonly Dictionary<String, (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure Unit, Int32 Exponent)> metrologicalUnits = new() {
-            { "A",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ampere,                  0) },
-            { "B",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Byte,                    0) },
-            { "Celsius",  (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Celsius,                 0) },
-            { "Deg",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Degree,                  0) },
-            { "Hz",       (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Hertz,                   0) },
-            { "mHz",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Hertz,                  -3) },
-            { "K",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Kelvin,                  0) },
-            { "lx",       (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Lux,                     0) },
-            { "m",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Meter,                   0) },
-            { "N",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Newton,                  0) },
-            { "Ohm",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ohm,                     0) },
-            { "kPa",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Pascal,                  3) },
-            { "Percent",  (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Percent,                 0) },
-            { "s",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Second,                  0) },
-            { "V",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Volt,                    0) },
-            { "VA",       (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpere,              0) },
-            { "kVA",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpere,              3) },
-            { "var",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpereReactive,      0) },
-            { "kvar",     (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpereReactive,      3) },
-            { "varh",     (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpereReactiveHour,  0) },
-            { "kvarh",    (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.VoltAmpereReactiveHour,  3) },
-            { "W",        (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Watt,                    0) },
-            { "kW",       (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Watt,                    3) },
-            { "Wh",       (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour,                0) },
-            { "kWh",      (org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour,                3) }
+        private static readonly Dictionary<String, (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure Unit, Int32 Exponent)> metrologicalUnits = new() {
+            { "A",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ampere,                  0) },
+            { "B",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Byte,                    0) },
+            { "Celsius",  (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Celsius,                 0) },
+            { "Deg",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Degree,                  0) },
+            { "Hz",       (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Hertz,                   0) },
+            { "mHz",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Hertz,                  -3) },
+            { "K",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Kelvin,                  0) },
+            { "lx",       (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Lux,                     0) },
+            { "m",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Meter,                   0) },
+            { "N",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Newton,                  0) },
+            { "Ohm",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ohm,                     0) },
+            { "kPa",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Pascal,                  3) },
+            { "Percent",  (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Percent,                 0) },
+            { "s",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Second,                  0) },
+            { "V",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Volt,                    0) },
+            { "VA",       (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpere,              0) },
+            { "kVA",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpere,              3) },
+            { "var",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpereReactive,      0) },
+            { "kvar",     (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpereReactive,      3) },
+            { "varh",     (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpereReactiveHour,  0) },
+            { "kvarh",    (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.VoltAmpereReactiveHour,  3) },
+            { "W",        (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Watt,                    0) },
+            { "kW",       (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Watt,                    3) },
+            { "Wh",       (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour,                0) },
+            { "kWh",      (org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour,                3) }
         };
 
 

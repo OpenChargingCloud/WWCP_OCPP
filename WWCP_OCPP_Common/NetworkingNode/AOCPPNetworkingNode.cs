@@ -41,6 +41,7 @@ using cloud.charging.open.protocols.OCPP.SSH;
 using cloud.charging.open.protocols.OCPP.WebSockets;
 using Newtonsoft.Json.Linq;
 using Microsoft.Extensions.Logging;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
