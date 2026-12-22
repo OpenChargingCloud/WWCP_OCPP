@@ -246,9 +246,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         //public CustomJObjectSerializerDelegate<CP.CostUpdatedResponse>?                                 CustomCostUpdatedResponseSerializer                          { get; set; }
         //public CustomJObjectSerializerDelegate<CP.CustomerInformationResponse>?                         CustomCustomerInformationResponseSerializer                  { get; set; }
 
-        //public CustomJObjectSerializerDelegate<CP.ChangeTransactionTariffResponse>?                     CustomChangeTransactionTariffResponseSerializer              { get; set; }
+        public CustomJObjectSerializerDelegate<CP.ChangeTransactionTariffResponse>?                     CustomChangeTransactionTariffResponseSerializer              { get; set; }
         //public CustomJObjectSerializerDelegate<CP.ClearTariffsResponse>?                                CustomClearTariffsResponseSerializer                         { get; set; }
-        //public CustomJObjectSerializerDelegate<CP.SetDefaultTariffResponse>?                            CustomSetDefaultTariffResponseSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CP.SetDefaultTariffResponse>?                            CustomSetDefaultTariffResponseSerializer                     { get; set; }
         //public CustomJObjectSerializerDelegate<CP.GetTariffsResponse>?                                  CustomGetTariffsResponseSerializer                           { get; set; }
 
 
@@ -313,9 +313,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         //public CustomJObjectSerializerDelegate<CS.CostUpdatedRequest>?                             CustomCostUpdatedRequestSerializer                           { get; set; }
         //public CustomJObjectSerializerDelegate<CS.CustomerInformationRequest>?                     CustomCustomerInformationRequestSerializer                   { get; set; }
 
-        //public CustomJObjectSerializerDelegate<CS.ChangeTransactionTariffRequest>?                 CustomChangeTransactionTariffRequestSerializer               { get; set; }
+        public CustomJObjectSerializerDelegate<CS.ChangeTransactionTariffRequest>?                 CustomChangeTransactionTariffRequestSerializer               { get; set; }
         //public CustomJObjectSerializerDelegate<CS.ClearTariffsRequest>?                            CustomClearTariffsRequestSerializer                          { get; set; }
-        //public CustomJObjectSerializerDelegate<CS.SetDefaultTariffRequest>?                        CustomSetDefaultTariffRequestSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CS.SetDefaultTariffRequest>?                        CustomSetDefaultTariffRequestSerializer                      { get; set; }
         //public CustomJObjectSerializerDelegate<CS.GetTariffsRequest>?                              CustomGetTariffsRequestSerializer                            { get; set; }
 
 
@@ -540,6 +540,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<GetExecutingEnvironmentResponse>?                     CustomGetExecutingEnvironmentResponseSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<QueryDNSRequest>?                                     CustomQueryDNSRequestSerializer                              { get; set; }
         public CustomJObjectSerializerDelegate<QueryDNSResponse>?                                    CustomQueryDNSResponseSerializer                             { get; set; }
+        public CustomJObjectSerializerDelegate<CS.GetDNSSubscriptionsRequest>?                              CustomGetDNSSubscriptionsRequestSerializer                   { get; set; }
+        public CustomJObjectSerializerDelegate<CP.GetDNSSubscriptionsResponse>?                             CustomGetDNSSubscriptionsResponseSerializer                  { get; set; }
+        public CustomJObjectSerializerDelegate<CS.TestDNSPushRequest>?                                      CustomTestDNSPushRequestSerializer                           { get; set; }
+        public CustomJObjectSerializerDelegate<CP.TestDNSPushResponse>?                                     CustomTestDNSPushResponseSerializer                          { get; set; }
+        public CustomJObjectSerializerDelegate<CP.NotifyDNSPushTestResultRequest>?                          CustomNotifyDNSPushTestResultRequestSerializer               { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyDNSPushTestResultResponse>?                         CustomNotifyDNSPushTestResultResponseSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<QueryModbusRequest>?                                   CustomQueryModbusRequestSerializer                           { get; set; }
         public CustomJObjectSerializerDelegate<QueryModbusResponse>?                                  CustomQueryModbusResponseSerializer                          { get; set; }
         public CustomJObjectSerializerDelegate<TimeTravelRequest>?                                   CustomTimeTravelRequestSerializer                            { get; set; }
@@ -619,7 +625,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectSerializerDelegate<IdToken>?                                             CustomIdTokenSerializer                                      { get; set; }
         //public CustomJObjectSerializerDelegate<AdditionalInfo>?                                      CustomAdditionalInfoSerializer                               { get; set; }
         //public CustomJObjectSerializerDelegate<IdTokenInfo>?                                         CustomIdTokenInfoSerializer                                  { get; set; }
-        //public CustomJObjectSerializerDelegate<MessageContent>?                                      CustomMessageContentSerializer                               { get; set; }
+        public CustomJObjectSerializerDelegate<MessageContent>?                                      CustomMessageContentSerializer                               { get; set; }
         public CustomJObjectSerializerDelegate<ChargingProfile>?                                     CustomChargingProfileSerializer                              { get; set; }
         //public CustomJObjectSerializerDelegate<LimitBeyondSoC>?                                      CustomLimitAtSoCSerializer                               { get; set; }
         public CustomJObjectSerializerDelegate<ChargingSchedule>?                                    CustomChargingScheduleSerializer                             { get; set; }
@@ -632,13 +638,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         //public CustomJObjectSerializerDelegate<ConsumptionCost>?                                     CustomConsumptionCostSerializer                              { get; set; }
         //public CustomJObjectSerializerDelegate<Cost>?                                                CustomCostSerializer                                         { get; set; }
 
-        //public CustomJObjectSerializerDelegate<Tariff>?                                              CustomTariffSerializer                                       { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffEnergy>?                                        CustomTariffEnergySerializer                                 { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffEnergyPrice>?                                   CustomTariffEnergyPriceSerializer                            { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffTime>?                                          CustomTariffTimeSerializer                                   { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffTimePrice>?                                     CustomTariffTimePriceSerializer                              { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffFixed>?                                         CustomTariffFixedSerializer                                  { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffFixedPrice>?                                    CustomTariffFixedPriceSerializer                             { get; set; }
+        public CustomJObjectSerializerDelegate<Tariff>?                                              CustomTariffSerializer                                       { get; set; }
+        public CustomJObjectSerializerDelegate<TariffEnergy>?                                        CustomTariffEnergySerializer                                 { get; set; }
+        public CustomJObjectSerializerDelegate<TariffEnergyPrice>?                                   CustomTariffEnergyPriceSerializer                            { get; set; }
+        public CustomJObjectSerializerDelegate<TariffTime>?                                          CustomTariffTimeSerializer                                   { get; set; }
+        public CustomJObjectSerializerDelegate<TariffTimePrice>?                                     CustomTariffTimePriceSerializer                              { get; set; }
+        public CustomJObjectSerializerDelegate<TariffFixed>?                                         CustomTariffFixedSerializer                                  { get; set; }
+        public CustomJObjectSerializerDelegate<TariffFixedPrice>?                                    CustomTariffFixedPriceSerializer                             { get; set; }
         //public CustomJObjectSerializerDelegate<TariffAssignment>?                                    CustomTariffAssignmentSerializer                             { get; set; }
         //public CustomJObjectSerializerDelegate<ClearTariffsResult>?                                  CustomClearTariffsResultSerializer                           { get; set; }
 
@@ -704,9 +710,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         // E2E Charging Tariff Extensions
         //public CustomJObjectSerializerDelegate<Tariff>?                                              CustomChargingTariffSerializer                               { get; set; }
-        //public CustomJObjectSerializerDelegate<Price>?                                               CustomPriceSerializer                                        { get; set; }
-        //public CustomJObjectSerializerDelegate<TaxRate>?                                             CustomTaxRateSerializer                                      { get; set; }
-        //public CustomJObjectSerializerDelegate<TariffConditions>?                                    CustomTariffConditionsSerializer                             { get; set; }
+        public CustomJObjectSerializerDelegate<Price>?                                               CustomPriceSerializer                                        { get; set; }
+        public CustomJObjectSerializerDelegate<TaxRate>?                                             CustomTaxRateSerializer                                      { get; set; }
+        public CustomJObjectSerializerDelegate<TariffConditions>?                                    CustomTariffConditionsSerializer                             { get; set; }
         //public CustomJObjectSerializerDelegate<EnergyMix>?                                           CustomEnergyMixSerializer                                    { get; set; }
         //public CustomJObjectSerializerDelegate<EnergySource>?                                        CustomEnergySourceSerializer                                 { get; set; }
         //public CustomJObjectSerializerDelegate<EnvironmentalImpact>?                                 CustomEnvironmentalImpactSerializer                          { get; set; }
@@ -850,12 +856,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         //public CustomJObjectParserDelegate<CP.  UsePriorityChargingResponse>?                 CustomUsePriorityChargingResponseParser                  { get; set; }
 
 
-        //public CustomJObjectParserDelegate<CS.ChangeTransactionTariffRequest>?              CustomChangeTransactionTariffRequestParser               { get; set; }
-        //public CustomJObjectParserDelegate<CP.  ChangeTransactionTariffResponse>?             CustomChangeTransactionTariffResponseParser              { get; set; }
+        public CustomJObjectParserDelegate<CS.ChangeTransactionTariffRequest>?              CustomChangeTransactionTariffRequestParser               { get; set; }
+        public CustomJObjectParserDelegate<CP.  ChangeTransactionTariffResponse>?             CustomChangeTransactionTariffResponseParser              { get; set; }
         //public CustomJObjectParserDelegate<CS.ClearTariffsRequest>?                         CustomClearTariffsRequestParser                          { get; set; }
         //public CustomJObjectParserDelegate<CP.  ClearTariffsResponse>?                        CustomClearTariffsResponseParser                         { get; set; }
-        //public CustomJObjectParserDelegate<CS.SetDefaultTariffRequest>?                     CustomSetDefaultTariffRequestParser                      { get; set; }
-        //public CustomJObjectParserDelegate<CP.  SetDefaultTariffResponse>?                    CustomSetDefaultTariffResponseParser                     { get; set; }
+        public CustomJObjectParserDelegate<CS.SetDefaultTariffRequest>?                     CustomSetDefaultTariffRequestParser                      { get; set; }
+        public CustomJObjectParserDelegate<CP.  SetDefaultTariffResponse>?                    CustomSetDefaultTariffResponseParser                     { get; set; }
         //public CustomJObjectParserDelegate<CS.GetTariffsRequest>?                           CustomGetTariffsRequestParser                            { get; set; }
         //public CustomJObjectParserDelegate<CP.  GetTariffsResponse>?                          CustomGetTariffsResponseParser                           { get; set; }
 
@@ -1005,6 +1011,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public CustomJObjectParserDelegate<GetExecutingEnvironmentResponse>?                           CustomGetExecutingEnvironmentResponseParser              { get; set; }
         public CustomJObjectParserDelegate<QueryDNSRequest>?                                           CustomQueryDNSRequestParser                              { get; set; }
         public CustomJObjectParserDelegate<QueryDNSResponse>?                                          CustomQueryDNSResponseParser                             { get; set; }
+        public CustomJObjectParserDelegate<CS.GetDNSSubscriptionsRequest>?                                    CustomGetDNSSubscriptionsRequestParser                   { get; set; }
+        public CustomJObjectParserDelegate<CP.GetDNSSubscriptionsResponse>?                                   CustomGetDNSSubscriptionsResponseParser                  { get; set; }
+        public CustomJObjectParserDelegate<CS.TestDNSPushRequest>?                                            CustomTestDNSPushRequestParser                           { get; set; }
+        public CustomJObjectParserDelegate<CP.TestDNSPushResponse>?                                           CustomTestDNSPushResponseParser                          { get; set; }
+        public CustomJObjectParserDelegate<CP.NotifyDNSPushTestResultRequest>?                                CustomNotifyDNSPushTestResultRequestParser               { get; set; }
+        public CustomJObjectParserDelegate<CS.NotifyDNSPushTestResultResponse>?                               CustomNotifyDNSPushTestResultResponseParser              { get; set; }
         public CustomJObjectParserDelegate<QueryModbusRequest>?                                         CustomQueryModbusRequestParser                           { get; set; }
         public CustomJObjectParserDelegate<QueryModbusResponse>?                                        CustomQueryModbusResponseParser                          { get; set; }
         public CustomJObjectParserDelegate<TimeTravelRequest>?                                         CustomTimeTravelRequestParser                            { get; set; }

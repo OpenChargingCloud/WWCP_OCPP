@@ -49,7 +49,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
     public partial class TestLocalControllerNode : ALocalControllerNode,
                                                    ILocalControllerNode,
                                                    IFileTransferNode,
-                                                   IEnrollCertificateNode
+                                                   IEnrollCertificateNode,
+                                                   IDNSPushTestNode
     {
 
         #region Properties
@@ -94,6 +95,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
         /// nothing here would make a key.
         /// </summary>
         public OnEnrollCertificateDelegate?  EnrollCertificateProcessor    { get; set; }
+
+        /// <summary>
+        /// What answers a GetDNSSubscriptions request for the controller itself: the DNS
+        /// Push client and push proxy of the WWCP node it runs in ("DNS Push in
+        /// Operation", section 5.2). Without one, it is answered Rejected with "Disabled".
+        /// </summary>
+        public OnGetDNSSubscriptionsDelegate?  GetDNSSubscriptionsProcessor    { get; set; }
+
+        /// <summary>
+        /// What answers a TestDNSPush request for the controller itself, and runs the test
+        /// (section 5.3). Without one, it is answered Rejected with "Disabled".
+        /// </summary>
+        public OnTestDNSPushDelegate?          TestDNSPushProcessor            { get; set; }
 
         /// <summary>
         /// What answers a CertificateSigned for the controller itself: whoever
@@ -830,6 +844,47 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
                               Request:     request,
                               Status:      UpdateFirmwareStatus.Rejected,
                               StatusInfo:  new StatusInfo("NotSupported", "This local controller fetches no firmware.")
+                          )
+                      );
+
+            #endregion
+
+            #region OnGetDNSSubscriptions / OnTestDNSPush
+
+            // For the controller itself; what is for a station is forwarded.
+            OCPP.IN.OnGetDNSSubscriptions += (timestamp,
+                                              sender,
+                                              connection,
+                                              request,
+                                              ct) =>
+
+                GetDNSSubscriptionsProcessor is OnGetDNSSubscriptionsDelegate processor
+
+                    ? processor(timestamp, sender, connection, request, ct)
+
+                    : Task.FromResult(
+                          CS.GetDNSSubscriptionsResponse.Rejected(
+                              request,
+                              "Disabled",
+                              "This local controller has no DNS Push client."
+                          )
+                      );
+
+            OCPP.IN.OnTestDNSPush += (timestamp,
+                                      sender,
+                                      connection,
+                                      request,
+                                      ct) =>
+
+                TestDNSPushProcessor is OnTestDNSPushDelegate processor
+
+                    ? processor(timestamp, sender, connection, request, ct)
+
+                    : Task.FromResult(
+                          CS.TestDNSPushResponse.Rejected(
+                              request,
+                              "Disabled",
+                              "This local controller has no DNS Push client."
                           )
                       );
 

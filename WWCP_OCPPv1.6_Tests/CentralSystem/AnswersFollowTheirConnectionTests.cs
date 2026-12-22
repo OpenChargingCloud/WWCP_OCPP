@@ -35,6 +35,7 @@ using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPP.WebSockets;
 using cloud.charging.open.protocols.OCPPv1_6.CP;
 using cloud.charging.open.protocols.OCPPv1_6.CS;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -177,7 +178,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
                                         RemoteURL:                URL.Parse($"http://127.0.0.1:{server.IPPort}/{chargePoint.Id}"),
                                         NextHopNetworkingNodeId:  NetworkingNode_Id.CentralSystem,
                                         HTTPAuthentication:       HTTPBasicAuthentication.Create(chargePoint.Id.ToString(), "1234abcd"),
-                                        DisableWebSocketPings:    true
+                                        DisableWebSocketPings:    true,
+                                        HandshakeTimeout:         Handshakes.Within
                                     );
 
                 Assert.That(upgrade.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols),

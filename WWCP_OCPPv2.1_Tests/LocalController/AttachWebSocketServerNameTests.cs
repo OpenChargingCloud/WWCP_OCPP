@@ -122,7 +122,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
 
                 var response = await chargingStation.ConnectOCPPWebSocketClient(
                                          RemoteURL:            URL.Parse($"http://127.0.0.1:{server.IPPort}/{chargingStation.Id}"),
-                                         HTTPAuthentication:   HTTPBasicAuthentication.Create(chargingStation.Id.ToString(), "1234abcd")
+                                         HTTPAuthentication:   HTTPBasicAuthentication.Create(chargingStation.Id.ToString(), "1234abcd"),
+                                         HandshakeTimeout:     Handshakes.Within
                                      );
 
                 Assert.Multiple(() => {

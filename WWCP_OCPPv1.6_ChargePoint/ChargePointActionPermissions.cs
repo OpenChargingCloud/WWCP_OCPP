@@ -115,6 +115,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                    ActionPermission.Needs  ("RemoteStartTransaction",  "session:run"),
                    ActionPermission.Needs  ("RemoteStopTransaction",   "session:run"),
+
+                   // Another tariff for a running transaction, as with OCPP 2.1.
+                   ActionPermission.Needs  ("ChangeTransactionTariff", "session:run"),
+
+                   // The default tariff of a connector, or of all of them, as with OCPP 2.1.
+                   ActionPermission.Needs  ("SetDefaultTariff",        "tariffs:edit"),
+
                    ActionPermission.Needs  ("UnlockConnector",         "unlock:run"),
                    ActionPermission.Needs  ("ChangeAvailability",      "availability:edit"),
 

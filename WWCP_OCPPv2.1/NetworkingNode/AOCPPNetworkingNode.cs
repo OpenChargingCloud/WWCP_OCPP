@@ -36,6 +36,7 @@ using org.GraphDefined.Vanaheimr.Hermod.TCP;
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using Microsoft.Extensions.Logging;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -304,7 +305,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                        ILoggerFactory?                                                 LoggerFactory                    = null,
 
                                        EventTracking_Id?                                               EventTrackingId                  = null,
-                                       CancellationToken                                               CancellationToken                = default)
+                                       CancellationToken                                               CancellationToken                = default,
+                                       TimeSpan?                                                       HandshakeTimeout                 = null)
 
         {
 
@@ -451,7 +453,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                              NextHopNetworkingNodeId,
                              RoutingNetworkingNodeIds,
                              EventTrackingId,
-                             CancellationToken
+                             CancellationToken,
+                             HandshakeTimeout: HandshakeTimeout
 
                          );
 

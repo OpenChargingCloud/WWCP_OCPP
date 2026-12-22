@@ -31,6 +31,7 @@ using cloud.charging.open.protocols.OCPP.WebSockets;
 using cloud.charging.open.protocols.OCPPv2_1.CS;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -141,7 +142,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                              RemoteURL:                URL.Parse($"http://127.0.0.1:{Server.IPPort}/{chargingStation.Id}"),
                              HTTPAuthentication:       HTTPBasicAuthentication.Create(chargingStation.Id.ToString(), "1234abcd"),
                              SecWebSocketProtocols:    OCPPSubprotocols.Offer(versions, Encoding),
-                             DisableWebSocketPings:    true
+                             DisableWebSocketPings:    true,
+                             HandshakeTimeout:         Handshakes.Within
                          );
 
         }

@@ -48,6 +48,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
     public partial class TestChargePointNode : AChargePointNode,
                                        IChargePointNode,
                                        IQueryDNSNode,
+                                       IDNSPushTestNode,
                                        IQueryModbusNode,
                                        IOpenSSHTunnelNode,
                                        IEnrollCertificateNode,
@@ -618,6 +619,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
 
         /// <summary>
+        /// What answers a GetDNSSubscriptions request: the DNS Push client of whatever
+        /// this charge point runs in. Without one, it is answered Rejected with "Disabled".
+        /// </summary>
+        public OnGetDNSSubscriptionsDelegate? GetDNSSubscriptionsProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a TestDNSPush request, and runs the test. Without one, it is
+        /// answered Rejected with "Disabled".
+        /// </summary>
+        public OnTestDNSPushDelegate? TestDNSPushProcessor { get; set; }
+
+        /// <summary>
         /// What answers a QueryModbus request: the meters of whatever this
         /// charge point runs in. Without one, a QueryModbus is answered Rejected
         /// with "NoMeter", since nothing here reads a meter that could be asked.
@@ -791,6 +804,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// this node, which has none to stop.
         /// </summary>
         public Func<RemoteStopTransactionRequest, CancellationToken, Task<RemoteStopTransactionResponse?>>?  OnRemoteStopTransactionByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a ChangeTransactionTariff - the owner of this node knows which
+        /// of its transactions that is, and what its tariff is - or null to leave
+        /// it to this node, which has no transactions and rejects it.
+        /// </summary>
+        public Func<ChangeTransactionTariffRequest, CancellationToken, Task<ChangeTransactionTariffResponse?>>?  OnChangeTransactionTariffByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a SetDefaultTariff - the owner of this node knows its connectors
+        /// and keeps their default tariffs - or null to leave it to this node, which
+        /// keeps no tariffs and rejects it.
+        /// </summary>
+        public Func<SetDefaultTariffRequest, CancellationToken, Task<SetDefaultTariffResponse?>>?  OnSetDefaultTariffByOwner  { get; set; }
 
         /// <summary>
         /// Answers a DataTransfer before this node does - the owner of this node
@@ -1532,6 +1559,56 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
+            #region OnChangeTransactionTariff
+
+            OCPP.IN.OnChangeTransactionTariff += async (timestamp,
+                                                        sender,
+                                                        connection,
+                                                        request,
+                                                        cancellationToken) => {
+
+                // The owner's to answer, where it has an answer: its transactions
+                // are the ones that have a tariff.
+                if (OnChangeTransactionTariffByOwner is Func<ChangeTransactionTariffRequest, CancellationToken, Task<ChangeTransactionTariffResponse?>> owner &&
+                    await owner(request, cancellationToken) is ChangeTransactionTariffResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming ChangeTransactionTariff of transaction '{request.TransactionId}' to tariff '{request.Tariff.Id}' rejected: there is none here.");
+
+                return new ChangeTransactionTariffResponse(
+                           request,
+                           TariffChangeStatus.Rejected
+                       );
+
+            };
+
+            #endregion
+
+            #region OnSetDefaultTariff
+
+            OCPP.IN.OnSetDefaultTariff += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
+
+                // The owner's to answer, where it has an answer: its connectors are
+                // the ones that have default tariffs.
+                if (OnSetDefaultTariffByOwner is Func<SetDefaultTariffRequest, CancellationToken, Task<SetDefaultTariffResponse?>> owner &&
+                    await owner(request, cancellationToken) is SetDefaultTariffResponse answered)
+                    return answered;
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming SetDefaultTariff of tariff '{request.Tariff.Id}' for connector {request.ConnectorId} rejected: no tariffs are kept here.");
+
+                return new SetDefaultTariffResponse(
+                           request,
+                           TariffSetStatus.Rejected
+                       );
+
+            };
+
+            #endregion
+
             #region OnChangeAvailability
 
             OCPP.IN.OnChangeAvailability += (timestamp,
@@ -2125,6 +2202,52 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                            request,
                            "Disabled",
                            "This charge point has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnGetDNSSubscriptions
+
+            OCPP.IN.OnGetDNSSubscriptions += async (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming GetDNSSubscriptions!");
+
+                if (GetDNSSubscriptionsProcessor is OnGetDNSSubscriptionsDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return GetDNSSubscriptionsResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charge point has no DNS Push client."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnTestDNSPush
+
+            OCPP.IN.OnTestDNSPush += async (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming TestDNSPush!");
+
+                if (TestDNSPushProcessor is OnTestDNSPushDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return TestDNSPushResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charge point has no DNS Push client."
                        );
 
             };

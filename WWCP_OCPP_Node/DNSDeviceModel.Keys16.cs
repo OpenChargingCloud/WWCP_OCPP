@@ -126,6 +126,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ("dns.pushSubscriptions", "PushSubscriptions", true,   ""),
             ("dns.pushNames",         "PushNames",         false,  ""),
             ("dns.pushMoveSpread",    "PushMoveSpread",    false,  ""),
+            // DNSSEC for pushed changes ("DNS Push in Operation", section 6.2).
+            ("dns.validateZones",     "ValidateZones",     false,  ""),
+            ("dns.dnssecStatus",      "DNSSECStatus",      false,  ""),
             ("dns.onPinMismatch",     "OnPinMismatch",     true,   "Refuse"),
             ("dns.trustOnFirstUse",   "TrustOnFirstUse",   true,   "None"),
             ("dns.rootCAs",           "RootCAs",           true,   ""),
@@ -145,7 +148,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// <summary>
         /// The keys that are read, and not written.
         /// </summary>
-        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints", "dns.ocppStatus", "dns.pushStatus", "dns.pushSubscriptions" ];
+        private static readonly String[] readOnly16 = [ "dns.sshHostKeyFingerprints", "dns.ocppStatus", "dns.pushStatus", "dns.pushSubscriptions", "dns.dnssecStatus" ];
 
         /// <summary>
         /// The pins of the n-th server, numbered from 1.

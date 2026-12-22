@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.WWCP;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -580,7 +581,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                String.Equals(SignedMeterData, SignedMeterValue.SignedMeterData, StringComparison.Ordinal) &&
                String.Equals(SigningMethod,   SignedMeterValue.SigningMethod,   StringComparison.Ordinal) &&
                String.Equals(EncodingMethod,  SignedMeterValue.EncodingMethod,  StringComparison.Ordinal) &&
-               String.Equals(PublicKey,       SignedMeterValue.EncodingMethod,  StringComparison.Ordinal) &&
+               String.Equals(PublicKey,       SignedMeterValue.PublicKey,       StringComparison.Ordinal) &&
 
                base.  Equals(SignedMeterValue);
 

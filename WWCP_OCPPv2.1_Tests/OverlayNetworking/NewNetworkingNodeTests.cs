@@ -106,7 +106,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.New
                                 RemoteURL:                URL.Parse("http://127.0.0.1:" + testBackendWebSockets01.IPPort.ToString() + "/" + tn01.Id),
                                 HTTPAuthentication:       HTTPBasicAuthentication.Create(tn01.Id.ToString(), "1234abcd"),
                                 DisableWebSocketPings:    true,
-                                NetworkingMode:           NetworkingMode.OverlayNetwork
+                                NetworkingMode:           NetworkingMode.OverlayNetwork,
+                                HandshakeTimeout:         Handshakes.Within
                             );
 
 
@@ -158,7 +159,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.New
                                      NextHopNetworkingNodeId:  NetworkingNode_Id.CSMS,
                                      RemoteURL:                URL.Parse($"http://127.0.0.1:{server1.IPPort}/{chargingStation1.Id}"),
                                      HTTPAuthentication:       HTTPBasicAuthentication.Create(chargingStation1.Id.ToString(), "1234abcd"),
-                                     DisableWebSocketPings:    true
+                                     DisableWebSocketPings:    true,
+                                     HandshakeTimeout:         Handshakes.Within
                                  );
 
 

@@ -156,6 +156,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("NotifyNetworkTopology",             "connections:read"),
             ActionPermission.Needs("NotifyNetworkTimeResult",           "nts:read"),
             ActionPermission.Needs("NotifyConnectionTestResult",        "connections:read"),
+            ActionPermission.Needs("NotifyDNSPushTestResult",           "diagnostics:read"),
             ActionPermission.Needs("ReservationStatusUpdate",           "session:read"),
             ActionPermission.Needs("FirmwareStatusNotification",        "firmware:read"),
             ActionPermission.Needs("PublishFirmwareStatusNotification", "firmware:read"),
@@ -225,6 +226,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("GetExecutingEnvironment",           "diagnostics:read"),
             ActionPermission.Needs("GetPWMValue",                       "diagnostics:read"),
             ActionPermission.Needs("QueryDNS",                          "diagnostics:read"),
+            // DNS Push in Operation, section 5.5: the inventory and the test of a
+            // subscription are diagnostic requests, as QueryDNS.
+            ActionPermission.Needs("GetDNSSubscriptions",               "diagnostics:read"),
+            ActionPermission.Needs("TestDNSPush",                       "diagnostics:read"),
             // QueryModbus (SecureModbus/QueryModbus.md): a read of a meter's
             // registers (functions 3 and 4) is a diagnostic read; a write, and
             // any other function, which the station refuses anyway, runs one.

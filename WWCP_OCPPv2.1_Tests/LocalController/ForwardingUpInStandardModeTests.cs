@@ -163,7 +163,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                      HTTPAuthentication:       HTTPBasicAuthentication.Create(localController.Id.ToString(), Password),
                                      SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Uplink),
                                      DisableWebSocketPings:    true,
-                                     NetworkingMode:           NetworkingMode.Standard
+                                     NetworkingMode:           NetworkingMode.Standard,
+                                     HandshakeTimeout:         Handshakes.Within
                                  );
 
             Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));
@@ -223,7 +224,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                      RemoteURL:                URL.Parse($"http://127.0.0.1:{localControllerServer.IPPort}/{station.Id}"),
                                      HTTPAuthentication:       HTTPBasicAuthentication.Create(station.Id.ToString(), Password),
                                      SecWebSocketProtocols:    OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId ], Downlink),
-                                     DisableWebSocketPings:    true
+                                     DisableWebSocketPings:    true,
+                                     HandshakeTimeout:         Handshakes.Within
                                  );
 
             Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));

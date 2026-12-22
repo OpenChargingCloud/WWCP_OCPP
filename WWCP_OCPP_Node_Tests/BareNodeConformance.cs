@@ -43,6 +43,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
     [TestFixture] public class DNSRootCertificatesOnABareNode    : DNSRootCertificatesTests     { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class DNSTestCriteriaOnABareNode        : DNSTestCriteriaTests         { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class QueryDNSOnABareNode               : QueryDNSTests                { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
+    [TestFixture] public class DNSPushTestOnABareNode           : DNSPushTestTests            { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
     [TestFixture] public class QueryModbusOnABareNode            : QueryModbusTests             { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }
 
     [TestFixture] public class NTSDeviceModelOnABareNode         : NTSDeviceModelTests          { protected override IBridgedNodes Nodes { get; } = new BareNodes(); }

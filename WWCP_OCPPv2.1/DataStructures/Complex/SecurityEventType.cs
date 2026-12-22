@@ -22,6 +22,7 @@ using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -575,6 +576,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public readonly static SecurityEventType DNSChangeMoveBudget                    = new ("DNSChangeMoveBudget",
                                                                                                "A connection reached its moves per hour (DNSMovesPerHour): further changes are taken at the next dial. Once per hour (DNS Push in Operation, section 3.3).",
+                                                                                                false);
+
+        /// <summary>
+        /// A pushed change of a name in a zone the station validates (DNSClientController.ValidateZones) did not validate with DNSSEC, or could not be validated: no connection moved. Once per name (DNS Push in Operation, section 4.3).
+        /// </summary>
+        public readonly static SecurityEventType DNSChangeBogus                         = new ("DNSChangeBogus",
+                                                                                               "A pushed change of a name in a zone the station validates (DNSClientController.ValidateZones) did not validate with DNSSEC, or could not be validated: no connection moved. Once per name (DNS Push in Operation, section 4.3).",
                                                                                                 false);
 
         /// <summary>

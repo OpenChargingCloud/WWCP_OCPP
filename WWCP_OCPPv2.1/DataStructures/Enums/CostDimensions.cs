@@ -89,15 +89,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// The unit the volume of the given cost dimension is in: Wh, A, W or seconds.
         /// </summary>
         /// <param name="CostDimension">A cost dimension.</param>
-        public static org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure Unit(this CostDimensions CostDimension)
+        public static org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure Unit(this CostDimensions CostDimension)
 
             => CostDimension switch {
-                   CostDimensions.Energy        => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour,
-                   CostDimensions.MaxCurrent    => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ampere,
-                   CostDimensions.MinCurrent    => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ampere,
-                   CostDimensions.MaxPower      => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Watt,
-                   CostDimensions.MinPower      => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Watt,
-                   _                            => org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Second
+                   CostDimensions.Energy        => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour,
+                   CostDimensions.MaxCurrent    => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ampere,
+                   CostDimensions.MinCurrent    => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ampere,
+                   CostDimensions.MaxPower      => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Watt,
+                   CostDimensions.MinPower      => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Watt,
+                   _                            => org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Second
                };
 
         #endregion

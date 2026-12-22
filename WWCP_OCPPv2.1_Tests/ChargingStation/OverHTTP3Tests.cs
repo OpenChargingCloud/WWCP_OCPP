@@ -244,7 +244,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                              RemoteCertificateValidator:  (sender, certificate, certificateChain, tlsClient, policyErrors) =>
                                                               certificate is not null && certificate.Thumbprint == serverCertificate!.Thumbprint
                                                                   ? TLSValidationResult.Success()
-                                                                  : TLSValidationResult.Failed("Unexpected server certificate!")
+                                                                  : TLSValidationResult.Failed("Unexpected server certificate!"),
+                             HandshakeTimeout:            Handshakes.Within
                          );
 
         }

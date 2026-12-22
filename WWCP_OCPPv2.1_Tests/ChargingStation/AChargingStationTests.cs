@@ -282,7 +282,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                                    RemoteURL:                 URL.Parse("http://127.0.0.1:" + (lcOCPPWebSocketServer1?.IPPort ?? testBackendWebSockets1?.IPPort).ToString() + "/" + chargingStation1.Id),
                                    HTTPAuthentication:        HTTPBasicAuthentication.Create(chargingStation1.Id.ToString(), "1234abcd"),
                                    SecWebSocketProtocols:     OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId, "ocpp2.0.1" ], Encoding),
-                                   DisableWebSocketPings:     true
+                                   DisableWebSocketPings:     true,
+                                   HandshakeTimeout:          Handshakes.Within
                                ).GetAwaiter().GetResult();
 
                 Assert.That(response,  Is.Not.Null);
@@ -570,7 +571,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                                    RemoteURL:                 URL.Parse("http://127.0.0.1:" + testBackendWebSockets1.IPPort.ToString() + "/" + chargingStation2.Id),
                                    HTTPAuthentication:        HTTPBasicAuthentication.Create(chargingStation2.Id.ToString(), "1234abcd"),
                                    SecWebSocketProtocols:     OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId, "ocpp2.0.1" ], Encoding),
-                                   DisableWebSocketPings:     true
+                                   DisableWebSocketPings:     true,
+                                   HandshakeTimeout:          Handshakes.Within
                                ).GetAwaiter().GetResult();
 
                 Assert.That(response,  Is.Not.Null);
@@ -872,7 +874,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                                          RemoteURL:                 URL.Parse("http://127.0.0.1:" + (lcOCPPWebSocketServer1?.IPPort ?? testBackendWebSockets1?.IPPort).ToString() + "/" + chargingStation3.Id),
                                          HTTPAuthentication:        HTTPBasicAuthentication.Create(chargingStation3.Id.ToString(), "1234abcd"),
                                          SecWebSocketProtocols:     OCPPSubprotocols.Offer([ Version.WebSocketSubProtocolId, "ocpp2.0.1" ], Encoding),
-                                         DisableWebSocketPings:     true
+                                         DisableWebSocketPings:     true,
+                                         HandshakeTimeout:          Handshakes.Within
                                      );
 
                 Assert.That(response,  Is.Not.Null);

@@ -24,6 +24,7 @@ using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 
 #endregion
@@ -56,7 +57,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
             Assert.That(cbor.TryGetValue(CBORValue.FromText("volume"), out var volume), Is.True);
             Assert.That(MetrologicalValue.TryParse(volume, out var metrologicalValue, out var errorResponse), Is.True, errorResponse);
-            Assert.That(metrologicalValue.Unit.ToString(), Is.EqualTo(org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Parse(Unit).ToString()));
+            Assert.That(metrologicalValue.Unit.ToString(), Is.EqualTo(org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Parse(Unit).ToString()));
             Assert.That(metrologicalValue.Value,           Is.EqualTo(-12.5m));
 
             Assert.That(CostDimension.TryParseCBOR(cbor, out var fromCBOR, out errorResponse), Is.True, errorResponse);
@@ -70,7 +71,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
             var cbor = CBORValue.FromMap([
                            new (CBORValue.FromText("type"),    CBORValue.FromText("Energy")),
-                           new (CBORValue.FromText("volume"),  new MetrologicalValue(1.5m, org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour, SIPrefix.Kilo).ToCBOR())
+                           new (CBORValue.FromText("volume"),  new MetrologicalValue(1.5m, org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour, SIPrefix.Kilo).ToCBOR())
                        ]);
 
             Assert.That(CostDimension.TryParseCBOR(cbor, out var dimension, out var errorResponse), Is.True, errorResponse);
@@ -85,7 +86,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
             // Energy in A: not what the dimension is.
             var cbor = CBORValue.FromMap([
                            new (CBORValue.FromText("type"),    CBORValue.FromText("Energy")),
-                           new (CBORValue.FromText("volume"),  new MetrologicalValue(16m, org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.Ampere).ToCBOR())
+                           new (CBORValue.FromText("volume"),  new MetrologicalValue(16m, org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.Ampere).ToCBOR())
                        ]);
 
             Assert.That(CostDimension.TryParseCBOR(cbor, out _, out var errorResponse), Is.False);

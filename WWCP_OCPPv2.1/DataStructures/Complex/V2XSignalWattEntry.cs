@@ -26,6 +26,7 @@ using cloud.charging.open.protocols.WWCP;
 using System.Diagnostics.CodeAnalysis;
 
 using cloud.charging.open.protocols.OCPP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

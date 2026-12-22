@@ -28,6 +28,7 @@ using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPP;
 using Org.BouncyCastle.Asn1.Crmf;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

@@ -288,6 +288,40 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region TheZonesValidatedAreAKeyOfTheClient_AndTheirStatusIsReadAlone()
+
+        /// <summary>
+        /// "dns.validateZones" is the client's, a list of zones, and "dns.dnssecStatus"
+        /// is read alone ("DNS Push in Operation", section 6.2).
+        /// </summary>
+        [Test]
+        public async Task TheZonesValidatedAreAKeyOfTheClient_AndTheirStatusIsReadAlone()
+        {
+
+            var before   = (Zones: Value("dns.validateZones"), Status: Value("dns.dnssecStatus"));
+
+            var zones    = await Change("dns.validateZones",  "csms.cpo.example, cpo.example");
+            var root     = await Change("dns.validateZones",  ".");
+            var status   = await Change("dns.dnssecStatus",   "Validating");
+
+            Assert.Multiple(() => {
+
+                Assert.That(before,                                    Is.EqualTo(("", "Off")));
+                Assert.That(zones,                                     Is.EqualTo(OCPP16.ConfigurationStatus.Accepted));
+                Assert.That(root,                                      Is.EqualTo(OCPP16.ConfigurationStatus.Rejected));
+                Assert.That(status,                                    Is.EqualTo(OCPP16.ConfigurationStatus.Rejected), "read alone");
+                Assert.That(Keys.Get("dns.dnssecStatus")?.AccessRights, Is.EqualTo(OCPP16.AccessRights.ReadOnly));
+
+                Assert.That(Value("dns.validateZones"),                Is.EqualTo("csms.cpo.example,cpo.example"));
+                Assert.That(Value("dns.dnssecStatus"),                 Is.EqualTo("NoTime"));
+                Assert.That(OnDisk()?["dnssec"]?["validateZones"]?.Values<String>(), Is.EqualTo(new[] { "csms.cpo.example", "cpo.example" }));
+
+            });
+
+        }
+
+        #endregion
+
         #region AListIsReadAsThePaperReadsIt()
 
         /// <summary>

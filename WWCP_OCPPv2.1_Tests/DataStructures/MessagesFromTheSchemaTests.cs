@@ -30,6 +30,7 @@ using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 using static cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures.AsTheSchemaSaysTests;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

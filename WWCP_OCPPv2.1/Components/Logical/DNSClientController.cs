@@ -67,6 +67,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             // DNS Push, section 7.2 of the white paper "DNS Push for OCPP".
             new ("PushNames",        DataTypes.String,      "Names the station subscribes to besides those it dials, comma separated, each as <name>/<type>, e.g. _ntske._tcp.time.example.org/SRV; at most 16 names in all, those dialled first.", MaxItems: 16, Writable: true, MayBeEmpty: true),
+            // DNSSEC for pushed changes ("DNS Push in Operation", section 6.2). A list of
+            // names, as PushNames: a MemberList would take its members from a ValuesList.
+            new ("ValidateZones",    DataTypes.String,      "The zones whose pushed changes the station validates with DNSSEC before a connection moves, comma separated, at most 16. A change that does not validate moves nothing and raises DNSChangeBogus; the trust anchors are the root's and those of the station's configuration.", MaxItems: 16, Writable: true, MayBeEmpty: true),
+            new ("DNSSECStatus",     DataTypes.OptionList,  "Whether validation can run: Off (no zone to validate), Validating, NoTime (the clock is not set by the time servers yet: nothing of these zones moves), NoTrustAnchor.", ValuesList: [ "Off", "Validating", "NoTime", "NoTrustAnchor" ]),
             new ("PushMoveSpread",   DataTypes.Integer,     "Within how many seconds, chosen at random, the station leaves a target whose records a push removed; 0 for at once. Kept and shown: the station does not move for a push yet, and uses pushed records at its next dial.", MinLimit: 0, MaxLimit: 86400, InSeconds: true, Writable: true),
 
             // Multicast DNS (mDNS-Concept.md, B.7), beyond the paper: names

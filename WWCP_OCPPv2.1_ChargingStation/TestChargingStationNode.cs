@@ -36,6 +36,7 @@ using cloud.charging.open.protocols.WWCP.WebSockets;
 
 using cloud.charging.open.protocols.OCPP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 using CertificateAnswer       = cloud.charging.open.protocols.OCPP.CertificateAnswer;
 using CertificateAnswerStatus = cloud.charging.open.protocols.OCPP.CertificateAnswerStatus;
@@ -52,6 +53,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     public partial class TestChargingStationNode : AChargingStationNode,
                                                    IChargingStationNode,
                                                    IQueryDNSNode,
+                                                   IDNSPushTestNode,
                                                    IQueryModbusNode,
                                                    IOpenSSHTunnelNode,
                                                    IEnrollCertificateNode,
@@ -192,6 +194,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// "Disabled", since nothing here resolves names that could be asked.
         /// </summary>
         public OnQueryDNSDelegate? QueryDNSProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a GetDNSSubscriptions request: the DNS Push client of whatever
+        /// this charging station runs in. Without one, it is answered Rejected with "Disabled".
+        /// </summary>
+        public OnGetDNSSubscriptionsDelegate? GetDNSSubscriptionsProcessor { get; set; }
+
+        /// <summary>
+        /// What answers a TestDNSPush request, and runs the test. Without one, it is
+        /// answered Rejected with "Disabled".
+        /// </summary>
+        public OnTestDNSPushDelegate? TestDNSPushProcessor { get; set; }
 
         /// <summary>
         /// What answers a QueryModbus request: the meters of whatever this
@@ -3556,6 +3570,52 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            request,
                            "Disabled",
                            "This charging station has no name resolution that could be asked."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnGetDNSSubscriptions
+
+            OCPP.IN.OnGetDNSSubscriptions += async (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    cancellationToken) => {
+
+                DebugX.Log($"Charging station '{Id}': Incoming GetDNSSubscriptions!");
+
+                if (GetDNSSubscriptionsProcessor is OnGetDNSSubscriptionsDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return GetDNSSubscriptionsResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charging station has no DNS Push client."
+                       );
+
+            };
+
+            #endregion
+
+            #region OnTestDNSPush
+
+            OCPP.IN.OnTestDNSPush += async (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            cancellationToken) => {
+
+                DebugX.Log($"Charging station '{Id}': Incoming TestDNSPush!");
+
+                if (TestDNSPushProcessor is OnTestDNSPushDelegate processor)
+                    return await processor(timestamp, sender, connection, request, cancellationToken);
+
+                return TestDNSPushResponse.Rejected(
+                           request,
+                           "Disabled",
+                           "This charging station has no DNS Push client."
                        );
 
             };

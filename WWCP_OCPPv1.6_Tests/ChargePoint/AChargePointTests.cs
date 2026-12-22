@@ -25,6 +25,7 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv1_6.CP;
 using System.Security.Cryptography.X509Certificates;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -240,7 +241,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                 var response1 = chargePoint1.ConnectOCPPWebSocketClient(
                                     URL.Parse("http://127.0.0.1:" + testBackendWebSockets01.IPPort.ToString() + "/" + chargePoint1.Id),
                                     HTTPAuthentication:  HTTPBasicAuthentication.Create(chargePoint1.Id.ToString(), "1234abcd"),
-                                    SecWebSocketProtocols:  Offered
+                                    SecWebSocketProtocols:  Offered,
+                                    HandshakeTimeout:       Handshakes.Within
                                 ).Result;
 
                 Assert.That(response1, Is.Not.Null);

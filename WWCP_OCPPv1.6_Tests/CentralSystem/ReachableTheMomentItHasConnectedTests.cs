@@ -31,6 +31,7 @@ using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 using cloud.charging.open.protocols.OCPP.WebSockets;
 using cloud.charging.open.protocols.OCPPv1_6.CP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -85,7 +86,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
 
             return ChargePoint.ConnectOCPPWebSocketClient(
                        URL.Parse($"http://127.0.0.1:{testBackendWebSockets01!.IPPort}/{ChargePoint.Id}"),
-                       HTTPAuthentication: HTTPBasicAuthentication.Create(ChargePoint.Id.ToString(), "1234abcd")
+                       HTTPAuthentication: HTTPBasicAuthentication.Create(ChargePoint.Id.ToString(), "1234abcd"),
+                       HandshakeTimeout:   Handshakes.Within
                    );
 
         }

@@ -232,7 +232,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
             var afterFirst = server.Metrics;
             var spokeFirst = model.ClientValue("time", "NegotiatedVersion");
             var second     = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
-            var afterBoth  = server.Metrics;
+            var afterBoth  = await Settled(served => served.NTPv5ResponsesSent > 0);
 
             Assert.Multiple(() => {
 
@@ -284,7 +284,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                                      ("Mode",        "NTP"));
 
             var after    = await node!.SyncTimeAsync(node.NTSGroupOf("local")!);
-            var metrics  = server.Metrics;
+            var metrics  = await Settled(served => served.NTPv5ResponsesSent > 0);
 
             var pin      = await Set(model, "time", ("CertificatePins", new String('a', 64)));
 
@@ -386,11 +386,11 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
                                      ("Mode",        "NTPTLS"));
 
             var after    = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
-            var metrics  = server.Metrics;
+            var metrics  = await Settled(served => served.NTPOverTLSResponsesSent > 0);
 
             var v5       = await Set(model, "time", ("Versions", "v5"));
             var inV5     = await node.SyncTimeAsync(node.NTSGroupOf("local")!);
-            var answered = server.Metrics.NTPv5ResponsesSent;
+            var answered = (await Settled(served => served.NTPv5ResponsesSent > metrics.NTPv5ResponsesSent)).NTPv5ResponsesSent;
 
             Assert.Multiple(() => {
 
@@ -570,6 +570,37 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
         #endregion
 
+
+        #region (private) Settled(Served)
+
+        /// <summary>
+        /// The server's counters once they show what was served, or as they
+        /// are after five seconds - for the assertion to judge.
+        /// </summary>
+        /// <remarks>
+        /// The server counts a response after it has sent it, so the station
+        /// may have read the answer and finished its check of the time before
+        /// the count is in: in a Nightly on Linux, the station had spoken
+        /// NTPv5 over SSH and the server had counted no NTPv5 response yet.
+        /// Norn's own tests read these counters the same way (Settled.Until).
+        /// </remarks>
+        private async Task<NTSServerMetrics> Settled(Func<NTSServerMetrics, Boolean> Served)
+        {
+
+            var watch    = System.Diagnostics.Stopwatch.StartNew();
+            var metrics  = server!.Metrics;
+
+            while (!Served(metrics) && watch.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(10);
+                metrics = server.Metrics;
+            }
+
+            return metrics;
+
+        }
+
+        #endregion
 
         #region (private) StartOverSSH(ClientKey, NTPv5 = Disabled)
 

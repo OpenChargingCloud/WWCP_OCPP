@@ -1468,6 +1468,49 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region TheZonesValidated_AreSet_AndTheTrustAnchorsStayAsTheNodeHasThem()
+
+        /// <summary>
+        /// ValidateZones of DNSClientController goes into the node ("DNS Push in Operation",
+        /// section 6.2); the trust anchors of the node's configuration stay, as they are not
+        /// set over OCPP; DNSSECStatus is read alone, and the root is no zone to validate.
+        /// </summary>
+        [Test]
+        public async Task TheZonesValidated_AreSet_AndTheTrustAnchorsStayAsTheNodeHasThem()
+        {
+
+            Assert.That(station!.Node.TryUpdateDNSConfiguration(JObject.Parse("""{ "dnssec": { "trustAnchors": [ "cpo.example. IN DS 12345 13 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D" ] } }"""), out var error), Is.True, error);
+
+            var before   = (Zones: model.ClientValue("ValidateZones"), Status: model.ClientValue("DNSSECStatus"));
+
+            var set      = await Set(null, (null, "ValidateZones",  "CSMS.cpo.example., cpo.example"));
+            var root     = await Set(null, (null, "ValidateZones",  "."));
+            var status   = await Set(null, (null, "DNSSECStatus",   "Validating"));
+
+            Assert.Multiple(() => {
+
+                Assert.That(before,                                           Is.EqualTo(("", "Off")));
+                Assert.That(StatusesOf(set),                                  Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(model.ClientValue("ValidateZones"),               Is.EqualTo("csms.cpo.example,cpo.example"), "as the node keeps them");
+                Assert.That(model.ClientValue("DNSSECStatus"),                Is.EqualTo("NoTime"), "no time server has set the clock");
+                Assert.That(station.Node.DNSSECTrustAnchors,                  Has.Count.EqualTo(1), "kept");
+
+                Assert.That(StatusesOf(root),                                 Is.All.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(root[0].AttributeStatusInfo?.AdditionalInfo,      Does.Contain("root"));
+                Assert.That(StatusesOf(status),                               Is.All.Not.EqualTo(OCPP21.SetVariableStatus.Accepted), "read alone");
+                Assert.That(model.ClientValue("ValidateZones"),               Is.EqualTo("csms.cpo.example,cpo.example"), "kept");
+
+            });
+
+            var none     = await Set(null, (null, "ValidateZones",  ""));
+
+            Assert.That(StatusesOf(none),                                     Is.All.EqualTo(OCPP21.SetVariableStatus.Accepted));
+            Assert.That(model.ClientValue("DNSSECStatus"),                    Is.EqualTo("Off"));
+
+        }
+
+        #endregion
+
         #region (private) Set(Model, params Entries)
 
         /// <summary>

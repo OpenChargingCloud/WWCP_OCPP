@@ -31,6 +31,7 @@ using cloud.charging.open.protocols.OCPPv1_6.CP;
 using cloud.charging.open.protocols.OCPPv1_6.CS;
 using cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint;
 using cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
