@@ -109,10 +109,72 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                      IOCPPCBOREdgeHost  Host)
     {
 
+        #region (private class) CachedKeyDictionary
+
+        private sealed class CachedKeyDictionary(CBORKeyDictionary Dictionary, DateTimeOffset InstalledAt)
+        {
+
+            public CBORKeyDictionary  Dictionary         { get; } = Dictionary;
+            public DateTimeOffset     InstalledAt        { get; } = InstalledAt;
+
+            private Int64             lastUsedTicks      = 0;
+            private Int64             messagesCompacted  = 0;
+            private Int64             messagesExpanded   = 0;
+            private Int64             bytesSaved         = 0;
+
+            public DateTimeOffset? LastUsedAt
+            {
+                get
+                {
+                    var ticks = Interlocked.Read(ref lastUsedTicks);
+                    return ticks > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+                }
+            }
+
+            public void RecordCompacted(Int32 SavedBytes, DateTimeOffset When)
+            {
+                Interlocked.Increment(ref messagesCompacted);
+                if (SavedBytes > 0)
+                    Interlocked.Add(ref bytesSaved, SavedBytes);
+                Interlocked.Exchange(ref lastUsedTicks, When.UtcTicks);
+            }
+
+            public void RecordExpanded(DateTimeOffset When)
+            {
+                Interlocked.Increment(ref messagesExpanded);
+                Interlocked.Exchange(ref lastUsedTicks, When.UtcTicks);
+            }
+
+            public CBORKeyDictionaryInfo ToInfo(Boolean Active)
+
+                => new (
+                       DictionaryId:       Dictionary.Id,
+                       KeyCount:           (UInt32) Dictionary.Count,
+                       Active:             Active,
+                       InstalledAt:        InstalledAt,
+                       LastUsedAt:         LastUsedAt,
+                       MessagesCompacted:  (UInt64) Interlocked.Read(ref messagesCompacted),
+                       MessagesExpanded:   (UInt64) Interlocked.Read(ref messagesExpanded),
+                       BytesSaved:         (UInt64) Interlocked.Read(ref bytesSaved)
+                   );
+
+        }
+
+        #endregion
+
         #region Data
+
+        /// <summary>
+        /// Maximum number of CBOR key dictionaries cached simultaneously on one edge.
+        /// </summary>
+        public const Int32 MaxCachedKeyDictionaries = 32;
 
         private readonly ConcurrentDictionary<Request_Id, CBORExchange>                        cborRequestsSent      = [];
         private readonly ConcurrentDictionary<(IMessageConnection, Request_Id), CBORExchange>  cborRequestsReceived  = [];
+
+        private readonly ConcurrentDictionary<String, CachedKeyDictionary>                     cachedKeyDictionaries = new (StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<NetworkingNode_Id,  CBORKeyDictionary>           keyDictionariesByPeer = [];
+        private readonly ConcurrentDictionary<IMessageConnection, CBORKeyDictionary>           keyDictionariesByConn = [];
 
         #endregion
 
@@ -121,13 +183,341 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         /// <summary>
         /// The translation of the messages.
         /// </summary>
-        public MessagesAsCBOR  Translation    { get; } = Translation;
+        public MessagesAsCBOR      Translation            { get; } = Translation;
+
+        private CBORKeyDictionary? defaultKeyDictionary;
+
+        /// <summary>
+        /// Optional fallback CBOR key dictionary applied when no per-connection or
+        /// per-peer dictionary is configured (hybrid integer-key mode, Decision D2).
+        /// </summary>
+        public CBORKeyDictionary?  DefaultKeyDictionary
+        {
+            get => defaultKeyDictionary;
+            set
+            {
+                defaultKeyDictionary = value;
+                if (value is not null)
+                    CacheDictionary(value);
+            }
+        }
 
         private DateTimeOffset Now
             => Host.Now;
 
         private TimeSpan DefaultRequestTimeout
             => Host.DefaultRequestTimeout;
+
+        #endregion
+
+        #region Key dictionaries: cache, activation, listing, lookup, removal, compaction & expansion
+
+        private CachedKeyDictionary CacheDictionary(CBORKeyDictionary Dictionary)
+            => cachedKeyDictionaries.GetOrAdd(Dictionary.Id, _ => new CachedKeyDictionary(Dictionary, Now));
+
+        /// <summary>
+        /// Install or clear the active CBOR key dictionary for messages exchanged with
+        /// the given networking node (passing null reverts to canonical text keys).
+        /// </summary>
+        public void SetKeyDictionary(NetworkingNode_Id   Peer,
+                                     CBORKeyDictionary?  Dictionary)
+        {
+            if (Dictionary is null)
+                keyDictionariesByPeer.TryRemove(Peer, out _);
+            else
+            {
+                CacheDictionary(Dictionary);
+                keyDictionariesByPeer[Peer] = Dictionary;
+            }
+        }
+
+        /// <summary>
+        /// Install or clear the active CBOR key dictionary for one specific connection
+        /// (passing null clears the per-connection override).
+        /// </summary>
+        public void SetKeyDictionary(IMessageConnection  Connection,
+                                     CBORKeyDictionary?  Dictionary)
+        {
+            if (Dictionary is null)
+                keyDictionariesByConn.TryRemove(Connection, out _);
+            else
+            {
+                CacheDictionary(Dictionary);
+                keyDictionariesByConn[Connection] = Dictionary;
+            }
+        }
+
+        /// <summary>
+        /// Store a key dictionary in this edge's cache and optionally activate it for
+        /// the given connection and/or peer. Returns false if the cache limit would be
+        /// exceeded by a new dictionary.
+        /// </summary>
+        public Boolean TryInstallKeyDictionary(CBORKeyDictionary                 Dictionary,
+                                               IMessageConnection?               Connection,
+                                               NetworkingNode_Id?                Peer,
+                                               Boolean                           Activate,
+                                               [NotNullWhen(false)] out String?  ErrorResponse)
+        {
+
+            if (!cachedKeyDictionaries.ContainsKey(Dictionary.Id) &&
+                cachedKeyDictionaries.Count >= MaxCachedKeyDictionaries)
+            {
+                ErrorResponse = $"Key dictionary cache is full (maximum {MaxCachedKeyDictionaries} cached dictionaries). Remove an unused dictionary first.";
+                return false;
+            }
+
+            CacheDictionary(Dictionary);
+
+            if (Activate)
+            {
+                if (Connection is not null)
+                    keyDictionariesByConn[Connection] = Dictionary;
+                if (Peer.HasValue)
+                    keyDictionariesByPeer[Peer.Value] = Dictionary;
+            }
+
+            ErrorResponse = null;
+            return true;
+
+        }
+
+        /// <summary>
+        /// Activate an already-cached dictionary by its SHA-256 id on the given
+        /// connection and/or peer.
+        /// </summary>
+        public Boolean TryActivateKeyDictionary(String                                      DictionaryId,
+                                                IMessageConnection?                         Connection,
+                                                NetworkingNode_Id?                          Peer,
+                                                [NotNullWhen(true)] out CBORKeyDictionary?  Dictionary)
+        {
+
+            if (!cachedKeyDictionaries.TryGetValue(DictionaryId, out var cached))
+            {
+                Dictionary = null;
+                return false;
+            }
+
+            Dictionary = cached.Dictionary;
+
+            if (Connection is not null)
+                keyDictionariesByConn[Connection] = Dictionary;
+
+            if (Peer.HasValue)
+                keyDictionariesByPeer[Peer.Value] = Dictionary;
+
+            return true;
+
+        }
+
+        /// <summary>
+        /// Deactivate key compaction on the given connection and/or peer (reverting
+        /// to canonical text keys without removing cached dictionaries).
+        /// </summary>
+        public void DeactivateKeyDictionary(IMessageConnection?  Connection,
+                                            NetworkingNode_Id?   Peer = null)
+        {
+
+            if (Connection is not null)
+                keyDictionariesByConn.TryRemove(Connection, out _);
+
+            if (Peer.HasValue)
+                keyDictionariesByPeer.TryRemove(Peer.Value, out _);
+
+        }
+
+        /// <summary>
+        /// Return the active dictionary id for the given connection / peer and metadata
+        /// (including live usage statistics) for every cached dictionary on this edge.
+        /// </summary>
+        public (String? ActiveDictionaryId, IReadOnlyList<CBORKeyDictionaryInfo> Dictionaries)
+            ListKeyDictionaries(IMessageConnection?  Connection,
+                                NetworkingNode_Id?   Peer = null)
+        {
+
+            var active   = GetKeyDictionary(Connection, Peer);
+            var activeId = active?.Id;
+
+            var infos    = cachedKeyDictionaries.Values.
+                               OrderBy(entry => entry.InstalledAt).
+                               Select (entry => entry.ToInfo(activeId is not null &&
+                                                             String.Equals(entry.Dictionary.Id, activeId, StringComparison.OrdinalIgnoreCase))).
+                               ToArray();
+
+            return (activeId, infos);
+
+        }
+
+        /// <summary>
+        /// Look up a cached key dictionary by its SHA-256 id.
+        /// </summary>
+        public Boolean TryGetKeyDictionary(String                                      DictionaryId,
+                                           [NotNullWhen(true)] out CBORKeyDictionary?  Dictionary)
+        {
+
+            if (cachedKeyDictionaries.TryGetValue(DictionaryId, out var cached))
+            {
+                Dictionary = cached.Dictionary;
+                return true;
+            }
+
+            Dictionary = null;
+            return false;
+
+        }
+
+        /// <summary>
+        /// Remove a cached key dictionary by its SHA-256 id. If it is active on the
+        /// requesting connection / peer, that connection reverts to canonical text keys.
+        /// Refuses with <paramref name="InUseElsewhere"/> = true if another connection
+        /// or peer is currently using this dictionary.
+        /// </summary>
+        public Boolean TryRemoveKeyDictionary(String               DictionaryId,
+                                              IMessageConnection?  Connection,
+                                              NetworkingNode_Id?   Peer,
+                                              out Boolean          InUseElsewhere)
+        {
+
+            InUseElsewhere = false;
+
+            if (!cachedKeyDictionaries.ContainsKey(DictionaryId))
+                return false;
+
+            // Check whether any OTHER connection or peer is currently using this dictionary.
+            var usedByOtherConn = keyDictionariesByConn.Any(kv => !ReferenceEquals(kv.Key, Connection) &&
+                                                                  String.Equals(kv.Value.Id, DictionaryId, StringComparison.OrdinalIgnoreCase));
+
+            var usedByOtherPeer = keyDictionariesByPeer.Any(kv => (!Peer.HasValue || kv.Key != Peer.Value) &&
+                                                                  String.Equals(kv.Value.Id, DictionaryId, StringComparison.OrdinalIgnoreCase));
+
+            if (usedByOtherConn || usedByOtherPeer)
+            {
+                InUseElsewhere = true;
+                return false;
+            }
+
+            if (Connection is not null &&
+                keyDictionariesByConn.TryGetValue(Connection, out var activeConn) &&
+                String.Equals(activeConn.Id, DictionaryId, StringComparison.OrdinalIgnoreCase))
+            {
+                keyDictionariesByConn.TryRemove(Connection, out _);
+            }
+
+            if (Peer.HasValue &&
+                keyDictionariesByPeer.TryGetValue(Peer.Value, out var activePeer) &&
+                String.Equals(activePeer.Id, DictionaryId, StringComparison.OrdinalIgnoreCase))
+            {
+                keyDictionariesByPeer.TryRemove(Peer.Value, out _);
+            }
+
+            if (defaultKeyDictionary is not null &&
+                String.Equals(defaultKeyDictionary.Id, DictionaryId, StringComparison.OrdinalIgnoreCase))
+            {
+                defaultKeyDictionary = null;
+            }
+
+            return cachedKeyDictionaries.TryRemove(DictionaryId, out _);
+
+        }
+
+        /// <summary>
+        /// Return the active CBOR key dictionary for the given connection / peer
+        /// (connection-specific overrides peer-specific, which overrides <see cref="DefaultKeyDictionary"/>).
+        /// </summary>
+        public CBORKeyDictionary? GetKeyDictionary(IMessageConnection?  Connection,
+                                                   NetworkingNode_Id?   Peer = null)
+        {
+
+            if (Connection is not null && keyDictionariesByConn.TryGetValue(Connection, out var byConn))
+                return byConn;
+
+            if (Peer.HasValue && keyDictionariesByPeer.TryGetValue(Peer.Value, out var byPeer))
+                return byPeer;
+
+            return defaultKeyDictionary;
+
+        }
+
+        /// <summary>
+        /// Native actions that manage key dictionaries MUST never be compacted
+        /// so installing, inspecting, or removing a dictionary can never deadlock
+        /// a connection.
+        /// </summary>
+        private static Boolean IsDictionaryControlAction(String? Action)
+
+            => String.Equals(Action, CBORKeyDictionary.SetKeyDictionaryAction,    StringComparison.Ordinal) ||
+               String.Equals(Action, CBORKeyDictionary.ListKeyDictionariesAction, StringComparison.Ordinal) ||
+               String.Equals(Action, CBORKeyDictionary.GetKeyDictionaryAction,    StringComparison.Ordinal) ||
+               String.Equals(Action, CBORKeyDictionary.RemoveKeyDictionaryAction, StringComparison.Ordinal);
+
+        private CBORValue CompactForSend(CBORValue            Payload,
+                                         IMessageConnection?  Connection,
+                                         NetworkingNode_Id?   Peer,
+                                         String?              Action,
+                                         JObject?             JSONPayload = null)
+        {
+
+            if (IsDictionaryControlAction(Action))
+                return Payload;
+
+            if (GetKeyDictionary(Connection, Peer) is not CBORKeyDictionary dictionary)
+                return Payload;
+
+            var canonicalLen  = Payload.ToByteArray().Length;
+            var compacted     = dictionary.Compact(Payload);
+            var compactedLen  = compacted.ToByteArray().Length;
+
+            if (cachedKeyDictionaries.TryGetValue(dictionary.Id, out var cached))
+                cached.RecordCompacted(canonicalLen - compactedLen, Now);
+
+            return compacted;
+
+        }
+
+        private Boolean TryExpandReceived(CBORValue                         Payload,
+                                          IMessageConnection?               Connection,
+                                          NetworkingNode_Id?                Peer,
+                                          String?                           Action,
+                                          out CBORValue                     Expanded,
+                                          [NotNullWhen(false)] out String?  ErrorResponse)
+        {
+
+            // Dictionary-control messages (SetKeyDictionary, GetKeyDictionary, ...) are never
+            // compacted on send and legitimately carry an integer-keyed "keys" map on the wire.
+            if (IsDictionaryControlAction(Action))
+            {
+                Expanded      = Payload;
+                ErrorResponse = null;
+                return true;
+            }
+
+            if (GetKeyDictionary(Connection, Peer) is CBORKeyDictionary dictionary)
+            {
+
+                if (!dictionary.TryExpand(Payload, out Expanded, out ErrorResponse))
+                    return false;
+
+                if (CBORKeyDictionary.ContainsCompactKeys(Payload) &&
+                    cachedKeyDictionaries.TryGetValue(dictionary.Id, out var cached))
+                {
+                    cached.RecordExpanded(Now);
+                }
+
+                return true;
+
+            }
+
+            if (CBORKeyDictionary.ContainsCompactKeys(Payload))
+            {
+                Expanded      = default;
+                ErrorResponse = "Received compact CBOR integer map keys, but no key dictionary is active on this connection!";
+                return false;
+            }
+
+            Expanded      = Payload;
+            ErrorResponse = null;
+            return true;
+
+        }
 
         #endregion
 
@@ -289,6 +679,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                                  JSONRequestMessage.RequestTimeout
                                                              );
 
+            cbor = CompactForSend(cbor, null, JSONRequestMessage.Destination.Next, JSONRequestMessage.Action, JSONRequestMessage.Payload);
+
             var cborRequestMessage  = new OCPP_CBORRequestMessage(
                                           JSONRequestMessage.RequestTimestamp,
                                           JSONRequestMessage.EventTrackingId,
@@ -348,6 +740,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                          out errorResponse
                      ))
             {
+
+                cbor = CompactForSend(cbor, Over, JSONResponseMessage.Destination.Next, asked.Action, JSONResponseMessage.Payload);
 
                 var cborResponseMessage  = new OCPP_CBORResponseMessage(
                                                JSONResponseMessage.ResponseTimestamp,
@@ -465,6 +859,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                 {
                     return sentMessageResult ?? NotAsCBOR(errorResponse);
                 }
+
+                if (!isBroadcast)
+                    cbor = CompactForSend(cbor, null, JSONSendMessage.Destination.Next, JSONSendMessage.Action, JSONSendMessage.Payload);
 
                 var cborSendMessage  = new OCPP_CBORSendMessage(
                                            JSONSendMessage.MessageTimestamp,
@@ -831,9 +1228,30 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
 
                     }
 
+                    if (!TryExpandReceived(cborRequestMessage.Payload, WebSocketConnection, sourceNodeId, cborRequestMessage.Action, out var expandedRequestPayload, out var expandRequestError))
+                    {
+
+                        await Host.SendCBORRequestError(
+                                  new OCPP_CBORRequestErrorMessage(
+                                      Timestamp.Now,
+                                      EventTracking_Id.New,
+                                      NetworkingMode.Unknown,
+                                      SourceRouting.To(cborRequestMessage.NetworkPath.Source),
+                                      NetworkPath.From(Host.Id),
+                                      cborRequestMessage.RequestId,
+                                      ResultCode.FormationViolation,
+                                      expandRequestError
+                                  ),
+                                  WebSocketConnection
+                              );
+
+                        return;
+
+                    }
+
                     if (!Translation.TryRequestToJSON(
                              cborRequestMessage.Action,
-                             cborRequestMessage.Payload,
+                             expandedRequestPayload,
                              cborRequestMessage.RequestId,
                              cborRequestMessage.Destination,
                              cborRequestMessage.NetworkPath,
@@ -919,15 +1337,18 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                         return;
                     }
 
-                    if (!Translation.TryResponseToJSON(
+                    String? responseError;
+
+                    if (!TryExpandReceived(cborResponseMessage.Payload, WebSocketConnection, sourceNodeId, asked.Action, out var expandedResponsePayload, out responseError) ||
+                        !Translation.TryResponseToJSON(
                              asked.Action,
                              asked.Request,
-                             cborResponseMessage.Payload,
+                             expandedResponsePayload,
                              cborResponseMessage.RequestId,
                              cborResponseMessage.Destination,
                              cborResponseMessage.NetworkPath,
                              out payload,
-                             out var responseError
+                             out responseError
                          ))
                     {
 
@@ -1017,9 +1438,15 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
 
                     }
 
+                    if (!TryExpandReceived(cborSendMessage.Payload, WebSocketConnection, sourceNodeId, cborSendMessage.Action, out var expandedSendPayload, out var expandSendError))
+                    {
+                        DebugX.Log($"{nameof(OCPPCBOREdge)}: The CBOR message '{cborSendMessage.Action}' could not be expanded: {expandSendError}");
+                        return;
+                    }
+
                     if (!Translation.TryMessageToJSON(
                              cborSendMessage.Action,
-                             cborSendMessage.Payload,
+                             expandedSendPayload,
                              cborSendMessage.MessageId,
                              cborSendMessage.Destination,
                              cborSendMessage.NetworkPath,

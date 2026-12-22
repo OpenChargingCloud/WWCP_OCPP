@@ -47,7 +47,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
     public partial class OCPPConnecting
     {
 
-        #region (override) SubProtocolsOf(Connection)
+        #region IsEncodingEnabled / (override) SubProtocolsOf(Connection)
+
+        /// <summary>
+        /// Optional node-wide encoding filter (e.g. from <see cref="MessageEncodingDeviceModel.IsEncodingEnabled"/>):
+        /// returns whether a wire encoding ("JSON", "CBOR") is globally permitted. Null allows every supported encoding.
+        /// </summary>
+        public Func<String, Boolean>?  IsEncodingEnabled    { get; set; }
 
         /// <summary>
         /// What this station offers for the given connection, in the WebSocket
@@ -58,19 +64,29 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// most back ends of that generation actually answer with. A
         /// connection that says "cbor" offers "ocpp2.1cbor" and nothing else;
         /// one that says "auto" offers it first, and the others after it.
-        /// OCPP 1.6 the same, with "ocpp1.6cbor".
+        /// OCPP 1.6 the same, with "ocpp1.6cbor". When <see cref="IsEncodingEnabled"/>
+        /// disables an encoding, Auto omits it while a connection pinned to a
+        /// disabled encoding offers nothing (fail-closed).
         /// </remarks>
         public override String[] SubProtocolsOf(ConnectionEntry Connection)
+        {
 
-            => Connection.OCPPVersion == OCPPVersion.OCPP1_6
-                   ? [.. OCPPCommon.WebSockets.OCPPSubprotocols.Offer(
-                             [ OCPPv1_6.Version.WebSocketSubProtocolId ],
-                             Connection.Encoding
-                         )]
-                   : [.. OCPPCommon.WebSockets.OCPPSubprotocols.Offer(
-                             [ OCPPv2_1.Version.WebSocketSubProtocolId, "ocpp2.0.1" ],
-                             Connection.Encoding
-                         )];
+            var offered = Connection.OCPPVersion == OCPPVersion.OCPP1_6
+                              ? OCPPCommon.WebSockets.OCPPSubprotocols.Offer(
+                                    [ OCPPv1_6.Version.WebSocketSubProtocolId ],
+                                    Connection.Encoding
+                                )
+                              : OCPPCommon.WebSockets.OCPPSubprotocols.Offer(
+                                    [ OCPPv2_1.Version.WebSocketSubProtocolId, "ocpp2.0.1" ],
+                                    Connection.Encoding
+                                );
+
+            if (IsEncodingEnabled is not Func<String, Boolean> isEnabled)
+                return [.. offered];
+
+            return [.. offered.Where(subprotocol => isEnabled(OCPPCommon.WebSockets.OCPPSubprotocols.IsCBOR(subprotocol) ? "CBOR" : "JSON"))];
+
+        }
 
         #endregion
 

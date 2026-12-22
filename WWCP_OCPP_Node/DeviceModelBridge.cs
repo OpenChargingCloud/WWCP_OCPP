@@ -105,7 +105,14 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// node is connected to ("CSMS Migration with EVQI Transport
         /// Extensions", section 4).
         /// </summary>
-        public OCPPPeerDeviceModel  Peers                  { get; }
+        public OCPPPeerDeviceModel         Peers                  { get; }
+
+        /// <summary>
+        /// Which wire encodings and subprotocols the node supports and permits,
+        /// and which encoding each OCPP connection negotiates ("OCPP over CBOR
+        /// and Metrological CBOR (mCBOR)", section 5).
+        /// </summary>
+        public MessageEncodingDeviceModel  MessageEncoding        { get; }
 
         #endregion
 
@@ -145,6 +152,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                                                     var state => state
                                                                                 },
                                                                 sentence => Node.Log.Notice(sentence, "peers", "ocpp"));
+            this.MessageEncoding      = new MessageEncodingDeviceModel(Node,
+                                                                       Log: sentence => Node.Log.Notice(sentence, "encoding", "ocpp"));
+
+            if (Node.ConnectingOf(WWCP.Node.Connections.ConnectionUse.OCPP) is OCPPConnecting ocppConnecting)
+                ocppConnecting.IsEncodingEnabled = MessageEncoding.IsEncodingEnabled;
 
             // The components first, so that a monitor asked about a change
             // below finds the component the change made.
@@ -155,7 +167,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             Node.OnSSHPeersChanged          += ()                       => FollowSSHPeers();
             // A bare node of the tests has no connections.
             if (Node.Connections is not null)
-                Node.Connections.OnConnectionsChanged += ()             => FollowOCPPPeers();
+                Node.Connections.OnConnectionsChanged += ()             => { FollowOCPPPeers(); FollowMessageEncoding(); };
 
             FollowNTSEvents();
             FollowDNSEvents();
@@ -218,6 +230,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 Node.AddNewInstancesSource(Peers);
                 Node.AddComponent(new OCPPv2_1.OCPPPeersController(Peers));
                 FollowOCPPPeers(Node);
+
+                // Supported wire encodings, subprotocols, global allowlist and
+                // per-connection encoding policy - see MessageEncodingDeviceModel.cs.
+                Node.AddComponent(new OCPPv2_1.MessageEncodingController(MessageEncoding));
+                FollowMessageEncoding(Node);
 
                 // TestConnection, GetConnections and CloseConnection, answered
                 // with the node's connections - see DeviceModelBridge.Connections.cs.
@@ -300,6 +317,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
                 // The back ends: "MultiHoming.Peers" and the keys of each peer.
                 ChargePoint.AddConfigurationKeySource(Peers);
+
+                // Supported wire encodings, subprotocols and encoding policy: "MessageEncoding.*".
+                ChargePoint.AddConfigurationKeySource(MessageEncoding);
 
                 // TestConnection, GetConnections and CloseConnection, answered
                 // with the node's connections - see DeviceModelBridge.Connections.cs.
@@ -403,6 +423,44 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 {
                     if (!Node.GetComponentConfigs(nameof(OCPPv2_1.OCPPPeerController)).Any(shown => String.Equals(shown.Instance, peer, StringComparison.OrdinalIgnoreCase)))
                         Node.AddComponent(new OCPPv2_1.OCPPPeerController(Peers, peer));
+                }
+                catch (ArgumentException)
+                { }
+            }
+
+        }
+
+        private void FollowMessageEncoding()
+        {
+            lock (componentsLock)
+            {
+                if (deviceModelNode is not null)
+                    FollowMessageEncoding(deviceModelNode);
+            }
+        }
+
+        /// <summary>
+        /// Have the Device Model show an instance of MessageEncodingController
+        /// for every outbound OCPP connection the node has now, and none for
+        /// one that is gone.
+        /// </summary>
+        private void FollowMessageEncoding(OCPPv2_1.IDeviceModelNode Node)
+        {
+
+            var connections = MessageEncoding.Connections.
+                                  Distinct(StringComparer.Ordinal).
+                                  ToArray ();
+
+            foreach (var shown in Node.GetComponentConfigs(nameof(OCPPv2_1.MessageEncodingController)).OfType<OCPPv2_1.MessageEncodingController>().ToArray())
+                if (shown.Connection is String connection && !connections.Contains(connection, StringComparer.Ordinal))
+                    Node.RemoveComponent(shown.Name, shown.Instance);
+
+            foreach (var connection in connections)
+            {
+                try
+                {
+                    if (!Node.GetComponentConfigs(nameof(OCPPv2_1.MessageEncodingController)).Any(shown => String.Equals(shown.Instance, connection, StringComparison.Ordinal)))
+                        Node.AddComponent(new OCPPv2_1.MessageEncodingController(MessageEncoding, connection));
                 }
                 catch (ArgumentException)
                 { }

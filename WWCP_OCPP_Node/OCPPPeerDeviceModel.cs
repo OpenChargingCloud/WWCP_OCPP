@@ -606,6 +606,31 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (Profile.BasicAuthPassword is String password)
                     writes.Add(("BasicAuthPassword", password));
 
+                // Optional encoding policy carried in connectionData.customData
+                // ("OCPP over CBOR and Metrological CBOR (mCBOR)", section 5.3).
+                String? requestedEncoding = null;
+
+                if (Profile.CustomData is not null &&
+                    String.Equals(Profile.CustomData.VendorId.TextId, MessageEncodingDeviceModel.CustomDataVendorId, StringComparison.OrdinalIgnoreCase))
+                {
+
+                    var encodingToken = Profile.CustomData["encoding"];
+
+                    if (encodingToken is not null)
+                    {
+
+                        if (encodingToken.Type != Newtonsoft.Json.Linq.JTokenType.String)
+                            return ("InvalidValue", $"customData.encoding of '{MessageEncodingDeviceModel.CustomDataVendorId}' must be a string.");
+
+                        requestedEncoding = (String?) encodingToken;
+
+                        if (!MessageEncodingController.TryCheckConnection(peerId, "Encoding", requestedEncoding, MessageEncodingDeviceModel.DefaultSupportedEncodings, out var encodingRefusal))
+                            return (encodingRefusal.ReasonCode, encodingRefusal.AdditionalInfo);
+
+                    }
+
+                }
+
                 foreach (var (variable, value) in writes)
                 {
 
@@ -623,6 +648,32 @@ namespace cloud.charging.open.protocols.OCPP.Node
                             node.Connections.TryRemovePeer(peerId, out _);
 
                         return (reason, info);
+
+                    }
+
+                }
+
+                if (requestedEncoding is not null &&
+                    PeerOf(peerId) is PeerEntry savedPeer &&
+                    EndpointOf(savedPeer) is ConnectionEntry savedEndpoint)
+                {
+
+                    if (!node.Connections.TryUpdateConnection(savedEndpoint.Id,
+                                                              savedEndpoint.Description,
+                                                              savedEndpoint.URL,
+                                                              savedEndpoint.ConnectionType.ToString(),
+                                                              savedEndpoint.AutoConnect,
+                                                              savedEndpoint.AuthenticationId,
+                                                              savedEndpoint.CertificateId,
+                                                              out var encodingError,
+                                                              OCPPVersion: ConnectionEntry.AsText(savedEndpoint.OCPPVersion),
+                                                              Encoding:    requestedEncoding.Trim().ToLowerInvariant()))
+                    {
+
+                        if (isNew && PeerOf(peerId) is not null)
+                            node.Connections.TryRemovePeer(peerId, out _);
+
+                        return ("InvalidValue", encodingError);
 
                     }
 

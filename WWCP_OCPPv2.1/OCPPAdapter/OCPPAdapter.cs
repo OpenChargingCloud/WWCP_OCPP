@@ -1307,6 +1307,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         // version of OCPP (OCPPCBOREdge). These are its methods under the names this
         // adapter always had for them.
 
+        /// <summary>
+        /// Optional fallback CBOR key dictionary for hybrid integer-key compaction on
+        /// CBOR connections (white paper "OCPP over CBOR and Metrological CBOR", Decision D2).
+        /// </summary>
+        public CBORKeyDictionary? DefaultCBORKeyDictionary
+        {
+            get => CBOR.DefaultKeyDictionary;
+            set => CBOR.DefaultKeyDictionary = value;
+        }
+
+        /// <summary>
+        /// Install or clear the active CBOR key dictionary for the given networking node.
+        /// </summary>
+        public void SetCBORKeyDictionary(NetworkingNode_Id   Peer,
+                                         CBORKeyDictionary?  Dictionary)
+
+            => CBOR.SetKeyDictionary(Peer, Dictionary);
+
+        /// <summary>
+        /// Install or clear the active CBOR key dictionary for the given connection.
+        /// </summary>
+        public void SetCBORKeyDictionary(IMessageConnection  Connection,
+                                         CBORKeyDictionary?  Dictionary)
+
+            => CBOR.SetKeyDictionary(Connection, Dictionary);
+
+        /// <summary>
+        /// Return the active CBOR key dictionary for the given connection or peer.
+        /// </summary>
+        public CBORKeyDictionary? GetCBORKeyDictionary(IMessageConnection?  Connection,
+                                                       NetworkingNode_Id?   Peer = null)
+
+            => CBOR.GetKeyDictionary(Connection, Peer);
+
         internal void RememberCBORRequestReceived(IMessageConnection  Connection,
                                                   Request_Id          RequestId,
                                                   String              Action,
