@@ -214,7 +214,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.That(state.JSONResponse,                         Is.Null);
 
-                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,   Is.EqualTo(ResultCode.ProtocolError),
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode.ToString(),   Is.EqualTo("NotImplemented"),
                             "The refusal of an unknown action did not reach the back end that sent it.");
 
                 Assert.That(csms2WebSocketJSONRequestErrorsReceived,    Is.Empty,

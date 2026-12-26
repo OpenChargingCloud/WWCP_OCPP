@@ -443,7 +443,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         /// <summary>
         /// Tell whoever answered a request of this node that its answer cannot be read:
-        /// a response error with FormationViolation, under the request id of the answer,
+        /// a response error with FormatViolation, under the request id of the answer,
         /// in the format the answer came in.
         /// </summary>
         /// <remarks>
@@ -499,7 +499,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.To(ResponseNetworkPath.Source),
                                   NetworkPath.From(parentNetworkingNode.Id),
                                   RequestId,
-                                  ResultCode.FormationViolation,
+                                  ResultCode.FormatViolation,
                                   description,
                                   CancellationToken: CancellationToken
                               )
@@ -514,7 +514,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.To(ResponseNetworkPath.Source),
                                   NetworkPath.From(parentNetworkingNode.Id),
                                   RequestId,
-                                  ResultCode.FormationViolation,
+                                  ResultCode.FormatViolation,
                                   description,
                                   CancellationToken: CancellationToken
                               )
@@ -942,7 +942,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.To(jsonRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           jsonRequestMessage.RequestId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"Received unknown OCPP '{jsonRequestMessage.Action}' JSON request message!",
                                           new JObject(
                                               new JProperty("request", JSONMessage)
@@ -1273,7 +1273,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.Zero,
                                           NetworkPath.Empty,
                                           jsonSendMessage.MessageId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"Received unknown OCPP '{jsonSendMessage.Action}' JSON send message!",
                                           new JObject(
                                               new JProperty("request", JSONMessage)
@@ -1596,7 +1596,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.To(binaryRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           binaryRequestMessage.RequestId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"The OCPP message '{binaryRequestMessage.Action}' is unkown!",
                                           new JObject(
                                               new JProperty("request", BinaryMessage.ToBase64())
@@ -1898,7 +1898,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.Zero,
                                           NetworkPath.Empty,
                                           binarySendMessage.MessageId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"Received unknown OCPP '{binarySendMessage.Action}' binary send message!",
                                           new JObject(
                                               new JProperty("request", BinaryMessage.ToBase64())

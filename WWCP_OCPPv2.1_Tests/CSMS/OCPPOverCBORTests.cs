@@ -564,9 +564,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             Assert.That(errors.Keys, Is.EquivalentTo(new[] { broken, unknown }));
 
             Assert.Multiple(() => {
-                Assert.That(errors[broken]. ErrorCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(errors[broken]. ErrorCode,  Is.EqualTo(ResultCode.FormatViolation));
                 // Read blind, and answered as an unknown action in JSON is.
-                Assert.That(errors[unknown].ErrorCode,  Is.EqualTo(ResultCode.ProtocolError));
+                Assert.That(errors[unknown].ErrorCode,  Is.EqualTo(ResultCode.NotImplemented));
                 Assert.That(frames.Text(),              Is.Zero, "Text frames over a CBOR connection");
             });
 

@@ -582,7 +582,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                       );
 
                 Assert.Multiple(() => {
-                    Assert.That(transfer.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation),  $"{transfer.Result}");
+                    Assert.That(transfer.Result.ResultCode,  Is.EqualTo(ResultCode.FormatViolation),  $"{transfer.Result}");
                     Assert.That(transfer.Result.ResultCode,  Is.Not.EqualTo(ResultCode.Timeout), $"The CSMS's request error did not reach the station: {transfer.Result}");
                     Assert.That(transfer.Request.RequestId,  Is.EqualTo(Request_Id.Parse("4714")));
                     Assert.That(Waited(started),             Is.LessThan(TimeSpan.FromSeconds(5)));
@@ -698,7 +698,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                       );
 
                 Assert.Multiple(() => {
-                    Assert.That(transfer.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation),  $"{transfer.Result}");
+                    Assert.That(transfer.Result.ResultCode,  Is.EqualTo(ResultCode.FormatViolation),  $"{transfer.Result}");
                     Assert.That(transfer.Result.ResultCode,  Is.Not.EqualTo(ResultCode.Timeout), $"The CSMS's request error did not reach the station: {transfer.Result}");
                     Assert.That(Waited(started),             Is.LessThan(TimeSpan.FromSeconds(5)));
                 });
@@ -924,7 +924,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                   SourceRouting.CSMS,
                                   NetworkPath.From(cs1.Id),
                                   stationsId,
-                                  ResultCode.FormationViolation,
+                                  ResultCode.FormatViolation,
                                   "The station cannot read this answer!"
                               )
                           );
@@ -953,7 +953,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                   SourceRouting.CSMS,
                                   NetworkPath.From(cs1.Id),
                                   stationsId,
-                                  ResultCode.FormationViolation,
+                                  ResultCode.FormatViolation,
                                   "The station cannot read this answer!"
                               )
                           );
@@ -966,7 +966,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
 
                 Assert.Multiple(() => {
                     Assert.That(heard.Task.Result.RequestId,         Is.EqualTo(answered.Task.Result), "Not under the id the CSMS answered.");
-                    Assert.That(heard.Task.Result.ErrorCode,         Is.EqualTo(ResultCode.FormationViolation));
+                    Assert.That(heard.Task.Result.ErrorCode,         Is.EqualTo(ResultCode.FormatViolation));
                     Assert.That(heard.Task.Result.ErrorDescription,  Is.EqualTo("The station cannot read this answer!"));
                 });
 
@@ -1092,7 +1092,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                             )
                                         );
 
-                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.ProtocolError),
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),
                             $"The CSMS's refusal was not what the controller got: {state.JSONRequestErrorMessage?.ErrorCode}");
 
             }
@@ -1627,7 +1627,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                        );
 
             Assert.Multiple(() => {
-                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.ProtocolError),
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),
                             $"The CSMS's refusal did not reach the controller: {state.JSONRequestErrorMessage?.ErrorCode}");
                 Assert.That(Waited(started),                           Is.LessThan(TimeSpan.FromSeconds(5)));
             });

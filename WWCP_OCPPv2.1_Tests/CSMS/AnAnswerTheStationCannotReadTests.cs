@@ -184,7 +184,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                               SerializationFormat:  SerializationFormats.BinaryTextIds
                                           )).Result;
 
-                Assert.That(result.ResultCode, Is.EqualTo(ResultCode.FormationViolation), $"The station read the answer after all: {result}");
+                Assert.That(result.ResultCode, Is.EqualTo(ResultCode.FormatViolation), $"The station read the answer after all: {result}");
 
                 var arrived = await Task.WhenAny(heard.Task, Task.Delay(TimeSpan.FromSeconds(5))) == heard.Task;
 
@@ -192,7 +192,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.Multiple(() => {
                     Assert.That(heard.Task.Result.RequestId,         Is.EqualTo(requestId), "Not under the id of the answer.");
-                    Assert.That(heard.Task.Result.ErrorCode,         Is.EqualTo(ResultCode.FormationViolation));
+                    Assert.That(heard.Task.Result.ErrorCode,         Is.EqualTo(ResultCode.FormatViolation));
                     Assert.That(heard.Task.Result.ErrorDescription,  Does.StartWith("The answer cannot be read"));
                     Assert.That(heard.Task.Result.Format,            Is.EqualTo(Format), "Not in the format of the answer.");
                 });
@@ -233,7 +233,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                          RequestTimeout:  TimeSpan.FromSeconds(10)
                                      );
 
-                Assert.That(transfer.Result.ResultCode, Is.EqualTo(ResultCode.FormationViolation), $"The station read the answer after all: {transfer.Result}");
+                Assert.That(transfer.Result.ResultCode, Is.EqualTo(ResultCode.FormatViolation), $"The station read the answer after all: {transfer.Result}");
 
                 var arrived = await Task.WhenAny(heard.Task, Task.Delay(TimeSpan.FromSeconds(2))) == heard.Task;
 

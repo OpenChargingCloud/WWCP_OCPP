@@ -209,7 +209,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
             Assert.Multiple(() => {
                 Assert.That(response.Status,                         Is.EqualTo(DataTransferStatus.Rejected));
-                Assert.That(sent.Last().Result.ResultCode,           Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(sent.Last().Result.ResultCode,           Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(asked,                                   Is.Empty);
             });
 
@@ -350,7 +350,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
             Assert.Multiple(() => {
                 Assert.That(response.Status,                         Is.EqualTo(DataTransferStatus.Rejected));
-                Assert.That(sent.Last().Result.ResultCode,           Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(sent.Last().Result.ResultCode,           Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(taken,                                   Is.Empty);
             });
 

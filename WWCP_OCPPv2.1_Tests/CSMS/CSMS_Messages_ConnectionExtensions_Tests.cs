@@ -313,11 +313,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.That(listed,                     Is.Not.Null);
                 Assert.That(closed,                     Is.Not.Null);
                 Assert.That(tested?.Status,             Is.EqualTo(GenericStatus.Rejected));
-                Assert.That(tested?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(tested?.Result.ResultCode,  Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(tested?.Result.Description, Does.Contain($"not as {SerializationFormat}"));
-                Assert.That(listed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(listed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(closed?.Status,             Is.EqualTo(GenericStatus.Rejected));
-                Assert.That(closed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(closed?.Result.ResultCode,  Is.EqualTo(ResultCode.FormatViolation));
             });
 
         }

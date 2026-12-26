@@ -142,7 +142,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                                                                  Request_Id        RequestId,
                                                                  String            Action,
                                                                  JObject           JSONObjectRequest,
-                                                                 String?           ErrorResponse   = null)
+                                                                 String?           ErrorResponse   = null,
+                                                                 ResultCode?       ErrorCode       = null)
 
             => new (Timestamp.Now,
                     EventTrackingId,
@@ -150,7 +151,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                     SourceRouting.Zero,
                     NetworkPath.Empty,
                     RequestId,
-                    ResultCode.FormationViolation,
+                    ErrorCode ?? ResultCode.FormationViolation,
                     $"Processing the given '{Action}' request could not be parsed!",
                     JSONObject.Create(
 
@@ -221,7 +222,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                                                                  Request_Id        RequestId,
                                                                  String            Action,
                                                                  Byte[]            BinaryRequest,
-                                                                 String?           ErrorResponse   = null)
+                                                                 String?           ErrorResponse   = null,
+                                                                 ResultCode?       ErrorCode       = null)
 
             => new (Timestamp.Now,
                     EventTrackingId,
@@ -229,7 +231,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                     SourceRouting.Zero,
                     NetworkPath.Empty,
                     RequestId,
-                    ResultCode.FormationViolation,
+                    ErrorCode ?? ResultCode.FormationViolation,
                     $"Processing the given '{Action}' request could not be parsed!",
                     JSONObject.Create(
 
@@ -270,7 +272,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                                                                       Request_Id        RequestId,
                                                                       String            Action,
                                                                       JObject           JSONObjectRequest,
-                                                                      Exception         Exception)
+                                                                      Exception         Exception,
+                                                                      ResultCode?       ErrorCode       = null)
 
             => new (Timestamp.Now,
                     EventTrackingId,
@@ -278,7 +281,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                     SourceRouting.Zero,
                     NetworkPath.Empty,
                     RequestId,
-                    ResultCode.FormationViolation,
+                    ErrorCode ?? ResultCode.FormationViolation,
                     $"Processing the given '{Action}' request led to an exception!",
                     new JObject(
                         new JProperty("request",      JSONObjectRequest),
@@ -337,7 +340,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                                                                       Request_Id        RequestId,
                                                                       String            Action,
                                                                       Byte[]            BinaryRequest,
-                                                                      Exception         Exception)
+                                                                      Exception         Exception,
+                                                                      ResultCode?       ErrorCode       = null)
 
             => new (Timestamp.Now,
                     EventTrackingId,
@@ -345,7 +349,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                     SourceRouting.Zero,
                     NetworkPath.Empty,
                     RequestId,
-                    ResultCode.FormationViolation,
+                    ErrorCode ?? ResultCode.FormationViolation,
                     $"Processing the given '{Action}' request led to an exception!",
                     new JObject(
                         new JProperty("request",      BinaryRequest.ToBase64()),

@@ -241,7 +241,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="Description">A human-readable error description.</param>
         public static Result FormationViolation(String? Description = null)
 
-            => new (ResultCode.FormationViolation,
+            => new (ResultCode.FormatViolation,
                     Description);
 
 

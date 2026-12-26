@@ -322,7 +322,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         /// <summary>
         /// The CALLERROR for a ResolveDNS that is not answered: NotImplemented where no name server
-        /// answers it, SecurityError where it is refused, FormationViolation where it cannot be
+        /// answers it, SecurityError where it is refused, FormatViolation where it cannot be
         /// read, InternalError for anything else (white paper "DNS over OCPP", section 3.3). Null
         /// for a request that is answered.
         /// </summary>
@@ -341,9 +341,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             var errorCode = Result.ResultCode == ResultCode.NotImplemented     ||
                             Result.ResultCode == ResultCode.SecurityError      ||
-                            Result.ResultCode == ResultCode.FormationViolation
+                            Result.ResultCode == ResultCode.FormatViolation
                                 ? Result.ResultCode
-                                : ResultCode.InternalError;
+                                // As a node that still uses the OCPP 1.6 name says it.
+                                : Result.ResultCode == ResultCode.FormationViolation
+                                      ? ResultCode.FormatViolation
+                                      : ResultCode.InternalError;
 
             return OCPP_Response.JSONRequestError(
                        EventTrackingId,

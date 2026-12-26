@@ -580,7 +580,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
                     Assert.That(response,                      Is.Not.Null);
                     Assert.That(response?.Status,              Is.EqualTo(GenericStatus.Rejected));
-                    Assert.That(response?.Result.ResultCode,   Is.EqualTo(ResultCode.FormationViolation));
+                    Assert.That(response?.Result.ResultCode,   Is.EqualTo(ResultCode.FormatViolation));
                     Assert.That(response?.Result.Description,  Does.Contain($"not as {SerializationFormat}"));
                     Assert.That(received,                      Is.Zero);
                 });

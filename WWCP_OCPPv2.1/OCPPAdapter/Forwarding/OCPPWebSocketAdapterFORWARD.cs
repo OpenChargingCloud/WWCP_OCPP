@@ -1053,7 +1053,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.Zero,
                                   NetworkPath.Empty,
                                   JSONSendMessage.MessageId,
-                                  ResultCode.ProtocolError,
+                                  ResultCode.NotImplemented,
                                   $"Received unknown OCPP '{JSONSendMessage.Action}' JSON send message!",
                                   new JObject(
                                       new JProperty("request", JSONSendMessage.ToJSON())
@@ -1274,7 +1274,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.Zero,
                                   NetworkPath.Empty,
                                   BinaryRequestMessage.RequestId,
-                                  ResultCode.ProtocolError,
+                                  ResultCode.NotImplemented,
                                   $"Received unknown OCPP '{BinaryRequestMessage.Action}' binary request message!",
                                   new JObject(
                                       new JProperty("request", BinaryRequestMessage.ToByteArray().ToBase64())
@@ -1667,7 +1667,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.Zero,
                                   NetworkPath.Empty,
                                   BinarySendMessage.MessageId,
-                                  ResultCode.ProtocolError,
+                                  ResultCode.NotImplemented,
                                   $"Received unknown OCPP '{BinarySendMessage.Action}' binary send message!",
                                   new JObject(
                                       new JProperty("request", BinarySendMessage.ToByteArray().ToBase64())

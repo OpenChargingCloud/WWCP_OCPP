@@ -235,7 +235,14 @@ namespace cloud.charging.open.protocols.OCPP
             = Register("Filtered");
 
         /// <summary>
-        /// Payload for Action is syntactically incorrect or not conform the PDU structure for Action.
+        /// Payload for Action is syntactically incorrect (OCPP 2.x).
+        /// </summary>
+        public static ResultCode FormatViolation                 { get; }
+            = Register("FormatViolation");
+
+        /// <summary>
+        /// Payload for Action is syntactically incorrect or not conform the PDU structure for Action (OCPP 1.6).
+        /// The OCPP-J 1.6 errata forbid to correct this name: "Do not fix, this is a message level change".
         /// </summary>
         public static ResultCode FormationViolation              { get; }
             = Register("FormationViolation");
@@ -247,7 +254,14 @@ namespace cloud.charging.open.protocols.OCPP
             = Register("PropertyConstraintViolation");
 
         /// <summary>
-        /// Payload for Action is syntactically correct but at least one of the fields violates occurence constraints.
+        /// Payload for Action is syntactically correct but at least one of the fields violates occurrence constraints (OCPP 2.x).
+        /// </summary>
+        public static ResultCode OccurrenceConstraintViolation   { get; }
+            = Register("OccurrenceConstraintViolation");
+
+        /// <summary>
+        /// Payload for Action is syntactically correct but at least one of the fields violates occurence constraints (OCPP 1.6).
+        /// The OCPP-J 1.6 errata forbid to correct this name: "Do not fix, this is a message level change".
         /// </summary>
         public static ResultCode OccurenceConstraintViolation    { get; }
             = Register("OccurenceConstraintViolation");
@@ -257,6 +271,18 @@ namespace cloud.charging.open.protocols.OCPP
         /// </summary>
         public static ResultCode TypeConstraintViolation         { get; }
             = Register("TypeConstraintViolation");
+
+        /// <summary>
+        /// A message with a Message Type Number received that is not supported by this implementation (OCPP 2.x).
+        /// </summary>
+        public static ResultCode MessageTypeNotSupported         { get; }
+            = Register("MessageTypeNotSupported");
+
+        /// <summary>
+        /// Content of the call is not a valid RPC request, for example: the MessageId could not be read (OCPP 2.x).
+        /// </summary>
+        public static ResultCode RpcFrameworkError               { get; }
+            = Register("RpcFrameworkError");
 
         /// <summary>
         /// Any other error not covered by the previous ones.

@@ -337,7 +337,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
                                      )
                                  );
 
-            Assert.That(rejected.Result.ResultCode, Is.EqualTo(ResultCode.FormationViolation));
+            Assert.That(rejected.Result.ResultCode, Is.EqualTo(ResultCode.FormatViolation));
 
         }
 

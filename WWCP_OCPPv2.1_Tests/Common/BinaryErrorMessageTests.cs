@@ -69,7 +69,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.Common
                         ? NetworkPath.From(NetworkingNode_Id.Parse("CSMS-01")).Append(NetworkingNode_Id.Parse("LC-01"))
                         : NetworkPath.Empty,
                     Request_Id.Parse(RequestId),
-                    ResultCode.FormationViolation,
+                    ResultCode.FormatViolation,
                     Description,
                     details);
 
@@ -115,7 +115,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.Common
                 Assert.That(OCPP_BinaryRequestErrorMessage.TryParse(binary, out var read, out var why), Is.True, why);
 
                 Assert.That(read?.RequestId,                                      Is.EqualTo(sent.RequestId));
-                Assert.That(read?.ErrorCode,                                      Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(read?.ErrorCode,                                      Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(read?.ErrorDescription,                               Is.EqualTo("The request could not be read!"));
                 Assert.That(read?.ErrorDetails.ToString(),                        Is.EqualTo(details.ToString()));
                 Assert.That(read?.NetworkingMode,                                 Is.EqualTo(mode));
@@ -265,7 +265,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.Common
 
             Assert.Multiple(() => {
                 Assert.That(OCPP_BinaryRequestErrorMessage.TryParse(binary, out var read, out var why), Is.True, why);
-                Assert.That(read?.ErrorCode,  Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(read?.ErrorCode,  Is.EqualTo(ResultCode.FormatViolation));
                 Assert.That(read?.RequestId,  Is.EqualTo(Request_Id.Parse("4711")));
             });
 

@@ -91,8 +91,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.That(sendRequestState.JSONRequestErrorMessage,  Is.Not.Null,
                             "The CSMS could not parse the request and answered with nothing at all!");
 
-                Assert.That(sendRequestState.JSONRequestErrorMessage?.ErrorCode,
-                                                                       Is.EqualTo(ResultCode.FormationViolation));
+                Assert.That(sendRequestState.JSONRequestErrorMessage?.ErrorCode.ToString(),
+                                                                       Is.EqualTo("FormatViolation"));
 
                 // Nothing to assert about the destination here: in standard networking mode the
                 // error frame is [4, messageId, errorCode, description, details] and carries no

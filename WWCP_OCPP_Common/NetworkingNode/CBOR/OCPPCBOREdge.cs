@@ -52,6 +52,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         /// <summary>How long a request waits for its answer, where it does not say.</summary>
         TimeSpan           DefaultRequestTimeout    { get; }
 
+        /// <summary>The error code for a payload that cannot be read: its name differs between OCPP 1.6 and OCPP 2.x.</summary>
+        ResultCode         FormatViolation          { get; }
+
         /// <summary>Process a message that was received as JSON, or was made JSON at the edge.</summary>
         Task ProcessJSONMessage(DateTimeOffset      MessageTimestamp,
                                 IMessageConnection  Connection,
@@ -1240,7 +1243,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                       SourceRouting.To(cborRequestMessage.NetworkPath.Source),
                                       NetworkPath.From(Host.Id),
                                       cborRequestMessage.RequestId,
-                                      ResultCode.FormationViolation,
+                                      Host.FormatViolation,
                                       expandRequestError
                                   ),
                                   WebSocketConnection
@@ -1272,7 +1275,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                       NetworkPath.From(Host.Id),
                                       cborRequestMessage.RequestId,
                                       Translation.KnowsRequest(cborRequestMessage.Action)
-                                          ? ResultCode.FormationViolation
+                                          ? Host.FormatViolation
                                           : ResultCode.NotImplemented,
                                       requestError
                                   ),
@@ -1362,7 +1365,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                 SourceRouting.To(Host.Id),
                                 cborResponseMessage.NetworkPath,
                                 cborResponseMessage.RequestId,
-                                ResultCode.FormationViolation,
+                                Host.FormatViolation,
                                 $"The answer cannot be read: {responseError}"
                             ),
                             WebSocketConnection

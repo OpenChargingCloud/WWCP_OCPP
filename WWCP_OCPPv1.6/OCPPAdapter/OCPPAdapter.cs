@@ -1392,6 +1392,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         NetworkingNode_Id IOCPPCBOREdgeHost.Id
             => NetworkingNode.Id;
 
+        ResultCode IOCPPCBOREdgeHost.FormatViolation
+            => ResultCode.FormationViolation;
+
         Task IOCPPCBOREdgeHost.ProcessJSONMessage(DateTimeOffset      MessageTimestamp,
                                                   IMessageConnection  Connection,
                                                   NetworkingNode_Id?  SourceNodeId,

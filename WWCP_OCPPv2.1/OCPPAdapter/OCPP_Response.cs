@@ -222,7 +222,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.WebSockets
                         RequestId,
                         Action,
                         JSONObjectRequest,
-                        ErrorResponse
+                        ErrorResponse,
+                        ResultCode.FormatViolation
                     ),
                     null,
                     null);
@@ -240,7 +241,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.WebSockets
                         RequestId,
                         Action,
                         BinaryRequest,
-                        ErrorResponse
+                        ErrorResponse,
+                        ResultCode.FormatViolation
                     ),
                     null,
                     null);
@@ -261,7 +263,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.WebSockets
                         RequestId,
                         Action,
                         JSONObjectRequest,
-                        Exception
+                        Exception,
+                        ResultCode.FormatViolation
                     ),
                     null,
                     null);
@@ -279,7 +282,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.WebSockets
                         RequestId,
                         Action,
                         BinaryRequest,
-                        Exception
+                        Exception,
+                        ResultCode.FormatViolation
                     ),
                     null,
                     null);
