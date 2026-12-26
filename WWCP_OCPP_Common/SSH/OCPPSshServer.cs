@@ -35,6 +35,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
     /// <summary>
     /// Serves OCPP to networking nodes over the SSH subsystem "ocpp@open.charging.cloud" - as
     /// <see cref="OCPPWebSocketServer"/> does over HTTP WebSockets. A charging station is who signed in.
+    /// One that offers no version of OCPP is refused, whatever the options say.
     /// </summary>
     public class OCPPSshServer : WWCPSshServer,
                                  IOCPPMessageTransport
@@ -65,11 +66,14 @@ namespace cloud.charging.open.protocols.OCPP.SSH
                              UInt64?               MaxMessageSize   = null,
                              TimeSpan?             PingEvery        = null)
 
-            : base(NetworkingNode,
-                   Subsystem,
-                   Subprotocols,
-                   MaxMessageSize,
-                   PingEvery)
+            : this(NetworkingNode,
+                   new SshMessageServerOptions {
+                       Subsystem          = Subsystem,
+                       Subprotocols       = Subprotocols?.ToArray() ?? [],
+                       MaxMessageSizeIn   = MaxMessageSize ?? SshMessageFraming.DefaultMaxMessageSize,
+                       MaxMessageSizeOut  = MaxMessageSize ?? SshMessageFraming.DefaultMaxMessageSize,
+                       PingEvery          = PingEvery
+                   })
 
         { }
 
@@ -84,7 +88,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
                              SshMessageServerOptions  Options)
 
             : base(NetworkingNode,
-                   Options)
+                   Options with { RequireSubprotocol = true })
 
         { }
 

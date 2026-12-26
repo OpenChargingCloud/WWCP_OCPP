@@ -471,6 +471,73 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.SSH
 
         #endregion
 
+        #region AClientThatOffersNoVersion_IsRefused()
+
+        /// <summary>
+        /// A client that offers no version of OCPP is refused: neither side could know which one is spoken.
+        /// </summary>
+        [Test]
+        public async Task AClientThatOffersNoVersion_IsRefused()
+        {
+
+            await using var client = new SshMessageClient(new SshMessageClientOptions {
+                                         Host       = "127.0.0.1",
+                                         Port       = listener!.LocalEndPoint.Port,
+                                         Ssh        = Login("GD-SSH-010"),
+                                         Subsystem  = OCPPSshServer.OCPPSubsystem
+                                     });
+
+            var refused = await Assert.ThrowsAsync<SshMessageRefusedException>(() => client.ConnectAsync());
+
+            Assert.That(refused!.Code, Is.EqualTo(SshMessageRefusal.UnsupportedSubprotocol));
+
+        }
+
+        #endregion
+
+        #region AServerThatChoosesNoVersion_IsLeft()
+
+        /// <summary>
+        /// A station leaves a server that welcomes it without choosing a version of OCPP, with CLOSE 1002,
+        /// and sends it no message.
+        /// </summary>
+        [Test]
+        public async Task AServerThatChoosesNoVersion_IsLeft()
+        {
+
+            var next = new TaskCompletionSource<SshMessageFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            await using var vague = new SshServer(new SshServerOptions {
+                                        HostKeys       = [ hostKey ],
+                                        Authenticator  = SshUserAuthenticator.ForAuthorizedKeys(stationKey.PublicKeyBlob),
+                                        Subsystems     = (session, name, ct) => ValueTask.FromResult<SshSubsystemHandler?>(async (context, token) => {
+                                                             await SshMessageFraming.ReadAsync(context.Channel.Input, 0, CancellationToken.None);
+                                                             await context.Channel.SendDataAsync(SshMessageFraming.Encode(SshMessageFrameType.Welcome, SshMessageWelcome.Create(null, null).ToBytes()));
+                                                             next.TrySetResult(await SshMessageFraming.ReadAsync(context.Channel.Input, 1024 * 1024, CancellationToken.None));
+                                                         })
+                                    });
+
+            await vague.StartAsync(new IPSocket(IPv4Address.Localhost, IPPort.Auto), CancellationToken.None);
+
+            var result = await NewStation("GD-SSH-011").ConnectOCPPClient(
+                                   URL.Parse($"ssh://GD-SSH-011@127.0.0.1:{vague.LocalEndPoint.Port}"),
+                                   Subprotocols:  Offered,
+                                   Ssh:           Login("GD-SSH-011")
+                               );
+
+            var frame  = await next.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Multiple(() => {
+                Assert.That(result.IsConnected,                                          Is.False);
+                Assert.That(result.Error,                                                Is.Not.Null);
+                Assert.That(frame?.Type,                                                 Is.EqualTo(SshMessageFrameType.Close));
+                Assert.That(SshMessageFraming.DecodeClose(frame!.Value.Payload).Code,    Is.EqualTo(MessageCloseCode.ProtocolError));
+            });
+
+        }
+
+        #endregion
+
         #region (class) LoopbackDNS
 
         /// <summary>

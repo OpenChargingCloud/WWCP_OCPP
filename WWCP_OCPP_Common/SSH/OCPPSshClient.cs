@@ -33,7 +33,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
     /// <summary>
     /// A connection of a networking node - a charging station, a local controller - to another one over the
     /// SSH subsystem "ocpp@open.charging.cloud", as <see cref="OCPPWebSocketClient"/> is over an HTTP
-    /// WebSocket.
+    /// WebSocket. A server that chooses no version of OCPP is left again, whatever the options say.
     /// </summary>
     /// <param name="NetworkingNode">The networking node connecting.</param>
     /// <param name="Options">Where and how to connect: host, port, login, subsystem, OCPP versions, reconnects.</param>
@@ -47,7 +47,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
                                I18NString?              Description      = null)
 
         : WWCPSshClient(NetworkingNode,
-                        Options,
+                        Options with { RequireSubprotocol = true },
                         NetworkingMode,
                         ConnectAs,
                         Description),
