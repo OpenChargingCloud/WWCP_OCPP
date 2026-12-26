@@ -101,6 +101,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             => TriggerMessageStatus switch {
                    TriggerMessageStatus.Accepted  => "Accepted",
                    TriggerMessageStatus.Rejected  => "Rejected",
+                   TriggerMessageStatus.NotImplemented  => "NotImplemented",
                    _                              => "NotImplemented"
                };
 

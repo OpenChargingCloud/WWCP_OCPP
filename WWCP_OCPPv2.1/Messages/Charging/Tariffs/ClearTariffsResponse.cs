@@ -313,16 +313,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 ClearTariffsResponse = null;
 
-                #region ClearTariffsResults    [optional]
+                #region ClearTariffsResults    [mandatory]
 
-                if (JSON.ParseOptionalHashSet("clearTariffsResult",
-                                              "clear tariffs result",
-                                              ClearTariffsResult.TryParse,
-                                              out HashSet<ClearTariffsResult> ClearTariffsResults,
-                                              out ErrorResponse))
+                if (!JSON.ParseMandatoryHashSet("clearTariffsResult",
+                                                "clear tariffs result",
+                                                ClearTariffsResult.TryParse,
+                                                out HashSet<ClearTariffsResult> ClearTariffsResults,
+                                                out ErrorResponse))
                 {
-                    if (ErrorResponse is not null)
-                        return false;
+                    return false;
                 }
 
                 #endregion

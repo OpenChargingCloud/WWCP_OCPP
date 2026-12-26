@@ -297,7 +297,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (!JSON.ParseMandatory("status",
                                          "PublishFirmware status",
-                                         GenericStatus.TryParse,
+                                         GenericStatusExtensions.TryParse,
                                          out GenericStatus Status,
                                          out ErrorResponse))
                 {

@@ -69,6 +69,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="PhaseToUse">The parsed electrical phase.</param>
         public static Boolean TryParse(String Text, out PhasesToUse PhaseToUse)
         {
+
+            // The official wire format is the phase number (integer 1..3)!
+            if (Byte.TryParse(Text.Trim(), out var number))
+                return TryParse(number, out PhaseToUse);
+
             switch (Text.Trim())
             {
 

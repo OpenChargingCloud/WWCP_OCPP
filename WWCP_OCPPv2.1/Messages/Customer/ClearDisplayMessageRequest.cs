@@ -249,14 +249,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region Id            [mandatory]
 
-                if (JSON.ParseMandatory("id",
-                                        "display message identification",
-                                        DisplayMessage_Id.TryParse,
-                                        out DisplayMessage_Id DisplayMessageId,
-                                        out ErrorResponse))
+                if (!JSON.ParseMandatory("id",
+                                         "display message identification",
+                                         DisplayMessage_Id.TryParse,
+                                         out DisplayMessage_Id DisplayMessageId,
+                                         out ErrorResponse))
                 {
-                    if (ErrorResponse is not null)
-                        return false;
+                    return false;
                 }
 
                 #endregion

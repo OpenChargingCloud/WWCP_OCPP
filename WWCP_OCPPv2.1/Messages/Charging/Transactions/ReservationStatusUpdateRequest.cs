@@ -292,7 +292,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (!JSON.ParseMandatory("reservationUpdateStatus",
                                          "reservation update status",
-                                         OCPPv2_1.ReservationUpdateStatus.TryParse,
+                                         ReservationUpdateStatusExtensions.TryParse,
                                          out ReservationUpdateStatus ReservationUpdateStatus,
                                          out ErrorResponse))
                 {

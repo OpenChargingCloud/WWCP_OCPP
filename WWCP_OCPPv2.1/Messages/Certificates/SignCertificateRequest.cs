@@ -97,7 +97,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Create a new SignCertificate request.
         /// </summary>
         /// <param name="Destination">The destination networking node identification or source routing path.</param>
-        /// <param name="SignCertificateRequestId">A SignCertificate request identification.</param>
+        /// <param name="SignCertificateRequestId">An optional request identification to match this message with the CertificateSigned request.</param>
         /// <param name="CSR">The PEM encoded RFC 2986 certificate signing request (CSR) [max 5500].</param>
         /// <param name="CertificateType">Whether the certificate is to be used for both the 15118 connection (if implemented) and the charging station to central system (CSMS) connection.</param>
         /// <param name="HashRootCertificate">The optional hash of the root certificate the new certificate is to be issued under.</param>

@@ -300,7 +300,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (!JSON.ParseMandatory("status",
                                          "UpdateFirmware status",
-                                         UpdateFirmwareStatus.TryParse,
+                                         UpdateFirmwareStatusExtensions.TryParse,
                                          out UpdateFirmwareStatus Status,
                                          out ErrorResponse))
                 {

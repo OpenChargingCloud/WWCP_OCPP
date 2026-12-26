@@ -281,14 +281,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region StreamId      [mandatory]
 
-                if (JSON.ParseMandatory("id",
-                                        "unique event stream id",
-                                        PeriodicEventStream_Id.TryParse,
-                                        out PeriodicEventStream_Id StreamId,
-                                        out ErrorResponse))
+                if (!JSON.ParseMandatory("id",
+                                         "unique event stream id",
+                                         PeriodicEventStream_Id.TryParse,
+                                         out PeriodicEventStream_Id StreamId,
+                                         out ErrorResponse))
                 {
-                    if (ErrorResponse is not null)
-                        return false;
+                    return false;
                 }
 
                 #endregion

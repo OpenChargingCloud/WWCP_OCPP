@@ -298,7 +298,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (!JSON.ParseMandatory("status",
                                          "InstallCertificate status",
-                                         InstallCertificateStatus.TryParse,
+                                         InstallCertificateStatusExtensions.TryParse,
                                          out InstallCertificateStatus Status,
                                          out ErrorResponse))
                 {

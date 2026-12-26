@@ -286,14 +286,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 #region Status        [mandatory]
 
-                if (JSON.ParseMandatory("status",
-                                        "response status",
-                                        GenericStatusExtensions.TryParse,
-                                        out GenericStatus Status,
-                                        out ErrorResponse))
+                if (!JSON.ParseMandatory("status",
+                                         "response status",
+                                         GenericStatusExtensions.TryParse,
+                                         out GenericStatus Status,
+                                         out ErrorResponse))
                 {
-                    if (ErrorResponse is not null)
-                        return false;
+                    return false;
                 }
 
                 #endregion
