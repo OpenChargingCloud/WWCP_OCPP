@@ -21,6 +21,7 @@ using NUnit.Framework;
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
@@ -157,7 +158,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
             // Tagged MetrologicalValue with internal integer-keyed GUM uncertainty map stays untouched!
             var readingWithUncertainty = new MetrologicalValue(
                                              1234.567m,
-                                             org.GraphDefined.Vanaheimr.Illias.UnitOfMeasure.WattHour,
+                                             org.GraphDefined.Vanaheimr.MetrologicalCBOR.UnitOfMeasure.WattHour,
                                              SIPrefix.Kilo,
                                              new MeasurementUncertainty(12.3m, 2, 0.95, UncertaintyDistribution.Normal)
                                          ).ToCBOR();
