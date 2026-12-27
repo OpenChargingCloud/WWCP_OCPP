@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Collections.Concurrent;
+
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using Newtonsoft.Json.Linq;
 
@@ -734,6 +736,171 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                 Assert.That(boot.Result.ResultCode,   Is.EqualTo(ResultCode.Filtered),  $"{boot.Result}");
                 Assert.That(boot.Result.Description,  Does.Contain("This node cannot read it!"));
                 Assert.That(Waited(started),          Is.LessThan(TimeSpan.FromSeconds(5)));
+            });
+
+        }
+
+        #endregion
+
+        #region ASend_TheCentralSystemCannotProcess_IsNotAnswered(Kind)
+
+        /// <summary>
+        /// The node sends its central system a SEND of an action the central system has
+        /// no processor for, or one of a known action it cannot read: no error comes back.
+        /// The refusal of an unknown CALL right after it does, over the same connection.
+        /// </summary>
+        /// <remarks>
+        /// OCPP 1.6 knows no SEND, it is an extension of its own there, and follows OCPP 2.1
+        /// (Edition 2, Part 4, 4.2.4): "The receiver SHALL NOT respond to a SEND message with
+        /// a CALLRESULT or CALLERROR message".
+        /// </remarks>
+        [TestCase("unknown JSON")]
+        [TestCase("unknown binary")]
+        [TestCase("unreadable JSON")]
+        public async Task ASend_TheCentralSystemCannotProcess_IsNotAnswered(String Kind)
+        {
+
+            var sendId   = Request_Id.NewRandom();
+            var arrived  = new ConcurrentQueue<Request_Id>();
+            var refused  = new ConcurrentQueue<Request_Id>();
+
+            testCentralSystem01!.OCPP.IN.OnJSONSendMessageReceived            += (timestamp, sender, connection, message, ct) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+            testCentralSystem01!.OCPP.IN.OnBinarySendMessageReceived          += (timestamp, sender, connection, message, ct) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+            forwarder!.          OCPP.IN.OnJSONRequestErrorMessageReceived    += (timestamp, sender, connection, error,   ct) => { refused.Enqueue(error.  RequestId); return Task.CompletedTask; };
+            forwarder!.          OCPP.IN.OnBinaryRequestErrorMessageReceived  += (timestamp, sender, connection, error,   ct) => { refused.Enqueue(error.  RequestId); return Task.CompletedTask; };
+
+            if (Kind == "unknown binary")
+                await forwarder.OCPP.OUT.SendBinarySendMessage(
+                          new OCPP_BinarySendMessage(
+                              Timestamp.Now,
+                              EventTracking_Id.New,
+                              NetworkingMode.Standard,
+                              SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                              NetworkPath.From(forwarder.Id),
+                              sendId,
+                              "NoSuchSend",
+                              "Hello world!".ToUTF8Bytes()
+                          )
+                      );
+
+            else
+                await forwarder.OCPP.OUT.SendJSONSendMessage(
+                          new OCPP_JSONSendMessage(
+                              Timestamp.Now,
+                              EventTracking_Id.New,
+                              NetworkingMode.Standard,
+                              SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                              NetworkPath.From(forwarder.Id),
+                              sendId,
+                              Kind == "unknown JSON"
+                                  ? "NoSuchSend"
+                                  : "BootNotification",   // ...without its mandatory chargePointVendor!
+                              new JObject()
+                          )
+                      );
+
+            var callId  = Request_Id.NewRandom();
+
+            var state   = await forwarder.OCPP.OUT.SendJSONRequestAndWait(
+                                    new OCPP_JSONRequestMessage(
+                                        RequestTimestamp:  Timestamp.Now,
+                                        EventTrackingId:   EventTracking_Id.New,
+                                        NetworkingMode:    NetworkingMode.Standard,
+                                        Destination:       SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                                        NetworkPath:       NetworkPath.From(forwarder.Id),
+                                        RequestId:         callId,
+                                        Action:            "NoSuchAction",
+                                        Payload:           new JObject(),
+                                        RequestTimeout:    Timestamp.Now + TimeSpan.FromSeconds(10)
+                                    )
+                                );
+
+            // Messages may be processed side by side: give a late error a moment.
+            await Task.Delay(500);
+
+            Assert.Multiple(() => {
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),  "an unknown CALL was not refused");
+                Assert.That(arrived,                                   Has.Member(sendId),                     "the SEND did not arrive");
+                Assert.That(refused,                                   Has.Member(callId),                     "the test does not see refusals");
+                Assert.That(refused,                                   Has.No.Member(sendId),                  "the SEND was answered with an error");
+            });
+
+        }
+
+        #endregion
+
+        #region ASendTheNodeRejects_IsNotAnswered(Format)
+
+        /// <summary>
+        /// A charge point's SEND a filter of the node REJECTs - even with a reject
+        /// response -: the charge point hears nothing of it, and it goes no further.
+        /// </summary>
+        [TestCase("JSON")]
+        [TestCase("Binary")]
+        public async Task ASendTheNodeRejects_IsNotAnswered(String Format)
+        {
+
+            var cp1      = await AChargePointBelow("CP-STD-17");
+            var sendId   = Request_Id.NewRandom();
+            var seen     = new ConcurrentQueue<Request_Id>();
+            var arrived  = new ConcurrentQueue<Request_Id>();
+            var errors   = new ConcurrentQueue<Request_Id>();
+
+            forwarder!.          OCPP.FORWARD.OnAnyJSONSendMessageFilter    += (timestamp, sender, connection, message, ct) => {
+                seen.Enqueue(message.MessageId);
+                return Task.FromResult(new OCPPv1_6.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.REJECT, new JObject(),         RejectMessage: "Not through this node!"));
+            };
+
+            forwarder!.          OCPP.FORWARD.OnAnyBinarySendMessageFilter  += (timestamp, sender, connection, message, ct) => {
+                seen.Enqueue(message.MessageId);
+                return Task.FromResult(new OCPPv1_6.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.REJECT, Array.Empty<Byte>(), RejectMessage: "Not through this node!"));
+            };
+
+            forwarder!.          OCPP.OUT.OnJSONRequestErrorMessageSent     += (timestamp, sender, connection, error, result, ct) => { errors. Enqueue(error.  RequestId); return Task.CompletedTask; };
+            forwarder!.          OCPP.OUT.OnBinaryRequestErrorMessageSent   += (timestamp, sender, connection, error, result, ct) => { errors. Enqueue(error.  RequestId); return Task.CompletedTask; };
+            testCentralSystem01!.OCPP.IN. OnJSONSendMessageReceived         += (timestamp, sender, connection, message,       ct) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+            testCentralSystem01!.OCPP.IN. OnBinarySendMessageReceived       += (timestamp, sender, connection, message,       ct) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+
+            if (Format == "JSON")
+                await cp1.OCPP.OUT.SendJSONSendMessage(
+                          new OCPP_JSONSendMessage(
+                              Timestamp.Now,
+                              EventTracking_Id.New,
+                              NetworkingMode.Standard,
+                              SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                              NetworkPath.From(cp1.Id),
+                              sendId,
+                              "NoSuchSend",
+                              new JObject()
+                          )
+                      );
+
+            else
+                await cp1.OCPP.OUT.SendBinarySendMessage(
+                          new OCPP_BinarySendMessage(
+                              Timestamp.Now,
+                              EventTracking_Id.New,
+                              NetworkingMode.Standard,
+                              SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                              NetworkPath.From(cp1.Id),
+                              sendId,
+                              "NoSuchSend",
+                              "Hello world!".ToUTF8Bytes()
+                          )
+                      );
+
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+
+            while (seen.IsEmpty && DateTime.UtcNow < until)
+                await Task.Delay(50);
+
+            // An error would go right after it, and so would the SEND itself.
+            await Task.Delay(500);
+
+            Assert.Multiple(() => {
+                Assert.That(seen,     Has.Member(sendId),     "the SEND did not reach the node's forwarding");
+                Assert.That(errors,   Has.No.Member(sendId),  "the node answered a SEND with an error");
+                Assert.That(arrived,  Has.No.Member(sendId),  "a rejected SEND was forwarded");
             });
 
         }
