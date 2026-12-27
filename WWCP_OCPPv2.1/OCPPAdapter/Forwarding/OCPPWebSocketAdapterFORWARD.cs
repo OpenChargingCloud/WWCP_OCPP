@@ -30,6 +30,7 @@ using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 
 using cloud.charging.open.protocols.OCPP.WebSockets;
 using cloud.charging.open.protocols.OCPP;
@@ -622,19 +623,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                             )
                                         );
 
-                var sentMessageResult = await parentNetworkingNode.OCPP.OUT.SendJSONRequest(
-                                                  newJSONRequestMessage,
-                                                  forwardingDecision.SentMessageLogger
-                                              );
-
-                if (sentMessageResult.Result != WWCP.WebSockets.SentMessageResults.Success)
-                    await HandleErrorsAndSendRequestError(
-                              "FORWARD",
-                              JSONRequestMessage,
-                              ResultCode.NetworkError,
-                              $"Failed to forward OCPP JSON request message '{JSONRequestMessage.RequestId}' to '{newJSONRequestMessage.Destination}': '{sentMessageResult}'!"
-                          );
-
+                await ForwardInTurn(
+                          newJSONRequestMessage.RequestId,
+                          newJSONRequestMessage.Destination,
+                          newJSONRequestMessage.NetworkPath,
+                          newJSONRequestMessage.RequestTimeout,
+                          newJSONRequestMessage.CancellationToken,
+                          () => parentNetworkingNode.OCPP.OUT.SendJSONRequest(
+                                    newJSONRequestMessage,
+                                    forwardingDecision.SentMessageLogger
+                                ),
+                          forwardingDecision.SentMessageLogger,
+                          sentMessageResult => HandleErrorsAndSendRequestError(
+                                                   "FORWARD",
+                                                   JSONRequestMessage,
+                                                   ResultCode.NetworkError,
+                                                   $"Failed to forward OCPP JSON request message '{JSONRequestMessage.RequestId}' to '{newJSONRequestMessage.Destination}': '{sentMessageResult}'!"
+                                               )
+                      );
             }
 
             #endregion
@@ -677,8 +683,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                             )
                                         );
 
-                await parentNetworkingNode.OCPP.OUT.SendJSONRequest(
-                          newJSONRequestMessage,
+                await ForwardInTurn(
+                          newJSONRequestMessage.RequestId,
+                          newJSONRequestMessage.Destination,
+                          newJSONRequestMessage.NetworkPath,
+                          newJSONRequestMessage.RequestTimeout,
+                          newJSONRequestMessage.CancellationToken,
+                          () => parentNetworkingNode.OCPP.OUT.SendJSONRequest(
+                                    newJSONRequestMessage,
+                                    forwardingDecision.SentMessageLogger
+                                ),
                           forwardingDecision.SentMessageLogger
                       );
 
@@ -755,6 +769,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public async Task ProcessJSONResponseMessage(OCPP_JSONResponseMessage  JSONResponseMessage,
                                                      IMessageConnection        WebSocketConnection)
         {
+
+            EndTurnOf(JSONResponseMessage.RequestId);
 
             #region Do we have a general filter rule for any JSON response?
 
@@ -868,6 +884,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public async Task ProcessJSONRequestErrorMessage(OCPP_JSONRequestErrorMessage  JSONRequestErrorMessage,
                                                          IMessageConnection            WebSocketConnection)
         {
+
+            EndTurnOf(JSONRequestErrorMessage.RequestId);
 
             if (expectedResponses.TryRemove(JSONRequestErrorMessage.RequestId, out var responseInfo))
             {
@@ -1304,8 +1322,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               )
                                           );
 
-                await parentNetworkingNode.OCPP.OUT.SendBinaryRequest(
-                          newBinaryRequestMessage,
+                await ForwardInTurn(
+                          newBinaryRequestMessage.RequestId,
+                          newBinaryRequestMessage.Destination,
+                          newBinaryRequestMessage.NetworkPath,
+                          newBinaryRequestMessage.RequestTimeout,
+                          newBinaryRequestMessage.CancellationToken,
+                          () => parentNetworkingNode.OCPP.OUT.SendBinaryRequest(
+                                    newBinaryRequestMessage,
+                                    forwardingDecision.SentMessageLogger
+                                ),
                           forwardingDecision.SentMessageLogger
                       );
 
@@ -1349,8 +1375,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               )
                                           );
 
-                await parentNetworkingNode.OCPP.OUT.SendBinaryRequest(
-                          newBinaryRequestMessage
+                await ForwardInTurn(
+                          newBinaryRequestMessage.RequestId,
+                          newBinaryRequestMessage.Destination,
+                          newBinaryRequestMessage.NetworkPath,
+                          newBinaryRequestMessage.RequestTimeout,
+                          newBinaryRequestMessage.CancellationToken,
+                          () => parentNetworkingNode.OCPP.OUT.SendBinaryRequest(
+                                    newBinaryRequestMessage
+                                ),
+                          null
                       );
 
             }
@@ -1425,6 +1459,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                        IMessageConnection          WebSocketConnection)
         {
 
+            EndTurnOf(BinaryResponseMessage.RequestId);
+
             if (expectedResponses.TryRemove(BinaryResponseMessage.RequestId, out var responseInfo))
             {
 
@@ -1466,6 +1502,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public async Task ProcessBinaryRequestErrorMessage(OCPP_BinaryRequestErrorMessage  BinaryRequestErrorMessage,
                                                            IMessageConnection              WebSocketConnection)
         {
+
+            EndTurnOf(BinaryRequestErrorMessage.RequestId);
 
             if (expectedResponses.TryRemove(BinaryRequestErrorMessage.RequestId, out var responseInfo))
             {
@@ -1736,13 +1774,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// with and the networking node that sent it.
         /// </summary>
         /// <remarks>
-        /// Every networking node numbers its requests from the same start, so the
-        /// stations behind a local controller ask with the same identifications as
-        /// each other, and as the controller itself, as often as not. Sent on under
+        /// Many stations number their requests from the same start, so the ones
+        /// behind a local controller may ask with the same identifications as each
+        /// other, and as the controller itself. Sent on under
         /// theirs, two answers with one identification would come back over the same
         /// connection, and in standard networking mode nothing in them says whose
-        /// each is. A random identification, which is never one of the numbers a node
-        /// gives its own requests, is unique here; the answer goes back under the
+        /// each is. A random identification, as this node gives its own requests as
+        /// well, is unique here; the answer goes back under the
         /// identification the request came with.
         /// </remarks>
         /// <param name="RequestId">The request identification the request came with.</param>
@@ -1827,6 +1865,158 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         #endregion
 
+        #region (private) ForwardInTurn(ForwardedRequestId, Destination, NetworkPath, Until, CancellationToken, Send, SentMessageLogger, NotSent = null)
+
+        /// <summary>
+        /// Send a request on when it is its turn: to the far end of a connection it is a CALL
+        /// of this node like any other, and there is one at a time (see CallsInTurn).
+        /// </summary>
+        /// <remarks>
+        /// The requests get in line in the order they came. A request that has to wait is not
+        /// waited for here, but sent on later: whoever calls this reads the connection the
+        /// request came over, and what it reads next may be the very answer another connection
+        /// is waiting for.
+        /// </remarks>
+        /// <param name="ForwardedRequestId">The request identification the request is sent on under.</param>
+        /// <param name="Destination">Where the request goes.</param>
+        /// <param name="NetworkPath">Where the request comes from.</param>
+        /// <param name="Until">When an answer is no longer waited for.</param>
+        /// <param name="CancellationToken">A token to call it off.</param>
+        /// <param name="Send">Sends the request.</param>
+        /// <param name="SentMessageLogger">Told of it, where the request was never sent.</param>
+        /// <param name="NotSent">What to do where the request could not be sent, or timed out before it was its turn.</param>
+        private async Task ForwardInTurn(Request_Id                      ForwardedRequestId,
+                                         SourceRouting                   Destination,
+                                         NetworkPath                     NetworkPath,
+                                         DateTimeOffset                  Until,
+                                         CancellationToken               CancellationToken,
+                                         Func<Task<SentMessageResult>>   Send,
+                                         Action<SentMessageResult>?      SentMessageLogger,
+                                         Func<SentMessageResult, Task>?  NotSent   = null)
+        {
+
+            var waiting = parentNetworkingNode.OCPP.WaitForTurn(
+                              Destination,
+                              NetworkPath,
+                              EndOfTurn(Until),
+                              CancellationToken
+                          );
+
+            var hadToWait  = !waiting.IsCompleted;
+            var sending    = SendInTurn();
+
+            if (!hadToWait)
+                await sending;
+
+
+            async Task SendInTurn()
+            {
+
+                CallsInTurn.Turn? turn = null;
+
+                try
+                {
+
+                    turn = await waiting;
+
+                    SentMessageResult sentMessageResult;
+
+                    if (turn is null)
+                    {
+                        sentMessageResult = SentMessageResult.Timeout(null);
+                        SentMessageLogger?.Invoke(sentMessageResult);
+                    }
+
+                    else
+                    {
+
+                        // Before it is sent: its answer may be here before the sending returns.
+                        if (expectedResponses.TryGetValue(ForwardedRequestId, out var responseInfo))
+                            responseInfo.Turn = turn;
+
+                        sentMessageResult = await Send();
+
+                        if (sentMessageResult.Result == SentMessageResults.Success)
+                        {
+                            _ = EndTurnInTime(turn, EndOfTurn(Until));
+                            return;
+                        }
+
+                        turn.Dispose();
+
+                    }
+
+                    // Nothing is going to answer it.
+                    expectedResponses.TryRemove(ForwardedRequestId, out _);
+
+                    if (NotSent is not null)
+                        await NotSent(sentMessageResult);
+
+                }
+                catch (Exception e)
+                {
+                    turn?.Dispose();
+                    expectedResponses.TryRemove(ForwardedRequestId, out _);
+                    await HandleErrors(nameof(ForwardInTurn), e);
+                }
+
+            }
+
+        }
+
+        #endregion
+
+        #region (private) EndOfTurn(Until) / EndTurnOf(RequestId) / EndTurnInTime(Turn, Until)
+
+        /// <summary>
+        /// When a request that is in line, or sent, from now on has timed out for those behind
+        /// it: when one of this node's own would. Nothing in a request says how long whoever
+        /// sent it waits, and an answer to it is taken for much longer than that.
+        /// </summary>
+        /// <param name="Until">When an answer is no longer waited for.</param>
+        private DateTimeOffset EndOfTurn(DateTimeOffset Until)
+        {
+
+            var timeout = Now + parentNetworkingNode.OCPP.DefaultRequestTimeout;
+
+            return timeout < Until
+                       ? timeout
+                       : Until;
+
+        }
+
+        /// <summary>
+        /// The request with the given identification was answered: the next one has its turn.
+        /// </summary>
+        /// <param name="RequestId">The request identification the request was sent on under.</param>
+        private void EndTurnOf(Request_Id RequestId)
+        {
+            if (expectedResponses.TryGetValue(RequestId, out var responseInfo))
+                responseInfo.Turn?.Dispose();
+        }
+
+        /// <summary>
+        /// End the turn of a request that is not answered: when it has timed out, or the
+        /// connection it was sent over is gone.
+        /// </summary>
+        /// <param name="Turn">The turn of the request.</param>
+        /// <param name="Until">When the request has timed out.</param>
+        private async Task EndTurnInTime(CallsInTurn.Turn  Turn,
+                                         DateTimeOffset    Until)
+        {
+
+            while (!Turn.IsOver && Now < Until)
+            {
+                await Task.Delay(100);
+                Turn.EndWhenDisconnected();
+            }
+
+            Turn.Dispose();
+
+        }
+
+        #endregion
+
         #region SendOnBehalfOf(Request, Timeout)
 
         /// <summary>
@@ -1858,6 +2048,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                    KeepAnswer  = true
                                };
 
+            // As if it were forwarded, it waits for its turn as well.
+            using var turn   = await parentNetworkingNode.OCPP.WaitForTurn(
+                                         Request.Destination,
+                                         Request.NetworkPath,
+                                         Now + Timeout,
+                                         Request.CancellationToken
+                                     );
+
+            if (turn is null)
+                return (false, null);
+
+            responseInfo.Turn = turn;
+
             Request_Id requestId;
 
             while (!expectedResponses.TryAdd(requestId = Request_Id.NewRandom(), responseInfo)) { }
@@ -1872,7 +2075,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 if (sentMessageResult.Result != WWCP.WebSockets.SentMessageResults.Success)
                     return (false, null);
 
-                using var timeout = new CancellationTokenSource(Timeout);
+                _ = EndTurnInTime(turn, responseInfo.Timeout);
+
+                // What it waited for its turn counts as well.
+                var timeLeft      = responseInfo.Timeout - Now;
+                using var timeout = new CancellationTokenSource(timeLeft > TimeSpan.Zero ? timeLeft : TimeSpan.Zero);
 
                 try
                 {

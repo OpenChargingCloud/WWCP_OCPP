@@ -198,32 +198,55 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
         }
 
         /// <summary>
-        /// Let the central system answer nothing until the forwarding node has
-        /// sent it the given number of requests, or five seconds have passed.
+        /// Let the central system answer nothing until the node has got the given number
+        /// of requests from below, or five seconds have passed: so that all of them are in its
+        /// hands at the same time, and it has to tell their answers apart.
         /// </summary>
-        /// <returns>What lets the central system go again, for the test's finally.</returns>
-        private Action HoldTheCentralSystemUntilTheNodeSent(Int32 Requests)
+        /// <remarks>
+        /// In its hands, not all sent: there is one request at a time over the connection to
+        /// the central system, whoever it is from (OCPP-J, 4.1.1).
+        /// </remarks>
+        /// <returns>What lets the central system go again, for the test's finally, and how many requests the node had sent when the first one was answered.</returns>
+        private (Action Release, Func<Int32> SentBeforeTheFirstAnswer) HoldTheCentralSystemUntilTheNodeHas(Int32 Requests)
         {
 
-            var sent  = 0;
-            var all   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inHand      = 0;
+            var sent        = 0;
+            var sentBefore  = -1;
+            var all         = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            OCPPv1_6.NetworkingNode.OnJSONRequestMessageSentDelegate     jsonSent  = (timestamp, sender, connection, request, result, cancellationToken) => {
-                if (Interlocked.Increment(ref sent) >= Requests)
+            void OneMore()
+            {
+                if (Interlocked.Increment(ref inHand) >= Requests)
                     all.TrySetResult();
-                return Task.CompletedTask;
-            };
+            }
 
-            OCPPv1_6.NetworkingNode.OnJSONRequestMessageReceivedDelegate jsonHold  = (timestamp, sender, connection, request, cancellationToken) =>
-                Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            async Task Hold()
+            {
 
-            forwarder!.          OCPP.OUT.OnJSONRequestMessageSent     += jsonSent;
+                await Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+
+                // Time enough to send them all, were they not to wait for each other.
+                if (Volatile.Read(ref sentBefore) < 0)
+                    await Task.Delay(250);
+
+                Interlocked.CompareExchange(ref sentBefore, Volatile.Read(ref sent), -1);
+
+            }
+
+            OCPPv1_6.NetworkingNode.OnJSONRequestMessageReceivedDelegate  jsonInHand  = (timestamp, sender, connection, request, cancellationToken) => { OneMore(); return Task.CompletedTask; };
+            OCPPv1_6.NetworkingNode.OnJSONRequestMessageSentDelegate      jsonSent    = (timestamp, sender, connection, request, result, cancellationToken) => { Interlocked.Increment(ref sent); return Task.CompletedTask; };
+            OCPPv1_6.NetworkingNode.OnJSONRequestMessageReceivedDelegate  jsonHold    = (timestamp, sender, connection, request, cancellationToken) => Hold();
+
+            forwarder!.OCPP.IN. OnJSONRequestMessageReceived += jsonInHand;
+            forwarder!.OCPP.OUT.OnJSONRequestMessageSent     += jsonSent;
             testCentralSystem01!.OCPP.IN. OnJSONRequestMessageReceived += jsonHold;
 
-            return () => {
-                forwarder!.          OCPP.OUT.OnJSONRequestMessageSent     -= jsonSent;
+            return (() => {
+                forwarder!.OCPP.IN. OnJSONRequestMessageReceived -= jsonInHand;
+                forwarder!.OCPP.OUT.OnJSONRequestMessageSent     -= jsonSent;
                 testCentralSystem01!.OCPP.IN. OnJSONRequestMessageReceived -= jsonHold;
-            };
+            }, () => Volatile.Read(ref sentBefore));
 
         }
 
@@ -245,7 +268,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
             var cp2      = await AChargePointBelow("CP-STD-02");
 
             var sameId   = Request_Id.Parse("4711");
-            var release  = HoldTheCentralSystemUntilTheNodeSent(2);
+            var (release, sentBefore)  = HoldTheCentralSystemUntilTheNodeHas(2);
 
             try
             {
@@ -254,6 +277,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                                 cp1.SendBootNotification(ChargePointSerialNumber: "SN-01", RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10)),
                                 cp2.SendBootNotification(ChargePointSerialNumber: "SN-02", RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10))
                             );
+
+                Assert.That(sentBefore(), Is.EqualTo(1), "They did not wait for each other");
 
                 Assert.Multiple(() => {
 
@@ -292,7 +317,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
             var cp1      = await AChargePointBelow("CP-STD-03");
 
             var sameId   = Request_Id.Parse("4712");
-            var release  = HoldTheCentralSystemUntilTheNodeSent(2);
+            var (release, sentBefore)  = HoldTheCentralSystemUntilTheNodeHas(1);
 
             try
             {
@@ -301,6 +326,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                 var heartbeat  = forwarder!.SendHeartbeat       (                                  RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10));
 
                 await Task.WhenAll(boot, heartbeat);
+
+                Assert.That(sentBefore(), Is.EqualTo(1), "They did not wait for each other");
 
                 Assert.Multiple(() => {
 

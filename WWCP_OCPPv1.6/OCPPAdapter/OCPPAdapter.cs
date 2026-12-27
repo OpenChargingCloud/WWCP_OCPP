@@ -1505,13 +1505,37 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         #endregion
 
-        #region (private) WayTo(Destination)
+        #region (internal) WaitForTurn(Destination, NetworkPath, Until, CancellationToken)
 
         /// <summary>
-        /// The connection a request goes over now, and in an overlay network whom it is for:
+        /// Wait until a request this node forwards may be sent: see CallsInTurn. It is in line
+        /// as soon as this returns.
+        /// </summary>
+        /// <param name="Destination">Where the request goes.</param>
+        /// <param name="NetworkPath">Where the request comes from.</param>
+        /// <param name="Until">When the request has timed out.</param>
+        /// <param name="CancellationToken">A token to call it off.</param>
+        internal Task<CallsInTurn.Turn?> WaitForTurn(SourceRouting      Destination,
+                                                     NetworkPath        NetworkPath,
+                                                     DateTimeOffset     Until,
+                                                     CancellationToken  CancellationToken)
+
+            => callsInTurn.Wait(
+                   () => WayTo(Destination, NetworkPath),
+                   Until,
+                   CancellationToken
+               );
+
+        #endregion
+
+        #region (private) WayTo(Destination, NetworkPath)
+
+        /// <summary>
+        /// The connection a request goes over now, and in an overlay network who asks whom:
         /// see CallsInTurn.
         /// </summary>
-        private (IMessageConnection? Connection, NetworkingNode_Id? FarEnd) WayTo(SourceRouting Destination)
+        private (IMessageConnection? Connection, (NetworkingNode_Id From, NetworkingNode_Id To)? Between) WayTo(SourceRouting  Destination,
+                                                                                                               NetworkPath    NetworkPath)
         {
 
             if (TransportFor(Destination.Next, null) is not IOCPPMessageTransport ocppTransport)
@@ -1523,7 +1547,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
             return (connection,
                     networkingMode == NetworkingMode.OverlayNetwork
-                        ? destination.Last()
+                        ? (NetworkPath.Source, destination.Last())
                         : null);
 
         }
@@ -1614,7 +1638,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
             // One CALL at a time.
             using var turn = await callsInTurn.Wait(
-                                       () => WayTo(JSONRequestMessage.Destination),
+                                       () => WayTo(JSONRequestMessage.Destination, JSONRequestMessage.NetworkPath),
                                        JSONRequestMessage.RequestTimeout,
                                        JSONRequestMessage.CancellationToken
                                    );
@@ -2081,7 +2105,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
             // One CALL at a time.
             using var turn = await callsInTurn.Wait(
-                                       () => WayTo(BinaryRequestMessage.Destination),
+                                       () => WayTo(BinaryRequestMessage.Destination, BinaryRequestMessage.NetworkPath),
                                        BinaryRequestMessage.RequestTimeout,
                                        BinaryRequestMessage.CancellationToken
                                    );

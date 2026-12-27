@@ -44,8 +44,12 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
     /// <para>
     /// A turn belongs to the connection itself, not to the node at its far end: one that
     /// connected anew is not kept waiting for an answer its old connection still owes. In
-    /// an overlay network a connection stands for one per node reached over it, and those
-    /// do not wait for each other.
+    /// an overlay network a connection stands for one between each two nodes that talk over
+    /// it, and those do not wait for each other.
+    /// </para>
+    /// <para>
+    /// The CALLs a node forwards wait in the same lines as its own: to the far end they
+    /// all come from it.
     /// </para>
     /// </remarks>
     /// <param name="Now">The clock the timeouts of the requests are measured by.</param>
@@ -156,6 +160,12 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
             }
 
             /// <summary>
+            /// Whether the turn is over.
+            /// </summary>
+            public Boolean IsOver
+                => Volatile.Read(ref leave) is null;
+
+            /// <summary>
             /// Nothing is going to be answered over a connection that is gone: whoever waits
             /// for this turn does not have to wait for the timeout of the request as well.
             /// </summary>
@@ -175,7 +185,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         #region Data
 
         // The lines of a connection go with it.
-        private readonly ConditionalWeakTable<IMessageConnection, ConcurrentDictionary<NetworkingNode_Id, Line>> lines = [];
+        private readonly ConditionalWeakTable<IMessageConnection, ConcurrentDictionary<(NetworkingNode_Id From, NetworkingNode_Id To), Line>> lines = [];
 
         #endregion
 
@@ -193,27 +203,28 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         #region Wait(Way, Until, CancellationToken = default)
 
         /// <summary>
-        /// Wait until a CALL may be sent.
+        /// Wait until a CALL may be sent. It is in line as soon as this returns, whether its
+        /// turn has come or not.
         /// </summary>
-        /// <param name="Way">The connection the CALL goes over now, and the node at its far end where the connection is one of an overlay network. No connection: there is nothing to wait for.</param>
+        /// <param name="Way">The connection the CALL goes over now, and who asks whom where the connection is one of an overlay network. No connection: there is nothing to wait for.</param>
         /// <param name="Until">When the CALL has timed out.</param>
         /// <param name="CancellationToken">A token to call it off.</param>
         /// <returns>The turn, to be disposed of when the CALL was answered or has timed out - or null, where it did not come in time.</returns>
-        public async Task<Turn?> Wait(Func<(IMessageConnection? Connection, NetworkingNode_Id? FarEnd)>  Way,
-                                      DateTimeOffset                                                     Until,
-                                      CancellationToken                                                  CancellationToken   = default)
+        public async Task<Turn?> Wait(Func<(IMessageConnection? Connection, (NetworkingNode_Id From, NetworkingNode_Id To)? Between)>  Way,
+                                      DateTimeOffset                                                                                  Until,
+                                      CancellationToken                                                                               CancellationToken   = default)
         {
 
             while (true)
             {
 
-                var (connection, farEnd) = Way();
+                var (connection, between) = Way();
 
                 if (connection is null || IsGone(connection))
                     return new Turn();
 
-                var line = lines.GetValue   (connection, _ => new ConcurrentDictionary<NetworkingNode_Id, Line>()).
-                                 GetOrAdd   (farEnd ?? NetworkingNode_Id.Zero, _ => new Line());
+                var line = lines.GetValue   (connection, _ => new ConcurrentDictionary<(NetworkingNode_Id From, NetworkingNode_Id To), Line>()).
+                                 GetOrAdd   (between ?? (NetworkingNode_Id.Zero, NetworkingNode_Id.Zero), _ => new Line());
 
                 if (!await line.Enter(Now, Until, CancellationToken))
                     return null;
