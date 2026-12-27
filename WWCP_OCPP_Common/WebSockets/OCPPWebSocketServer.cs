@@ -25,6 +25,7 @@ using System.Security.Cryptography.X509Certificates;
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.DNS;
+using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.Sockets;
 using org.GraphDefined.Vanaheimr.Hermod.TCP;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
@@ -149,6 +150,78 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
 
             //if (AutoStart)
             //    Start();
+
+        }
+
+        #endregion
+
+
+        // Authentication
+
+        #region (protected override) BasicCredentialsAreKnown(BasicAuthentication, Request)
+
+        /// <summary>
+        /// Whether the credentials of an HTTP Basic Authentication are ones this
+        /// server knows. The AuthorizationKey of OCPP 1.6 is taken in both forms:
+        /// as the text it is configured as, and as the octets this text stands for.
+        /// </summary>
+        /// <remarks>
+        /// OCPP-J 1.6, 6.2.2, sends the octets, and its AuthorizationKey is their
+        /// hexadecimal representation; the security whitepaper, edition 3, 2.3,
+        /// shows the AuthorizationKey itself in the header.
+        ///
+        /// In OCPP 2.1 a password is text, and nothing else: the octets are taken
+        /// from whoever offers a subprotocol of OCPP 1.6 only.
+        /// </remarks>
+        /// <param name="BasicAuthentication">The credentials, read as UTF-8.</param>
+        /// <param name="Request">The request they came with.</param>
+        protected override Boolean BasicCredentialsAreKnown(HTTPBasicAuthentication  BasicAuthentication,
+                                                            HTTPRequest              Request)
+        {
+
+            if (base.BasicCredentialsAreKnown(BasicAuthentication, Request))
+                return true;
+
+            if (!Request.SecWebSocketProtocol.Any(subprotocol => OCPPSubprotocols.JSONOf(subprotocol) == "ocpp1.6") ||
+                !ClientLogins.TryGetValue(BasicAuthentication.Username, out var authorizationKey)                   ||
+                AuthorizationKeyOf(Request) is not Byte[] octets)
+            {
+                return false;
+            }
+
+            // Only a hash of the configured text is known, so not whether its digits are capital letters.
+            return authorizationKey.Verify(Convert.ToHexString     (octets)) ||
+                   authorizationKey.Verify(Convert.ToHexStringLower(octets));
+
+        }
+
+        #endregion
+
+        #region (private static) AuthorizationKeyOf(Request)
+
+        /// <summary>
+        /// The octets of the password of the given request, when they may be an
+        /// AuthorizationKey: 16 up to 20 (security whitepaper, edition 3, A00.FR.205).
+        /// </summary>
+        /// <param name="Request">A request with an HTTP Basic Authentication.</param>
+        private static Byte[]? AuthorizationKeyOf(HTTPRequest Request)
+        {
+
+            var parts = Request.GetHeaderField("Authorization")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            if (parts?.Length != 2)
+                return null;
+
+            var credentials = new Byte[parts[1].Length];
+
+            if (!Convert.TryFromBase64String(parts[1], credentials, out var length))
+                return null;
+
+            var colon = Array.IndexOf(credentials, (Byte) ':', 0, length);
+
+            return colon >= 0 && length - colon - 1 is >= 16 and <= 20
+                       ? credentials[(colon + 1)..length]
+                       : null;
 
         }
 

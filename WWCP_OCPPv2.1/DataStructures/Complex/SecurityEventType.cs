@@ -345,28 +345,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public readonly static SecurityEventType InvalidFirmwareSignature               = new ("InvalidFirmwareSignature",
                                                                                                "The firmware signature is not valid.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// The certificate used to verify the firmware signature is not valid.
         /// </summary>
         public readonly static SecurityEventType InvalidFirmwareSigningCertificate      = new ("InvalidFirmwareSigningCertificate",
                                                                                                "The certificate used to verify the firmware signature is not valid.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// The certificate that the Central System uses was not valid or could not be verified.
         /// </summary>
         public readonly static SecurityEventType InvalidCSMSCertificate                 = new ("InvalidCsmsCertificate",
                                                                                                "The certificate that the Central System uses was not valid or could not be verified.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// The certificate sent to the Charge Point using the SignCertificate.conf message is not a valid certificate.
         /// </summary>
         public readonly static SecurityEventType InvalidChargingStationCertificate      = new ("InvalidChargingStationCertificate",
                                                                                                "The certificate sent to the Charge Point using the SignCertificate.conf message is not a valid certificate.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// The Charging Station discarded the renewed client certificate, because it was unable to successfully establish a connection using it.
@@ -380,14 +380,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public readonly static SecurityEventType InvalidTLSVersion                      = new ("InvalidTLSVersion",
                                                                                                "The TLS version used by the Central System is lower than 1.2 and is not allowed by the security specification.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// The Central System did only allow connections using TLS cipher suites that are not allowed by the security specification.
         /// </summary>
         public readonly static SecurityEventType InvalidTLSCipherSuite                  = new ("InvalidTLSCipherSuite",
                                                                                                "The Central System did only allow connections using TLS cipher suites that are not allowed by the security specification.",
-                                                                                                false);
+                                                                                                true);
 
         /// <summary>
         /// Successful login to the local maintenance interface.
