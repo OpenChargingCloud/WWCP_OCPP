@@ -57,6 +57,16 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
 
         private    const String  LogfileName            = "NetworkingNodeWSClient.log";
 
+        /// <summary>
+        /// The TLS protocols a client offers unless it is told others.
+        /// </summary>
+        /// <remarks>
+        /// Not those of Hermod, which offers TLS 1.3 alone: the cipher suites every charging station
+        /// has to support are suites of TLS 1.2 (OCPP 2.1 Edition 2, part 2, A00.FR.319 and A00.FR.422;
+        /// OCPP 1.6 security whitepaper, edition 3, 2.4.1 and 2.5.1), and a CSMS may have no others.
+        /// </remarks>
+        public     const SslProtocols  DefaultTLSProtocols  = SslProtocols.Tls12 | SslProtocols.Tls13;
+
         #endregion
 
         #region Constructor(s)
@@ -73,6 +83,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         /// <param name="RemoteCertificateValidator">The remote SSL/TLS certificate validator.</param>
         /// <param name="LocalCertificateSelector">A delegate to select a TLS client certificate.</param>
         /// <param name="ClientCert">The SSL/TLS client certificate to use of HTTP authentication.</param>
+        /// <param name="TLSProtocols">The TLS protocols to offer (default: TLS 1.2 and TLS 1.3).</param>
         /// <param name="HTTPUserAgent">The HTTP user agent identification.</param>
         /// <param name="URLPathPrefix">An optional default URL path prefix.</param>
         /// <param name="HTTPAuthentication">The WebService-Security username/password.</param>
@@ -164,7 +175,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                    ClientCertificates,
                    ClientCertificateContext,
                    ClientCertificateChain,
-                   TLSProtocols,
+                   TLSProtocols ?? DefaultTLSProtocols,
                    CipherSuitesPolicy,
                    CertificateChainPolicy,
                    CertificateRevocationCheckMode,

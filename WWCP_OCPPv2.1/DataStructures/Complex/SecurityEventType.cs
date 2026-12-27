@@ -266,14 +266,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// The authentication credentials provided by the Charge Point were rejected by the Central System.
         /// </summary>
-        public readonly static SecurityEventType FailedToAuthenticateAtCSMS             = new ("FailedToAuthenticateAtCSMS",
+        public readonly static SecurityEventType FailedToAuthenticateAtCSMS             = new ("FailedToAuthenticateAtCsms",
                                                                                                "The authentication credentials provided by the Charge Point were rejected by the Central System.",
                                                                                                 false);
 
         /// <summary>
         /// The authentication credentials provided by the Central System were rejected by the Charge Point.
         /// </summary>
-        public readonly static SecurityEventType CSMSFailedToAuthenticate               = new ("CSMSFailedToAuthenticate",
+        public readonly static SecurityEventType CSMSFailedToAuthenticate               = new ("CsmsFailedToAuthenticate",
                                                                                                "The authentication credentials provided by the Central System were rejected by the Charge Point.",
                                                                                                 false);
 
@@ -357,16 +357,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// The certificate that the Central System uses was not valid or could not be verified.
         /// </summary>
-        public readonly static SecurityEventType InvalidCSMSCertificate                 = new ("InvalidCSMSCertificate",
+        public readonly static SecurityEventType InvalidCSMSCertificate                 = new ("InvalidCsmsCertificate",
                                                                                                "The certificate that the Central System uses was not valid or could not be verified.",
                                                                                                 false);
 
         /// <summary>
         /// The certificate sent to the Charge Point using the SignCertificate.conf message is not a valid certificate.
         /// </summary>
-        public readonly static SecurityEventType InvalidChargePointCertificate          = new ("InvalidChargePointCertificate",
+        public readonly static SecurityEventType InvalidChargingStationCertificate      = new ("InvalidChargingStationCertificate",
                                                                                                "The certificate sent to the Charge Point using the SignCertificate.conf message is not a valid certificate.",
                                                                                                 false);
+
+        /// <summary>
+        /// The Charging Station discarded the renewed client certificate, because it was unable to successfully establish a connection using it.
+        /// </summary>
+        public readonly static SecurityEventType DiscardedRenewedClientCertificate      = new ("DiscardedRenewedClientCertificate",
+                                                                                               "The Charging Station discarded the renewed client certificate, because it was unable to successfully establish a connection using it.",
+                                                                                                true);
 
         /// <summary>
         /// The TLS version used by the Central System is lower than 1.2 and is not allowed by the security specification.
@@ -381,6 +388,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public readonly static SecurityEventType InvalidTLSCipherSuite                  = new ("InvalidTLSCipherSuite",
                                                                                                "The Central System did only allow connections using TLS cipher suites that are not allowed by the security specification.",
                                                                                                 false);
+
+        /// <summary>
+        /// Successful login to the local maintenance interface.
+        /// The techInfo should tell the user and the origin of the login: { 'user': '...', 'origin': '...' }.
+        /// </summary>
+        public readonly static SecurityEventType MaintenanceLoginAccepted               = new ("MaintenanceLoginAccepted",
+                                                                                               "Successful login to the local maintenance interface.",
+                                                                                                true);
+
+        /// <summary>
+        /// Failed login attempt to the local maintenance interface.
+        /// The techInfo should tell the user and the origin of the login: { 'user': '...', 'origin': '...' }.
+        /// </summary>
+        public readonly static SecurityEventType MaintenanceLoginFailed                 = new ("MaintenanceLoginFailed",
+                                                                                               "Failed login attempt to the local maintenance interface.",
+                                                                                                true);
 
         /// <summary>
         /// A request carried no signature, and needed one (Signed OCPP Messages and Signer Roles, section 5.4).
