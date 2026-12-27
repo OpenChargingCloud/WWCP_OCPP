@@ -283,7 +283,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
 
                 Assert.That(state.JSONResponse,                        Is.Null);
 
-                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.ProtocolError),
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),
                             "The refusal of an unknown action did not reach the central system that sent it.");
 
                 Assert.That(receivedBy02,                              Is.Empty,

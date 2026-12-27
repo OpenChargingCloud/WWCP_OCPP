@@ -602,7 +602,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                                         )
                                     );
 
-            Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.ProtocolError),
+            Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),
                         $"The central system's refusal was not what the node got: {state.JSONRequestErrorMessage?.ErrorCode}");
 
         }
@@ -773,7 +773,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.ChargePoint
                                  );
 
             Assert.Multiple(() => {
-                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.ProtocolError),
+                Assert.That(state.JSONRequestErrorMessage?.ErrorCode,  Is.EqualTo(ResultCode.NotImplemented),
                             $"The central system's refusal did not reach the node: {state.JSONRequestErrorMessage?.ErrorCode}");
                 Assert.That(Waited(started),                           Is.LessThan(TimeSpan.FromSeconds(5)));
             });

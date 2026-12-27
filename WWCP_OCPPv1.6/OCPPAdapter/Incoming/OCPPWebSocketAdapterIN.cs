@@ -809,7 +809,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                           SourceRouting.To(jsonRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           jsonRequestMessage.RequestId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"Received unknown OCPP '{jsonRequestMessage.Action}' JSON request message!",
                                           new JObject(
                                               new JProperty("request", JSONMessage)
@@ -1434,7 +1434,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                           SourceRouting.To(binaryRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           binaryRequestMessage.RequestId,
-                                          ResultCode.ProtocolError,
+                                          ResultCode.NotImplemented,
                                           $"The OCPP message '{binaryRequestMessage.Action}' is unkown!",
                                           new JObject(
                                               new JProperty("request", BinaryMessage.ToBase64())
