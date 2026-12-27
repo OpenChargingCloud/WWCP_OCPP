@@ -17,6 +17,8 @@
 
 #region Usings
 
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
+
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
@@ -32,6 +34,13 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
     /// </summary>
     public interface IOCPPMessageTransport : IWWCPTransport
     {
+
+        /// <summary>
+        /// The connection a request for the given networking node goes over now, and its
+        /// networking mode - null, where there is none.
+        /// </summary>
+        /// <param name="Destination">The next networking node on the way.</param>
+        (IMessageConnection? Connection, NetworkingMode NetworkingMode) ConnectionTo(NetworkingNode_Id Destination);
 
         Task<SentMessageResult> SendJSONRequest         (OCPP_JSONRequestMessage          JSONRequestMessage);
         Task<SentMessageResult> SendJSONResponse        (OCPP_JSONResponseMessage         JSONResponseMessage);

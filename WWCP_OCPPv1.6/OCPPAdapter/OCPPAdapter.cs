@@ -58,7 +58,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         //private readonly        ConcurrentDictionary<String, List<ComponentConfig>>  componentConfigs                = [];
         private readonly        ConcurrentDictionary<Request_Id, SendRequestState>   requests                        = [];
         private readonly        HashSet<SignaturePolicy>                             signaturePolicies               = [];
-        private                 Int64                                                internalRequestId               = 800000;
+        private readonly        CallsInTurn                                          callsInTurn;
 
         /// <summary>
         /// The default time span between heartbeat requests.
@@ -127,13 +127,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         #region NextRequestId
 
         /// <summary>
-        /// Return a new unique request identification: the one the counter was
-        /// incremented to by this call, not whatever it says by the time it is
-        /// read again - two requests made at once would get the same.
+        /// Return a new unique request identification: a random one, as it "MUST be different
+        /// from all message IDs previously used by the same sender" (OCPP 2.1 Edition 2, part 4,
+        /// 4.1.4), also before this node was started. A counter began anew at every start.
         /// </summary>
         public Request_Id NextRequestId
 
-            => Request_Id.Parse(Interlocked.Increment(ref internalRequestId).ToString());
+            => Request_Id.NewRandom();
 
         #endregion
 
@@ -1136,6 +1136,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         {
 
             this.NetworkingNode         = NetworkingNode;
+            this.callsInTurn            = new CallsInTurn(() => Now);
             this.DisableSendHeartbeats  = DisableSendHeartbeats;
             this.SendHeartbeatsEvery    = SendHeartbeatsEvery   ?? DefaultSendHeartbeatsEvery;
 
@@ -1504,11 +1505,122 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         #endregion
 
+        #region (private) WayTo(Destination)
+
+        /// <summary>
+        /// The connection a request goes over now, and in an overlay network whom it is for:
+        /// see CallsInTurn.
+        /// </summary>
+        private (IMessageConnection? Connection, NetworkingNode_Id? FarEnd) WayTo(SourceRouting Destination)
+        {
+
+            if (TransportFor(Destination.Next, null) is not IOCPPMessageTransport ocppTransport)
+                return (null, null);
+
+            // Routed by the name of the route, looked for by the name its far end answers to.
+            var destination                   = NetworkingNode.Routing.OnTheWire(Destination);
+            var (connection, networkingMode)  = ocppTransport.ConnectionTo(destination.Next);
+
+            return (connection,
+                    networkingMode == NetworkingMode.OverlayNetwork
+                        ? destination.Last()
+                        : null);
+
+        }
+
+        #endregion
+
+        #region (private) NotSentInTime(RequestMessage, SentMessageResultDelegate)
+
+        // It timed out before it was its turn: see CallsInTurn.
+
+        private SendRequestState NotSentInTime(OCPP_JSONRequestMessage     JSONRequestMessage,
+                                               Action<SentMessageResult>?  SentMessageResultDelegate)
+        {
+
+            var sentMessageResult = SentMessageResult.Timeout(null);
+
+            SentMessageResultDelegate?.Invoke(sentMessageResult);
+
+            return SendRequestState.FromJSONRequest(
+
+                       RequestTimestamp:         JSONRequestMessage.RequestTimestamp,
+                       Destination:              JSONRequestMessage.Destination,
+                       Timeout:                  JSONRequestMessage.RequestTimeout,
+                       JSONRequest:              JSONRequestMessage,
+                       SentMessageResult:        sentMessageResult,
+                       ResponseTimestamp:        Now,
+
+                       JSONRequestErrorMessage:  new OCPP_JSONRequestErrorMessage(
+
+                                                     Now,
+                                                     JSONRequestMessage.EventTrackingId,
+                                                     NetworkingMode.Unknown,
+                                                     SourceRouting.To(JSONRequestMessage.NetworkPath.Source),
+                                                     NetworkPath.From(NetworkingNode.Id),
+                                                     JSONRequestMessage.RequestId,
+
+                                                     ErrorCode:          ResultCode.Timeout,
+                                                     ErrorDescription:   "Not sent: a request before it was still waiting for its answer!"
+
+                                                 )
+
+                   );
+
+        }
+
+        private SendRequestState NotSentInTime(OCPP_BinaryRequestMessage   BinaryRequestMessage,
+                                               Action<SentMessageResult>?  SentMessageResultDelegate)
+        {
+
+            var sentMessageResult = SentMessageResult.Timeout(null);
+
+            SentMessageResultDelegate?.Invoke(sentMessageResult);
+
+            return SendRequestState.FromBinaryRequest(
+
+                       RequestTimestamp:         BinaryRequestMessage.RequestTimestamp,
+                       Destination:              BinaryRequestMessage.Destination,
+                       Timeout:                  BinaryRequestMessage.RequestTimeout,
+                       BinaryRequest:            BinaryRequestMessage,
+                       SentMessageResult:        sentMessageResult,
+                       ResponseTimestamp:        Now,
+
+                       JSONRequestErrorMessage:  new OCPP_JSONRequestErrorMessage(
+
+                                                     Now,
+                                                     BinaryRequestMessage.EventTrackingId,
+                                                     NetworkingMode.Unknown,
+                                                     SourceRouting.To(BinaryRequestMessage.NetworkPath.Source),
+                                                     NetworkPath.From(NetworkingNode.Id),
+                                                     BinaryRequestMessage.RequestId,
+
+                                                     ErrorCode:          ResultCode.Timeout,
+                                                     ErrorDescription:   "Not sent: a request before it was still waiting for its answer!"
+
+                                                 )
+
+                   );
+
+        }
+
+        #endregion
+
         #region (internal) SendJSONRequestAndWait   (JSONRequestMessage, SentMessageResultDelegate = null)
 
         internal async Task<SendRequestState> SendJSONRequestAndWait(OCPP_JSONRequestMessage     JSONRequestMessage,
                                                                      Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
+
+            // One CALL at a time.
+            using var turn = await callsInTurn.Wait(
+                                       () => WayTo(JSONRequestMessage.Destination),
+                                       JSONRequestMessage.RequestTimeout,
+                                       JSONRequestMessage.CancellationToken
+                                   );
+
+            if (turn is null)
+                return NotSentInTime(JSONRequestMessage, SentMessageResultDelegate);
 
             #region 1. Store 'in-flight' request...
 
@@ -1546,6 +1658,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     {
 
                         await Task.Delay(25, JSONRequestMessage.CancellationToken);
+
+                        turn.EndWhenDisconnected();
 
                         if (requests.TryGetValue(JSONRequestMessage.RequestId, out var sendRequestState) &&
                            (sendRequestState?.JSONResponse   is not null ||
@@ -1965,6 +2079,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                                        Action<SentMessageResult>?  SentMessageResultDelegate   = null)
         {
 
+            // One CALL at a time.
+            using var turn = await callsInTurn.Wait(
+                                       () => WayTo(BinaryRequestMessage.Destination),
+                                       BinaryRequestMessage.RequestTimeout,
+                                       BinaryRequestMessage.CancellationToken
+                                   );
+
+            if (turn is null)
+                return NotSentInTime(BinaryRequestMessage, SentMessageResultDelegate);
+
             #region (internal) 1. Store 'in-flight' request...
 
             // Before the request is sent, not after: its answer can arrive before
@@ -2001,6 +2125,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     {
 
                         await Task.Delay(25, BinaryRequestMessage.CancellationToken);
+
+                        turn.EndWhenDisconnected();
 
                         if (requests.TryGetValue(BinaryRequestMessage.RequestId, out var sendRequestState) &&
                            (sendRequestState?.JSONResponse   is not null ||
@@ -2276,8 +2402,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </para>
         /// <para>
         /// It used to be taken for the answer to this node's own request with its id -
-        /// which every node, numbering its requests from the same start, has as often as
-        /// not - and ended that request with the error.
+        /// which every node, as they all numbered their requests from the same start, had as
+        /// often as not - and ended that request with the error.
         /// </para>
         /// <para>
         /// Whoever wants to hear of it listens to IN.OnJSONResponseErrorMessageReceived.

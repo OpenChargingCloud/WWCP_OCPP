@@ -204,7 +204,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                     JSONArray[0].Value<Byte>() == 2                   &&
                     JSONArray[1].Type          == JTokenType.String   &&
                     JSONArray[2].Type          == JTokenType.String   &&
-                    JSONArray[3].Type          == JTokenType.Object)
+                   (JSONArray[3].Type          == JTokenType.Object || JSONArray[3].Type == JTokenType.Null))
                 {
 
                     if (!Request_Id.TryParse(JSONArray[1]?.Value<String>() ?? "", out var requestId))
@@ -220,11 +220,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                         return false;
                     }
 
-                    if (JSONArray[3] is not JObject payload)
-                    {
-                        ErrorResponse = $"Could not parse the given payload: {JSONArray[3]}";
-                        return false;
-                    }
+                    // "null" and "{}" both say that there is no payload: OCPP 2.1 Edition 2, part 4, 4.1.5.
+                    var payload = JSONArray[3] as JObject ?? [];
 
                     var networkPath = NetworkPath.Empty;
 
@@ -278,7 +275,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                    (JSONArray[2].Type          == JTokenType.String || JSONArray[2].Type == JTokenType.Array) &&
                     JSONArray[3].Type          == JTokenType.String   &&
                     JSONArray[4].Type          == JTokenType.String   &&
-                    JSONArray[5].Type          == JTokenType.Object)
+                   (JSONArray[5].Type          == JTokenType.Object || JSONArray[5].Type == JTokenType.Null))
                 {
 
                     #region Parse Source Routing
@@ -419,11 +416,8 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
                         return false;
                     }
 
-                    if (JSONArray[5] is not JObject payload)
-                    {
-                        ErrorResponse = $"Could not parse the given payload: {JSONArray[5]}";
-                        return false;
-                    }
+                    // "null" and "{}" both say that there is no payload: OCPP 2.1 Edition 2, part 4, 4.1.5.
+                    var payload = JSONArray[5] as JObject ?? [];
 
                     RequestMessage = new OCPP_JSONRequestMessage(
                                          Timestamp.Now,

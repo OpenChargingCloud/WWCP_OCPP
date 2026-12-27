@@ -28,6 +28,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.Sockets;
 using org.GraphDefined.Vanaheimr.Hermod.TCP;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -769,6 +770,29 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
             DebugX.LogException(ExceptionOccurred, $"{Module}.{Caller}");
 
             return Task.CompletedTask;
+
+        }
+
+        #endregion
+
+        #region ConnectionTo(Destination)
+
+        /// <summary>
+        /// The connection a request for the given networking node goes over now, and its
+        /// networking mode.
+        /// </summary>
+        /// <param name="Destination">The next networking node on the way.</param>
+        public (IMessageConnection? Connection, NetworkingMode NetworkingMode) ConnectionTo(NetworkingNode_Id Destination)
+        {
+
+            var connections  = GetConnectionsFor(Destination).ToArray();
+
+            // As the messages are sent: where one of them speaks CBOR, over that one.
+            var connection   = connections.FirstOrDefault(connection => connection.SpeaksCBOR())
+                                   ?? connections.FirstOrDefault();
+
+            return (connection,
+                    connection?.TryGetCustomDataAs<NetworkingMode>(WebSocketKeys.NetworkingMode) ?? NetworkingMode.Standard);
 
         }
 

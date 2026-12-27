@@ -19,6 +19,7 @@
 
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.SSH;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
 using cloud.charging.open.protocols.WWCP.SSH;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -131,6 +132,17 @@ namespace cloud.charging.open.protocols.OCPP.SSH
             BinarySendMessage.NetworkingMode = this.NetworkingMode;
             return SendBinaryMessage(BinarySendMessage.ToByteArray(), BinarySendMessage.MessageTimestamp, BinarySendMessage.EventTrackingId, BinarySendMessage.CancellationToken);
         }
+
+        #endregion
+
+        #region ConnectionTo(Destination)
+
+        /// <summary>
+        /// The connection of this client, and its networking mode.
+        /// </summary>
+        /// <param name="Destination">The next networking node on the way: a client has one far end.</param>
+        public (IMessageConnection? Connection, NetworkingMode NetworkingMode) ConnectionTo(NetworkingNode_Id Destination)
+            => (Connection, this.NetworkingMode);
 
         #endregion
 

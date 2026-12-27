@@ -28,6 +28,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.Logging;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
@@ -553,6 +554,17 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
             }
 
         }
+
+        #endregion
+
+        #region ConnectionTo(Destination)
+
+        /// <summary>
+        /// The connection of this client, and its networking mode.
+        /// </summary>
+        /// <param name="Destination">The next networking node on the way: a client has one far end.</param>
+        public (IMessageConnection? Connection, NetworkingMode NetworkingMode) ConnectionTo(NetworkingNode_Id Destination)
+            => (webSocketClientConnection, this.NetworkingMode);
 
         #endregion
 
