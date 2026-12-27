@@ -1038,30 +1038,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                 #endregion
 
-                #region ...or error!
+                #region ...or the default decision
 
+                // No processor of its own: the default decision below says what happens.
+                // Its sender is not told: "The receiver SHALL NOT respond to a SEND message
+                // with a CALLRESULT or CALLERROR message" (OCPP 2.1 Edition 2, Part 4, 4.2.4).
                 else
-                {
-
-                    DebugX.Log($"Undefined '{JSONSendMessage.Action}' JSON send message handler within {nameof(OCPPWebSocketAdapterFORWARD)}!");
-
-                    await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
-                              new OCPP_JSONRequestErrorMessage(
-                                  Now,
-                                  EventTracking_Id.New,
-                                  NetworkingMode.Unknown,
-                                  SourceRouting.Zero,
-                                  NetworkPath.Empty,
-                                  JSONSendMessage.MessageId,
-                                  ResultCode.NotImplemented,
-                                  $"Received unknown OCPP '{JSONSendMessage.Action}' JSON send message!",
-                                  new JObject(
-                                      new JProperty("request", JSONSendMessage.ToJSON())
-                                  )
-                              )
-                          );
-
-                }
+                    DebugX.Log($"Undefined '{JSONSendMessage.Action}' JSON send message handler within {nameof(OCPPWebSocketAdapterFORWARD)}, the default decision {DefaultForwardingDecision} applies!");
 
                 #endregion
 
@@ -1143,26 +1126,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             #region REJECT
 
-            else if (forwardingDecision.Result == ForwardingDecisions.REJECT &&
-                     forwardingDecision.JSONRejectResponse is not null)
-            {
-
-                await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
-                          new OCPP_JSONRequestErrorMessage(
-                              Now,
-                              JSONSendMessage.EventTrackingId,
-                              NetworkingMode.Unknown,
-                              SourceRouting.To  (JSONSendMessage.NetworkPath.Source),
-                              NetworkPath.  From(parentNetworkingNode.Id),
-                              JSONSendMessage.MessageId,
-                              ResultCode.Filtered,
-                              forwardingDecision.RejectMessage,
-                              forwardingDecision.RejectDetails,
-                              JSONSendMessage.CancellationToken
-                          )
-                      );
-
-            }
+            // A SEND is never answered, not even a rejected one: it goes no further, and
+            // why is said in the log only.
+            else if (forwardingDecision.Result == ForwardingDecisions.REJECT)
+                DebugX.Log($"The JSON send message '{JSONSendMessage.Action}' from '{JSONSendMessage.NetworkPath.Source}' was rejected within {nameof(OCPPWebSocketAdapterFORWARD)}: {forwardingDecision.RejectMessage}");
 
             #endregion
 
@@ -1652,30 +1619,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                 #endregion
 
-                #region ...or error!
+                #region ...or the default decision
 
+                // No processor of its own: the default decision below says what happens.
+                // Its sender is not told: "The receiver SHALL NOT respond to a SEND message
+                // with a CALLRESULT or CALLERROR message" (OCPP 2.1 Edition 2, Part 4, 4.2.4).
                 else
-                {
-
-                    DebugX.Log($"Undefined '{BinarySendMessage.Action}' binary send message handler within {nameof(OCPPWebSocketAdapterFORWARD)}!");
-
-                    await parentNetworkingNode.OCPP.OUT.SendBinaryRequestError(
-                              new OCPP_BinaryRequestErrorMessage(
-                                  Now,
-                                  EventTracking_Id.New,
-                                  NetworkingMode.Unknown,
-                                  SourceRouting.Zero,
-                                  NetworkPath.Empty,
-                                  BinarySendMessage.MessageId,
-                                  ResultCode.NotImplemented,
-                                  $"Received unknown OCPP '{BinarySendMessage.Action}' binary send message!",
-                                  new JObject(
-                                      new JProperty("request", BinarySendMessage.ToByteArray().ToBase64())
-                                  )
-                              )
-                          );
-
-                }
+                    DebugX.Log($"Undefined '{BinarySendMessage.Action}' binary send message handler within {nameof(OCPPWebSocketAdapterFORWARD)}, the default decision {DefaultForwardingDecision} applies!");
 
                 #endregion
 
@@ -1757,26 +1707,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             #region REJECT
 
-            else if (forwardingDecision.Result == ForwardingDecisions.REJECT &&
-                     forwardingDecision.BinaryRejectResponse is not null)
-            {
-
-                await parentNetworkingNode.OCPP.OUT.SendBinaryRequestError(
-                          new OCPP_BinaryRequestErrorMessage(
-                              Now,
-                              BinarySendMessage.EventTrackingId,
-                              NetworkingMode.Unknown,
-                              SourceRouting.To(BinarySendMessage.NetworkPath.Source),
-                              NetworkPath.From(parentNetworkingNode.Id),
-                              BinarySendMessage.MessageId,
-                              ResultCode.Filtered,
-                              forwardingDecision.RejectMessage,
-                              forwardingDecision.RejectDetails,
-                              BinarySendMessage.CancellationToken
-                          )
-                      );
-
-            }
+            // A SEND is never answered, not even a rejected one: it goes no further, and
+            // why is said in the log only.
+            else if (forwardingDecision.Result == ForwardingDecisions.REJECT)
+                DebugX.Log($"The binary send message '{BinarySendMessage.Action}' from '{BinarySendMessage.NetworkPath.Source}' was rejected within {nameof(OCPPWebSocketAdapterFORWARD)}: {forwardingDecision.RejectMessage}");
 
             #endregion
 

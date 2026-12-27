@@ -1577,6 +1577,125 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
 
         #endregion
 
+        #region ASendTheControllerDoesNotForward_IsNotAnswered(Format, Why)
+
+        /// <summary>
+        /// A station's SEND the controller has no processor for, or one a filter of the
+        /// controller REJECTs - even with a reject response -: the station hears nothing
+        /// of it, and a rejected one goes no further.
+        /// </summary>
+        /// <remarks>
+        /// "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR
+        /// message" (OCPP 2.1 Edition 2, Part 4, 4.2.4). The controller used to send a
+        /// request error for both.
+        /// </remarks>
+        [TestCase("JSON",   "unknown")]
+        [TestCase("JSON",   "rejected")]
+        [TestCase("Binary", "unknown")]
+        [TestCase("Binary", "rejected")]
+        public async Task ASendTheControllerDoesNotForward_IsNotAnswered(String Format, String Why)
+        {
+
+            var cs1      = await AStation("CS-STD-17");
+            var sendId   = Request_Id.NewRandom();
+            var seen     = new ConcurrentQueue<Request_Id>();
+            var arrived  = new ConcurrentQueue<Request_Id>();
+            var errors   = new ConcurrentQueue<Request_Id>();
+
+            OCPPv2_1.NetworkingNode.OnAnyJSONSendMessageFilterDelegate rejectJSON = (timestamp, sender, connection, message, cancellationToken) => {
+                seen.Enqueue(message.MessageId);
+                return Task.FromResult(
+                           Why == "rejected"
+                               ? new OCPPv2_1.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.REJECT, new JObject(), RejectMessage: "Not through this controller!")
+                               : new OCPPv2_1.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.NEXT)
+                       );
+            };
+
+            OCPPv2_1.NetworkingNode.OnAnyBinarySendMessageFilterDelegate rejectBinary = (timestamp, sender, connection, message, cancellationToken) => {
+                seen.Enqueue(message.MessageId);
+                return Task.FromResult(
+                           Why == "rejected"
+                               ? new OCPPv2_1.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.REJECT, Array.Empty<Byte>(), RejectMessage: "Not through this controller!")
+                               : new OCPPv2_1.NetworkingNode.MessageForwardingDecision(OCPP.NetworkingNode.ForwardingDecisions.NEXT)
+                       );
+            };
+
+            OCPPv2_1.NetworkingNode.OnJSONRequestErrorMessageSentDelegate    jsonError     = (timestamp, sender, connection, error, result, cancellationToken) => { errors. Enqueue(error.  RequestId); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnBinaryRequestErrorMessageSentDelegate  binaryError   = (timestamp, sender, connection, error, result, cancellationToken) => { errors. Enqueue(error.  RequestId); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnJSONSendMessageReceivedDelegate        jsonArrived   = (timestamp, sender, connection, message,       cancellationToken) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnBinarySendMessageReceivedDelegate      binaryArrived = (timestamp, sender, connection, message,       cancellationToken) => { arrived.Enqueue(message.MessageId); return Task.CompletedTask; };
+
+            localController!.OCPP.FORWARD.OnAnyJSONSendMessageFilter       += rejectJSON;
+            localController!.OCPP.FORWARD.OnAnyBinarySendMessageFilter     += rejectBinary;
+            localController!.OCPP.OUT.    OnJSONRequestErrorMessageSent    += jsonError;
+            localController!.OCPP.OUT.    OnBinaryRequestErrorMessageSent  += binaryError;
+            testCSMS1!.      OCPP.IN.     OnJSONSendMessageReceived        += jsonArrived;
+            testCSMS1!.      OCPP.IN.     OnBinarySendMessageReceived      += binaryArrived;
+
+            try
+            {
+
+                if (Format == "JSON")
+                    await cs1.OCPP.OUT.SendJSONSendMessage(
+                              new OCPP_JSONSendMessage(
+                                  Timestamp.Now,
+                                  EventTracking_Id.New,
+                                  NetworkingMode.Standard,
+                                  SourceRouting.CSMS,
+                                  NetworkPath.From(cs1.Id),
+                                  sendId,
+                                  "NoSuchSend",
+                                  new JObject()
+                              )
+                          );
+
+                else
+                    await cs1.OCPP.OUT.SendBinarySendMessage(
+                              new OCPP_BinarySendMessage(
+                                  Timestamp.Now,
+                                  EventTracking_Id.New,
+                                  NetworkingMode.Standard,
+                                  SourceRouting.CSMS,
+                                  NetworkPath.From(cs1.Id),
+                                  sendId,
+                                  "NoSuchSend",
+                                  "Hello world!".ToUTF8Bytes()
+                              )
+                          );
+
+                var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+
+                while (seen.IsEmpty && DateTime.UtcNow < until)
+                    await Task.Delay(50);
+
+                // An error would go right after it, and so would the SEND itself.
+                await Task.Delay(500);
+
+                Assert.Multiple(() => {
+
+                    Assert.That(seen,    Has.Member(sendId),     "the SEND did not reach the controller's forwarding");
+                    Assert.That(errors,  Has.No.Member(sendId),  "the controller answered a SEND with an error");
+
+                    if (Why == "rejected")
+                        Assert.That(arrived,  Has.No.Member(sendId),  "a rejected SEND was forwarded");
+
+                });
+
+            }
+            finally
+            {
+                localController!.OCPP.FORWARD.OnAnyJSONSendMessageFilter       -= rejectJSON;
+                localController!.OCPP.FORWARD.OnAnyBinarySendMessageFilter     -= rejectBinary;
+                localController!.OCPP.OUT.    OnJSONRequestErrorMessageSent    -= jsonError;
+                localController!.OCPP.OUT.    OnBinaryRequestErrorMessageSent  -= binaryError;
+                testCSMS1!.      OCPP.IN.     OnJSONSendMessageReceived        -= jsonArrived;
+                testCSMS1!.      OCPP.IN.     OnBinarySendMessageReceived      -= binaryArrived;
+            }
+
+        }
+
+        #endregion
+
         #region AnUnknownAction_IsRefusedToTheControllerThatSentIt(Format)
 
         /// <summary>

@@ -1241,8 +1241,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                                 var ocppResponse = await ocppResponseTask;
 
+                                // "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or
+                                // CALLERROR message" (OCPP 2.1 Edition 2, Part 4, 4.2.4): what is wrong
+                                // with it stays here, in the log.
                                 if (ocppResponse.JSONRequestErrorMessage is not null)
-                                    sentMessageResult  = await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(AddressToSender(ocppResponse.JSONRequestErrorMessage, jsonSendMessage.NetworkPath), WebSocketConnection);
+                                    DebugX.Log($"The JSON send message '{jsonSendMessage.Action}' from '{jsonSendMessage.NetworkPath.Source}' could not be processed within {nameof(OCPPWebSocketAdapterIN)}: {ocppResponse.JSONRequestErrorMessage.ErrorDescription}");
 
 
                                 // Notify about the result of the sent message
@@ -1258,31 +1261,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                         #endregion
 
-                        #region ...or error!
+                        #region ...or ignore it: a SEND is never answered!
 
                         else
-                        {
-
-                            DebugX.Log($"Undefined '{jsonSendMessage.Action}' JSON send message handler within {nameof(OCPPWebSocketAdapterIN)}!");
-
-                            await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
-                                      new OCPP_JSONRequestErrorMessage(
-                                          Now,
-                                          EventTracking_Id.New,
-                                          NetworkingMode.Unknown,
-                                          SourceRouting.Zero,
-                                          NetworkPath.Empty,
-                                          jsonSendMessage.MessageId,
-                                          ResultCode.NotImplemented,
-                                          $"Received unknown OCPP '{jsonSendMessage.Action}' JSON send message!",
-                                          new JObject(
-                                              new JProperty("request", JSONMessage)
-                                          )
-                                      ),
-                                      WebSocketConnection
-                                  );
-
-                        }
+                            DebugX.Log($"Undefined '{jsonSendMessage.Action}' JSON send message handler within {nameof(OCPPWebSocketAdapterIN)}, the message is ignored!");
 
                         #endregion
 
@@ -1866,8 +1848,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                                 var ocppResponse = await ocppResponseTask;
 
+                                // "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or
+                                // CALLERROR message" (OCPP 2.1 Edition 2, Part 4, 4.2.4): what is wrong
+                                // with it stays here, in the log.
                                 if (ocppResponse.BinaryRequestErrorMessage is not null)
-                                    sentMessageResult = await parentNetworkingNode.OCPP.OUT.SendBinaryRequestError(AddressToSender(ocppResponse.BinaryRequestErrorMessage, binarySendMessage.NetworkPath), WebSocketConnection);
+                                    DebugX.Log($"The binary send message '{binarySendMessage.Action}' from '{binarySendMessage.NetworkPath.Source}' could not be processed within {nameof(OCPPWebSocketAdapterIN)}: {ocppResponse.BinaryRequestErrorMessage.ErrorDescription}");
 
 
                                 // Notify about the result of the sent message
@@ -1883,31 +1868,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                         #endregion
 
-                        #region ...or error!
+                        #region ...or ignore it: a SEND is never answered!
 
                         else
-                        {
-
-                            DebugX.Log($"Undefined '{binarySendMessage.Action}' binary send message handler within {nameof(OCPPWebSocketAdapterIN)}!");
-
-                            await parentNetworkingNode.OCPP.OUT.SendBinaryRequestError(
-                                      new OCPP_BinaryRequestErrorMessage(
-                                          Now,
-                                          EventTracking_Id.New,
-                                          NetworkingMode.Unknown,
-                                          SourceRouting.Zero,
-                                          NetworkPath.Empty,
-                                          binarySendMessage.MessageId,
-                                          ResultCode.NotImplemented,
-                                          $"Received unknown OCPP '{binarySendMessage.Action}' binary send message!",
-                                          new JObject(
-                                              new JProperty("request", BinaryMessage.ToBase64())
-                                          )
-                                      ),
-                                      WebSocketConnection
-                                  );
-
-                        }
+                            DebugX.Log($"Undefined '{binarySendMessage.Action}' binary send message handler within {nameof(OCPPWebSocketAdapterIN)}, the message is ignored!");
 
                         #endregion
 
