@@ -235,45 +235,65 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
         }
 
         /// <summary>
-        /// Let the CSMS answer nothing until the controller has sent it the given
-        /// number of requests, or five seconds have passed: so that they are all
-        /// on their way through the controller at the same time.
+        /// Let the CSMS answer nothing until the controller has got the given number
+        /// of requests from below, or five seconds have passed: so that all of them are in its
+        /// hands at the same time, and it has to tell their answers apart.
         /// </summary>
         /// <remarks>
-        /// Counted where the controller sends them rather than where the CSMS
-        /// takes them: the CSMS reads one connection one message at a time, so
-        /// while it holds the first, the second waits unread in the socket.
+        /// In its hands, not all sent: there is one request at a time over the connection to
+        /// the CSMS, whoever it is from (OCPP-J, 4.1.1).
         /// </remarks>
-        /// <returns>What lets the CSMS go again, for the test's finally.</returns>
-        private Action HoldTheCSMSUntilTheControllerSent(Int32 Requests)
+        /// <returns>What lets the CSMS go again, for the test's finally, and how many requests the controller had sent when the first one was answered.</returns>
+        private (Action Release, Func<Int32> SentBeforeTheFirstAnswer) HoldTheCSMSUntilTheControllerHas(Int32 Requests)
         {
 
-            var sent  = 0;
-            var all   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inHand      = 0;
+            var sent        = 0;
+            var sentBefore  = -1;
+            var all         = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
             void OneMore()
             {
-                if (Interlocked.Increment(ref sent) >= Requests)
+                if (Interlocked.Increment(ref inHand) >= Requests)
                     all.TrySetResult();
             }
 
-            OCPPv2_1.NetworkingNode.OnJSONRequestMessageSentDelegate      jsonSent    = (timestamp, sender, connection, request, result, cancellationToken) => { OneMore(); return Task.CompletedTask; };
-            OCPPv2_1.NetworkingNode.OnBinaryRequestMessageSentDelegate    binarySent  = (timestamp, sender, connection, request, result, cancellationToken) => { OneMore(); return Task.CompletedTask; };
+            async Task Hold()
+            {
 
-            OCPPv2_1.NetworkingNode.OnJSONRequestMessageReceivedDelegate   jsonHold    = (timestamp, sender, connection, request, cancellationToken) => Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-            OCPPv2_1.NetworkingNode.OnBinaryRequestMessageReceivedDelegate binaryHold  = (timestamp, sender, connection, request, cancellationToken) => Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+                await Task.WhenAny(all.Task, Task.Delay(TimeSpan.FromSeconds(5)));
 
-            localController!.OCPP.OUT.OnJSONRequestMessageSent   += jsonSent;
-            localController!.OCPP.OUT.OnBinaryRequestMessageSent += binarySent;
-            testCSMS1!.      OCPP.IN. OnJSONRequestMessageReceived   += jsonHold;
-            testCSMS1!.      OCPP.IN. OnBinaryRequestMessageReceived += binaryHold;
+                // Time enough to send them all, were they not to wait for each other.
+                if (Volatile.Read(ref sentBefore) < 0)
+                    await Task.Delay(250);
 
-            return () => {
-                localController!.OCPP.OUT.OnJSONRequestMessageSent   -= jsonSent;
-                localController!.OCPP.OUT.OnBinaryRequestMessageSent -= binarySent;
-                testCSMS1!.      OCPP.IN. OnJSONRequestMessageReceived   -= jsonHold;
-                testCSMS1!.      OCPP.IN. OnBinaryRequestMessageReceived -= binaryHold;
-            };
+                Interlocked.CompareExchange(ref sentBefore, Volatile.Read(ref sent), -1);
+
+            }
+
+            OCPPv2_1.NetworkingNode.OnJSONRequestMessageReceivedDelegate  jsonInHand  = (timestamp, sender, connection, request, cancellationToken) => { OneMore(); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnJSONRequestMessageSentDelegate      jsonSent    = (timestamp, sender, connection, request, result, cancellationToken) => { Interlocked.Increment(ref sent); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnJSONRequestMessageReceivedDelegate  jsonHold    = (timestamp, sender, connection, request, cancellationToken) => Hold();
+
+            OCPPv2_1.NetworkingNode.OnBinaryRequestMessageReceivedDelegate  binaryInHand  = (timestamp, sender, connection, request, cancellationToken) => { OneMore(); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnBinaryRequestMessageSentDelegate      binarySent    = (timestamp, sender, connection, request, result, cancellationToken) => { Interlocked.Increment(ref sent); return Task.CompletedTask; };
+            OCPPv2_1.NetworkingNode.OnBinaryRequestMessageReceivedDelegate  binaryHold    = (timestamp, sender, connection, request, cancellationToken) => Hold();
+
+            localController!.OCPP.IN. OnJSONRequestMessageReceived += jsonInHand;
+            localController!.OCPP.OUT.OnJSONRequestMessageSent     += jsonSent;
+            testCSMS1!.OCPP.IN. OnJSONRequestMessageReceived += jsonHold;
+            localController!.OCPP.IN. OnBinaryRequestMessageReceived += binaryInHand;
+            localController!.OCPP.OUT.OnBinaryRequestMessageSent     += binarySent;
+            testCSMS1!.OCPP.IN. OnBinaryRequestMessageReceived += binaryHold;
+
+            return (() => {
+                localController!.OCPP.IN. OnJSONRequestMessageReceived -= jsonInHand;
+                localController!.OCPP.OUT.OnJSONRequestMessageSent     -= jsonSent;
+                testCSMS1!.OCPP.IN. OnJSONRequestMessageReceived -= jsonHold;
+                localController!.OCPP.IN. OnBinaryRequestMessageReceived -= binaryInHand;
+                localController!.OCPP.OUT.OnBinaryRequestMessageSent     -= binarySent;
+                testCSMS1!.OCPP.IN. OnBinaryRequestMessageReceived -= binaryHold;
+            }, () => Volatile.Read(ref sentBefore));
 
         }
 
@@ -295,7 +315,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
             var cs2      = await AStation("CS-STD-02");
 
             var sameId   = Request_Id.Parse("4711");
-            var release  = HoldTheCSMSUntilTheControllerSent(2);
+            var (release, sentBefore)  = HoldTheCSMSUntilTheControllerHas(2);
 
             try
             {
@@ -304,6 +324,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                 cs1.SendBootNotification(BootReason.PowerUp,       RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10)),
                                 cs2.SendBootNotification(BootReason.ApplicationReset, RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10))
                             );
+
+                Assert.That(sentBefore(), Is.EqualTo(1), "They did not wait for each other");
 
                 Assert.Multiple(() => {
 
@@ -341,7 +363,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
             var cs1      = await AStation("CS-STD-03");
 
             var sameId   = Request_Id.Parse("4712");
-            var release  = HoldTheCSMSUntilTheControllerSent(2);
+            var (release, sentBefore)  = HoldTheCSMSUntilTheControllerHas(1);
 
             try
             {
@@ -350,6 +372,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                 var heartbeat  = localController!.SendHeartbeat       (                   RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10));
 
                 await Task.WhenAll(boot, heartbeat);
+
+                Assert.That(sentBefore(), Is.EqualTo(1), "They did not wait for each other");
 
                 Assert.Multiple(() => {
 
@@ -388,7 +412,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
             var sameId   = Request_Id.Parse("4713");
             var data1    = "Hello from 04".ToUTF8Bytes();
             var data2    = "Hello from 05".ToUTF8Bytes();
-            var release  = HoldTheCSMSUntilTheControllerSent(2);
+            var (release, sentBefore)  = HoldTheCSMSUntilTheControllerHas(2);
 
             try
             {
@@ -399,6 +423,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
                                     cs2.TransferBinaryData(VendorId: Vendor_Id.GraphDefined, MessageId: Message_Id.GraphDefined_TestMessage, Data: data2,
                                                            RequestId: sameId, RequestTimeout: TimeSpan.FromSeconds(10), SerializationFormat: SerializationFormats.BinaryTextIds)
                                 );
+
+                Assert.That(sentBefore(), Is.EqualTo(1), "They did not wait for each other");
 
                 Assert.Multiple(() => {
 
