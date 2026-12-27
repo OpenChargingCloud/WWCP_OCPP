@@ -85,6 +85,12 @@ namespace cloud.charging.open.protocols.OCPP
         public const String FirmwareDownloadClientCertificate  = "FirmwareDownloadClientCertificate";
 
         /// <summary>
+        /// A client certificate shown to the name servers the node asks over TLS (white
+        /// paper "DNS Push for OCPP", section 7.5).
+        /// </summary>
+        public const String DNSClientCertificate               = "DNSClientCertificate";
+
+        /// <summary>
         /// The SSH key of a login at a file server the node uploads logs to over sftp://.
         /// </summary>
         public const String LogUploadSSHKey                    = "LogUploadSSHKey";
@@ -110,7 +116,8 @@ namespace cloud.charging.open.protocols.OCPP
             LogUploadClientCertificate,
             FirmwareDownloadClientCertificate,
             LogUploadSSHKey,
-            FirmwareDownloadSSHKey
+            FirmwareDownloadSSHKey,
+            DNSClientCertificate
 
         ];
 
@@ -228,6 +235,11 @@ namespace cloud.charging.open.protocols.OCPP
         /// login of a log or firmware SSH key.
         /// </summary>
         public const String FileServer    = ContextBase + "file-server";
+
+        /// <summary>
+        /// The name servers a client certificate is shown to, by their ids.
+        /// </summary>
+        public const String NameServer    = ContextBase + "name-server";
 
         #endregion
 

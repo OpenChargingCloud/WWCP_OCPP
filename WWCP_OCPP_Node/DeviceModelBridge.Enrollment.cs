@@ -323,15 +323,16 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
         /// <summary>
         /// Whether the common name and the organization of a certificate type are
-        /// the node's own: its client certificates towards its CSMS and its file
-        /// servers, which know the node by them.
+        /// the node's own: its client certificates towards its CSMS, its file servers
+        /// and its name servers, which know the node by them.
         /// </summary>
         /// <param name="CertificateType">A certificate type.</param>
         public static Boolean OwnSubject(String CertificateType)
 
             => CertificateType == CertificateEnrollment.ChargingStationCertificate        ||
                CertificateType == CertificateEnrollment.LogUploadClientCertificate        ||
-               CertificateType == CertificateEnrollment.FirmwareDownloadClientCertificate;
+               CertificateType == CertificateEnrollment.FirmwareDownloadClientCertificate ||
+               CertificateType == CertificateEnrollment.DNSClientCertificate;
 
         #endregion
 

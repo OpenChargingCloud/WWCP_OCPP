@@ -139,7 +139,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
 
         /// <summary>
         /// The common name and the organization of the station's own certificate,
-        /// and of its certificates towards its file servers, are refused with
+        /// and of its certificates towards its file and name servers, are refused with
         /// SubjectNotAllowed; the organizational unit is not, nor is either of them
         /// for a meter's certificate.
         /// </summary>
@@ -147,6 +147,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         [TestCase(CertificateEnrollment.ChargingStationCertificate,         null,    "Example",  CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.LogUploadClientCertificate,         "cs001", null,       CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.FirmwareDownloadClientCertificate,  null,    "Example",  CertificateEnrollment.SubjectNotAllowed)]
+        [TestCase(CertificateEnrollment.DNSClientCertificate,               "cs001", null,       CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.ModbusTLSClientCertificate,         "cs001", "Example",  null)]
         public void TheNodesOwnNameIsNotTheCSMSs(String CertificateType, String? CommonName, String? Organization, String? ReasonCode)
         {
