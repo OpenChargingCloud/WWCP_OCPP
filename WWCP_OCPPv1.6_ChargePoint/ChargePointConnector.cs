@@ -85,6 +85,54 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         public String?           SignedStopMeterValue     { get; set; }
 
 
+        // What the ChargePointSimulator says of the hardware.
+
+        /// <summary>
+        /// Whether there is a vehicle in the parking bay.
+        /// </summary>
+        public Boolean                 IsParkingBayOccupied    { get; internal set; }
+
+        /// <summary>
+        /// Whether there is a cable in this connector.
+        /// </summary>
+        public Boolean                 IsPluggedIn             { get; internal set; }
+
+        /// <summary>
+        /// Whether an EV is connected. The cable may be in the connector without it.
+        /// </summary>
+        public Boolean                 IsEVConnected           { get; internal set; }
+
+        /// <summary>
+        /// Whether the EV is ready to charge.
+        /// </summary>
+        public Boolean                 IsEVReady               { get; internal set; }
+
+        /// <summary>
+        /// Whether the EV takes no energy for now.
+        /// </summary>
+        public Boolean                 IsEVSuspended           { get; internal set; }
+
+        /// <summary>
+        /// Whether the charge point offers no energy here for now.
+        /// </summary>
+        public Boolean                 IsEVSESuspended         { get; internal set; }
+
+        /// <summary>
+        /// What the energy meter shows, or null while nobody said so.
+        /// </summary>
+        public WattHour?               MeterReading            { get; internal set; }
+
+        /// <summary>
+        /// What is wrong with this connector, or null when nothing is.
+        /// </summary>
+        public ChargePointErrorCodes?  Fault                   { get; internal set; }
+
+        /// <summary>
+        /// Who was presented here and accepted by the central system, and has not left since.
+        /// </summary>
+        public IdToken?                AuthorizedIdTag         { get; internal set; }
+
+
 
         public ChargePointConnector(Connector_Id    Id,
                                     Availabilities  Availability,

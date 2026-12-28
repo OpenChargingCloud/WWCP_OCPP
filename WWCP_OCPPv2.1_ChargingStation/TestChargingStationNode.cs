@@ -297,6 +297,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region Simulator / (internal) IsAccepted
+
+        /// <summary>
+        /// The hardware of this node: cables, EVs, identification tokens and the power switch.
+        /// </summary>
+        public ChargingStationSimulator Simulator { get; }
+
+        /// <summary>
+        /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
+        /// something by itself (B01.FR.08, B02.FR.02, B03.FR.02).
+        /// </summary>
+        internal Boolean IsAccepted
+
+            => !Simulator.IsBooting &&
+               (LastRegistrationStatus is not RegistrationStatus status ||
+                status == RegistrationStatus.Accepted);
+
+        #endregion
+
         #region (private) AfterTheResponse(Request, Send) / ResponseSent(Request, SentMessageResult)
 
         /// <summary>
@@ -370,31 +389,49 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private) StatusOf(EVSE) / SendStatusOf(EVSEId)
+        #region (internal) StatusOf(EVSE, Connector) / SendStatusOf(EVSEId)
 
         /// <summary>
-        /// The status of the connectors of the given EVSE: all of them are reserved
-        /// where the EVSE is (H01.FR.23).
+        /// The status of a connector. All connectors of an EVSE are reserved where the EVSE
+        /// is (H01.FR.23), and stay so when a cable is plugged in, until whom it is reserved
+        /// for is there as well (G01.FR.06, G01.FR.09).
         /// </summary>
-        private static ConnectorStatus StatusOf(ChargingStationEVSE EVSE)
+        internal ConnectorStatus StatusOf(ChargingStationEVSE       EVSE,
+                                          ChargingStationConnector  Connector)
+        {
 
-            => EVSE.IsReserved && EVSE.Status == ConnectorStatus.Available
-                   ? ConnectorStatus.Reserved
-                   : EVSE.Status;
+            // Whoever sets a status knows better.
+            if (EVSE.Status != ConnectorStatus.Available)
+                return EVSE.Status;
+
+            if (Connector.Fault.HasValue)
+                return ConnectorStatus.Faulted;
+
+            if (EVSE.AdminStatus != OperationalStatus.Operative)
+                return ConnectorStatus.Unavailable;
+
+            if (Connector.IsPluggedIn && (!EVSE.IsReserved || EVSE.AuthorizedIdToken is not null))
+                return ConnectorStatus.Occupied;
+
+            return EVSE.IsReserved
+                       ? ConnectorStatus.Reserved
+                       : ConnectorStatus.Available;
+
+        }
 
         /// <summary>
         /// Tell the CSMS the status of every connector of the given EVSE.
         /// </summary>
-        private async Task SendStatusOf(EVSE_Id EVSEId)
+        internal async Task SendStatusOf(EVSE_Id EVSEId)
         {
 
             if (evses.TryGetValue(EVSEId, out var evse))
-                foreach (var connector in evse.Connectors)
+                foreach (var connector in evse.Connectors.OrderBy(connector => connector.Id))
                     await this.SendStatusNotification(
                               EVSEId:        evse.Id,
                               ConnectorId:   connector.Id,
                               Timestamp:     Now,
-                              Status:        StatusOf(evse)
+                              Status:        StatusOf(evse, connector)
                           );
 
         }
@@ -620,6 +657,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
         {
+
+            this.Simulator = new ChargingStationSimulator(this);
 
             #region The policy table (white paper "Signed OCPP Messages and Signer Roles", chapter 5)
 
@@ -1279,6 +1318,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 RequestStartTransactionResponse? response = null;
 
+                // B02.FR.05
+                if (!IsAccepted)
+                    return new RequestStartTransactionResponse(request, RequestStartStopStatus.Rejected);
+
                 DebugX.Log($"Charging station '{Id}': Incoming RequestStartTransaction for '{(request.EVSEId?.ToString() ?? "-")}'!");
 
                 // ToDo: lock(evses)
@@ -1404,6 +1447,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 RequestStopTransactionResponse? response = null;
 
+                // B02.FR.05
+                if (!IsAccepted)
+                    return new RequestStopTransactionResponse(request, RequestStartStopStatus.Rejected);
+
                 DebugX.Log($"Charging station '{Id}': Incoming RequestStopTransaction for '{request.TransactionId}'!");
 
                 // TransactionId
@@ -1476,6 +1523,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   CustomData:           null
 
                               );
+
+                        await Simulator.TransactionEnded();
 
                     },
                     CancellationToken.None);
@@ -3169,12 +3218,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                     var connectorId = request.EVSE?.ConnectorId ?? evse?.Connectors.FirstOrDefault()?.Id;
 
-                    return evse is not null && connectorId.HasValue && evse.TryGetConnector(connectorId.Value, out _)
+                    return evse is not null && connectorId.HasValue && evse.TryGetConnector(connectorId.Value, out var connector)
                                ? Accept(() => this.SendStatusNotification(
                                                   EVSEId:        evse.Id,
                                                   ConnectorId:   connectorId.Value,
                                                   Timestamp:     Now,
-                                                  Status:        StatusOf(evse)
+                                                  Status:        StatusOf(evse, connector)
                                               ))
                                : rejected;
 
@@ -3190,7 +3239,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                                          Timestamp:       Now,
                                                                          SampledValues:   [
                                                                                               new SampledValue(
-                                                                                                  Value:       (evse.IsCharging ? evse.MeterStartValue : evse.MeterStopValue) ?? 0,
+                                                                                                  Value:       evse.MeterReading?.Value ?? (evse.IsCharging ? evse.MeterStartValue : evse.MeterStopValue) ?? 0,
                                                                                                   Context:     ReadingContext.Trigger,
                                                                                                   Measurand:   Measurand.Energy_Active_Import_Register
                                                                                               )
@@ -3277,6 +3326,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     await owner(request, ct) is CS.ResetResponse answered)
                     return answered;
 
+                // A station whose simulator boots it can be reset.
+                if (Simulator.BootAfterReset)
+                {
+
+                    var (answer, bootReason) = Simulator.AnswerTo(request);
+
+                    if (bootReason is BootReason reason)
+                        AfterTheResponse(request, () => Simulator.Boot(reason));
+
+                    return answer;
+
+                }
+
                 // ResetType
 
                 ResetResponse? response = null;
@@ -3323,6 +3385,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return response;
 
             };
+
+            OCPP.OUT.OnResetResponseSent += (timestamp,
+                                             sender,
+                                             connection,
+                                             request,
+                                             response,
+                                             runtime,
+                                             sentMessageResult,
+                                             ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 

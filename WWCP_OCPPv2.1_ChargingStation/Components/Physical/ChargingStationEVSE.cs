@@ -28,6 +28,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 using cloud.charging.open.protocols.OCPP;
 
@@ -142,6 +143,44 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public String?            SignedStopMeterValue     { get; set; }
 
         public Tariff?            DefaultChargingTariff    { get; set; }
+
+
+        // What the ChargingStationSimulator says of the hardware.
+
+        /// <summary>
+        /// Whether there is a vehicle in the parking bay.
+        /// </summary>
+        public Boolean            IsParkingBayOccupied     { get; internal set; }
+
+        /// <summary>
+        /// Whether an EV is connected. A cable may be in one of the connectors without it.
+        /// </summary>
+        public Boolean            IsEVConnected            { get; internal set; }
+
+        /// <summary>
+        /// Whether the EV is ready to charge.
+        /// </summary>
+        public Boolean            IsEVReady                { get; internal set; }
+
+        /// <summary>
+        /// Whether the EV takes no energy for now.
+        /// </summary>
+        public Boolean            IsEVSuspended            { get; internal set; }
+
+        /// <summary>
+        /// Whether this EVSE offers no energy for now.
+        /// </summary>
+        public Boolean            IsEVSESuspended          { get; internal set; }
+
+        /// <summary>
+        /// What the energy meter shows, or null while nobody said so.
+        /// </summary>
+        public WattHour?          MeterReading             { get; internal set; }
+
+        /// <summary>
+        /// Who was presented here and accepted by the CSMS, and has not left since.
+        /// </summary>
+        public IdToken?           AuthorizedIdToken        { get; internal set; }
 
 
         public String?            WebPaymentsURL           { get; private set; }

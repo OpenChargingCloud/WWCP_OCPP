@@ -129,6 +129,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public RegistrationStatus?  LastRegistrationStatus    { get; private set; }
 
         /// <summary>
+        /// The CSMS answered a BootNotification of this node.
+        /// </summary>
+        internal event Action<RegistrationStatus, TimeSpan>?  OnRegistered;
+
+        /// <summary>
+        /// This node boots: what the CSMS said the last time counts no more, and there are no
+        /// heartbeats until it says something again.
+        /// </summary>
+        internal void ForgetRegistration()
+        {
+            this.LastRegistrationStatus  = null;
+            this.DisableSendHeartbeats   = true;
+            this.SendHeartbeatsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
+        /// <summary>
         /// Where the root certificates a CSMS installs, lists and deletes are
         /// kept: in memory, and by a source of their own for the types one was
         /// added for (<see cref="CertificateSources.Add"/>).
@@ -866,6 +882,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         this.CSMSTime           = response.CurrentTime;
 
                 }
+
+                OnRegistered?.Invoke(response.Status, response.Interval);
 
                 return Task.CompletedTask;
 

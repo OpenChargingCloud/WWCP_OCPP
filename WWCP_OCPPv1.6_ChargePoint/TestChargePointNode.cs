@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Collections.Concurrent;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 
@@ -30,6 +31,7 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 
 using cloud.charging.open.protocols.OCPPv1_6.CP;
 using cloud.charging.open.protocols.OCPPv1_6.CS;
@@ -993,12 +995,38 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             foreach (var configurationKey in ConfigurationKeys ?? [])
                 this.Configuration.TryAdd(configurationKey.Key, configurationKey.Value);
 
+            this.Simulator = new ChargePointSimulator(this);
+
             WireEvents();
 
         }
 
         #endregion
 
+
+        #region Simulator / (internal) IsAccepted
+
+        /// <summary>
+        /// The Resets this node boots after, once they are answered.
+        /// </summary>
+        private readonly ConcurrentDictionary<Object, Boolean> bootAfter = new (ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// The hardware of this node: cables, EVs, identification tags and the power switch.
+        /// </summary>
+        public ChargePointSimulator Simulator { get; }
+
+        /// <summary>
+        /// Whether the central system has accepted this node, or was never asked to: only then it
+        /// may send something by itself (OCPP 1.6, 4.2).
+        /// </summary>
+        internal Boolean IsAccepted
+
+            => !Simulator.IsBooting &&
+               (LastRegistrationStatus is not RegistrationStatus status ||
+                status == RegistrationStatus.Accepted);
+
+        #endregion
 
         #region (private static) ToConfigurationKey(Key, ConfigurationData)
 
@@ -1513,10 +1541,39 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming '{request.ResetType}' reset request accepted.");
 
+                if (Simulator.BootAfterReset)
+                    bootAfter.TryAdd(request, true);
+
                 return new ResetResponse(
                            request,
                            ResetStatus.Accepted
                        );
+
+            };
+
+            // Once the answer is out: the charge point may hang up while it boots.
+            OCPP.OUT.OnResetResponseSent += (timestamp,
+                                             sender,
+                                             connection,
+                                             request,
+                                             response,
+                                             runtime,
+                                             sentMessageResult,
+                                             cancellationToken) => {
+
+                if (bootAfter.TryRemove(request, out _) && sentMessageResult == SentMessageResults.Success)
+                    _ = Task.Run(async () => {
+                        try
+                        {
+                            await Simulator.Boot(AfterAReset: true);
+                        }
+                        catch (Exception e)
+                        {
+                            DebugX.LogException(e, "Booting after a Reset");
+                        }
+                    }, CancellationToken.None);
+
+                return Task.CompletedTask;
 
             };
 

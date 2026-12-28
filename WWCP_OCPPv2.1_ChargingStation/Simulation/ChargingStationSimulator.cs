@@ -1,0 +1,712 @@
+/*
+ * Copyright (c) 2014-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * This file is part of WWCP OCPP <https://github.com/OpenChargingCloud/WWCP_OCPP>
+ *
+ * Licensed under the Affero GPL license, Version 3.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.gnu.org/licenses/agpl.html
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#region Usings
+
+using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
+
+using cloud.charging.open.protocols.OCPP;
+using cloud.charging.open.protocols.OCPPv2_1.CSMS;
+
+#endregion
+
+namespace cloud.charging.open.protocols.OCPPv2_1.CS
+{
+
+    /// <summary>
+    /// The hardware of a <see cref="TestChargingStationNode"/>, which has none.
+    /// </summary>
+    /// <remarks>
+    /// Nothing happens here by itself: a node whose simulator nobody uses behaves as if there
+    /// were none. What the station makes of what happens is what OCPP asks of it without any
+    /// transaction: it tells the status of a connector that changed (G01), asks the CSMS about
+    /// an identification token (C01), and boots (B01 - B03). Transactions do not follow from
+    /// it yet.
+    /// </remarks>
+    public sealed class ChargingStationSimulator : IChargingStationSimulator,
+                                                   IDisposable
+    {
+
+        #region Data
+
+        private readonly TestChargingStationNode   station;
+        private readonly Object                    hardware           = new();
+        private readonly Object                    bootLock           = new();
+
+        private          CancellationTokenSource?  booting;
+        private          TaskCompletionSource?     accepted;
+        private          DateTimeOffset            nextBootNotification;
+        private          Int32                     resetOnceIdle;
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// Whether the charging station boots after it has accepted a Reset. Without it, a
+        /// Reset is answered and nothing follows, as a node cannot know how to connect anew.
+        /// </summary>
+        public Boolean                         BootAfterReset       { get; set; }
+
+        /// <summary>
+        /// How the charging station hangs up and connects anew while it boots, or null to
+        /// boot over the connection it has.
+        /// </summary>
+        public Func<CancellationToken, Task>?  ConnectAnew          { get; set; }
+
+        /// <summary>
+        /// How long to wait before the next BootNotification where the CSMS did not say:
+        /// it did not answer, or its interval was 0 (B02.FR.07, B03.FR.05).
+        /// </summary>
+        public TimeSpan                        BootRetryInterval    { get; set; } = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Whether the charging station boots, and the CSMS has not accepted it yet.
+        /// </summary>
+        public Boolean                         IsBooting
+        {
+            get
+            {
+                lock (bootLock)
+                    return booting is not null;
+            }
+        }
+
+        #endregion
+
+        #region Events
+
+        /// <inheritdoc/>
+        public event OnHardwareEventDelegate?  OnHardwareEvent;
+
+        #endregion
+
+        #region Constructor(s)
+
+        internal ChargingStationSimulator(TestChargingStationNode ChargingStation)
+        {
+            this.station          = ChargingStation;
+            station.OnRegistered += Registered;
+        }
+
+        #endregion
+
+
+        #region Parking bay
+
+        /// <inheritdoc/>
+        public Task<Boolean> OccupyParkingBay(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.ParkingBayOccupied,
+                   EVSEId,
+                   evse => {
+
+                       if (evse.IsParkingBayOccupied)
+                           return false;
+
+                       evse.IsParkingBayOccupied = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> VacateParkingBay(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.ParkingBayVacated,
+                   EVSEId,
+                   evse => {
+
+                       // Nobody drives away with the cable in the car.
+                       if (!evse.IsParkingBayOccupied || evse.IsEVConnected)
+                           return false;
+
+                       evse.IsParkingBayOccupied = false;
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+        #region Cable
+
+        /// <inheritdoc/>
+        public Task<Boolean> PlugInCable(EVSE_Id        EVSEId,
+                                         Connector_Id?  ConnectorId   = null)
+
+            => HappensAt(
+                   HardwareEvents.CablePluggedIn,
+                   EVSEId,
+                   ConnectorId,
+                   (evse, connector) => {
+
+                       // One EV at a time, whatever number of connectors the EVSE has. Where
+                       // the cable is still in the EVSE, it is only the EV that is connected.
+                       if (evse.IsEVConnected ||
+                           evse.Connectors.Any(other => other != connector && other.IsPluggedIn))
+                       {
+                           return false;
+                       }
+
+                       connector.IsPluggedIn  = true;
+                       evse.IsEVConnected     = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> UnplugCable(EVSE_Id  EVSEId,
+                                         Boolean  OnlyAtTheEV   = false)
+
+            => HappensAt(
+                   OnlyAtTheEV
+                       ? HardwareEvents.CableUnpluggedAtTheEV
+                       : HardwareEvents.CableUnplugged,
+                   EVSEId,
+                   station.TryGetEVSE(EVSEId, out var known)
+                       ? known.Connectors.FirstOrDefault(connector => connector.IsPluggedIn)?.Id
+                       : null,
+                   (evse, connector) => {
+
+                       if (!connector.IsPluggedIn || (OnlyAtTheEV && !evse.IsEVConnected))
+                           return false;
+
+                       evse.IsEVConnected  = false;
+                       evse.IsEVReady      = false;
+                       evse.IsEVSuspended  = false;
+
+                       if (!OnlyAtTheEV)
+                       {
+                           connector.IsPluggedIn   = false;
+                           evse.AuthorizedIdToken  = null;
+                       }
+
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+        #region PresentIdToken(EVSEId, IdToken, CancellationToken = default)
+
+        /// <inheritdoc/>
+        public async Task<AuthorizationStatus?> PresentIdToken(EVSE_Id            EVSEId,
+                                                               IdToken            IdToken,
+                                                               CancellationToken  CancellationToken   = default)
+        {
+
+            if (!await Happens(HardwareEvents.IdTokenPresented, EVSEId, evse => true, IdToken: IdToken) ||
+                !station.TryGetEVSE(EVSEId, out var evse)                                                ||
+                !station.IsAccepted)
+            {
+                return null;
+            }
+
+            var response = await station.Authorize(
+                                     IdToken:            IdToken,
+                                     CancellationToken:  CancellationToken
+                                 );
+
+            if (response.Result.ResultCode != ResultCode.OK)
+                return null;
+
+            var groupIdToken = response.IdTokenInfo.GroupIdToken;
+
+            // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
+            if (response.IdTokenInfo.Status == AuthorizationStatus.Accepted &&
+               (station.ReservationOf(EVSEId) is not Reservation reservation ||
+                reservation.Admits(IdToken)                                  ||
+               (groupIdToken is not null && reservation.Admits(groupIdToken))))
+            {
+                await TellWhatChanged(evse, () => evse.AuthorizedIdToken = IdToken);
+            }
+
+            return response.IdTokenInfo.Status;
+
+        }
+
+        #endregion
+
+        #region EV and EVSE
+
+        /// <inheritdoc/>
+        public Task<Boolean> EVReadyToCharge(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.EVReady,
+                   EVSEId,
+                   evse => {
+
+                       if (!evse.IsEVConnected || evse.IsEVReady)
+                           return false;
+
+                       evse.IsEVReady = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> SuspendEV(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.EVSuspended,
+                   EVSEId,
+                   evse => {
+
+                       if (!evse.IsEVConnected || evse.IsEVSuspended)
+                           return false;
+
+                       evse.IsEVSuspended = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> ResumeEV(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.EVResumed,
+                   EVSEId,
+                   evse => {
+
+                       if (!evse.IsEVSuspended)
+                           return false;
+
+                       evse.IsEVSuspended = false;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> SuspendEVSE(EVSE_Id  EVSEId,
+                                         String?  Reason   = null)
+
+            => Happens(
+                   HardwareEvents.EVSESuspended,
+                   EVSEId,
+                   evse => {
+
+                       if (evse.IsEVSESuspended)
+                           return false;
+
+                       evse.IsEVSESuspended = true;
+                       return true;
+
+                   },
+                   Reason: Reason
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> ResumeEVSE(EVSE_Id EVSEId)
+
+            => Happens(
+                   HardwareEvents.EVSEResumed,
+                   EVSEId,
+                   evse => {
+
+                       if (!evse.IsEVSESuspended)
+                           return false;
+
+                       evse.IsEVSESuspended = false;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> SetMeter(EVSE_Id   EVSEId,
+                                      WattHour  Energy)
+
+            => Happens(
+                   HardwareEvents.MeterChanged,
+                   EVSEId,
+                   evse => {
+
+                       if (evse.MeterReading is WattHour before && Energy < before)
+                           return false;
+
+                       evse.MeterReading = Energy;
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+        #region Faults
+
+        /// <inheritdoc/>
+        public Task<Boolean> SimulateFault(EVSE_Id        EVSEId,
+                                           FaultType      FaultType,
+                                           Connector_Id?  ConnectorId   = null)
+
+            => HappensAt(
+                   HardwareEvents.FaultOccurred,
+                   EVSEId,
+                   ConnectorId,
+                   (evse, connector) => {
+
+                       if (connector.Fault == FaultType)
+                           return false;
+
+                       connector.Fault = FaultType;
+                       return true;
+
+                   },
+                   FaultType.ToString()
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> ClearFault(EVSE_Id        EVSEId,
+                                        Connector_Id?  ConnectorId   = null)
+
+            => HappensAt(
+                   HardwareEvents.FaultCleared,
+                   EVSEId,
+                   ConnectorId,
+                   (evse, connector) => {
+
+                       if (!connector.Fault.HasValue)
+                           return false;
+
+                       connector.Fault = null;
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+
+        #region Boot(Reason, CancellationToken = default)
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// What is plugged in, reserved, out of order or faulty stays so (B11.FR.02, B11.FR.05).
+        /// Who was authorized is forgotten.
+        /// </remarks>
+        public async Task<Boolean> Boot(BootReason         Reason,
+                                        CancellationToken  CancellationToken   = default)
+        {
+
+            var thisBoot      = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+            var thisAccepted  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            lock (bootLock)
+            {
+                booting?.Cancel();
+                booting   = thisBoot;
+                accepted  = thisAccepted;
+            }
+
+            try
+            {
+
+                station.ForgetRegistration();
+
+                foreach (var evse in station.EVSEs)
+                    evse.AuthorizedIdToken = null;
+
+                if (ConnectAnew is not null)
+                    await ConnectAnew(thisBoot.Token);
+
+                while (!thisAccepted.Task.IsCompleted)
+                {
+
+                    // The answer may name another time, and comes in through Registered(...).
+                    nextBootNotification = station.Now + BootRetryInterval;
+
+                    await station.SendBootNotification(
+                              BootReason:         Reason,
+                              CancellationToken:  thisBoot.Token
+                          );
+
+                    // A BootNotification the CSMS triggered may be accepted before it is time
+                    // for the next one, or put it off.
+                    while (!thisAccepted.Task.IsCompleted &&
+                           nextBootNotification - station.Now is TimeSpan wait && wait > TimeSpan.Zero)
+                    {
+                        await Task.WhenAny(
+                                  thisAccepted.Task,
+                                  Task.Delay(wait, station.Clock, thisBoot.Token)
+                              );
+                        thisBoot.Token.ThrowIfCancellationRequested();
+                    }
+
+                }
+
+            }
+            catch (OperationCanceledException) when (thisBoot.IsCancellationRequested)
+            {
+                return false;
+            }
+            finally
+            {
+
+                lock (bootLock)
+                {
+                    if (booting == thisBoot)
+                    {
+                        booting   = null;
+                        accepted  = null;
+                    }
+                }
+
+                thisBoot.Dispose();
+
+            }
+
+            // Every connector is told, whether it changed or not (B01.FR.05).
+            foreach (var evse in station.EVSEs)
+                await station.SendStatusOf(evse.Id);
+
+            await station.SendSecurityEventNotification(
+                      Type:       Reason == BootReason.PowerUp
+                                      ? SecurityEventType.StartupOfTheDevice
+                                      : SecurityEventType.ResetOrReboot,
+                      Timestamp:  station.Now
+                  );
+
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private) Registered(Status, Interval)
+
+        /// <summary>
+        /// The CSMS answered a BootNotification: one of this boot, or one it triggered.
+        /// </summary>
+        private void Registered(RegistrationStatus  Status,
+                                TimeSpan            Interval)
+        {
+
+            lock (bootLock)
+            {
+
+                if (Status == RegistrationStatus.Accepted)
+                    accepted?.TrySetResult();
+
+                else
+                    nextBootNotification = station.Now + (Interval > TimeSpan.Zero
+                                                              ? Interval
+                                                              : BootRetryInterval);
+
+            }
+
+        }
+
+        #endregion
+
+        #region (internal) AnswerTo(ResetRequest) / TransactionEnded()
+
+        /// <summary>
+        /// Answer a Reset, and say why the charging station boots afterwards, or null when it does not.
+        /// </summary>
+        internal (ResetResponse Response, BootReason? BootReason) AnswerTo(ResetRequest ResetRequest)
+        {
+
+            // B11.FR.09, B12.FR.09
+            if (ResetRequest.EVSEId.HasValue)
+                return (new ResetResponse(
+                            ResetRequest,
+                            ResetStatus.Rejected,
+                            new StatusInfo("UnsupportedRequest", "This charging station boots as a whole, and no single EVSE.")
+                        ),
+                        null);
+
+            if (!station.EVSEs.Any(evse => evse.IsCharging))
+                return (new ResetResponse(ResetRequest, ResetStatus.Accepted), BootReason.RemoteReset);
+
+            // B12.FR.01
+            if (ResetRequest.ResetType == ResetType.OnIdle)
+            {
+                Interlocked.Exchange(ref resetOnceIdle, 1);
+                return (new ResetResponse(ResetRequest, ResetStatus.Scheduled), null);
+            }
+
+            // It would have to end the transactions first (B12.FR.04), which nothing here can yet.
+            return (new ResetResponse(
+                        ResetRequest,
+                        ResetStatus.Rejected,
+                        new StatusInfo("TxInProgress", "This charging station does not end its transactions for a reset yet.")
+                    ),
+                    null);
+
+        }
+
+        /// <summary>
+        /// The CSMS was told that a transaction ended: boot, when a Reset waited for the last one.
+        /// </summary>
+        internal Task TransactionEnded()
+
+            => !station.EVSEs.Any(evse => evse.IsCharging) &&
+                Interlocked.Exchange(ref resetOnceIdle, 0) == 1
+
+                   ? Boot(BootReason.ScheduledReset)
+                   : Task.CompletedTask;
+
+        #endregion
+
+        #region Dispose()
+
+        /// <summary>
+        /// Stop booting.
+        /// </summary>
+        public void Dispose()
+        {
+            lock (bootLock)
+                booting?.Cancel();
+        }
+
+        #endregion
+
+
+        #region (private) HappensAt(Event, EVSEId, ConnectorId, Change, Reason = null)
+
+        /// <summary>
+        /// Something happens at a connector: the one given, or the first of the EVSE.
+        /// </summary>
+        private Task<Boolean> HappensAt(HardwareEvents                                            Event,
+                                        EVSE_Id                                                   EVSEId,
+                                        Connector_Id?                                             ConnectorId,
+                                        Func<ChargingStationEVSE, ChargingStationConnector, Boolean>  Change,
+                                        String?                                                   Reason   = null)
+        {
+
+            var connector = station.TryGetEVSE(EVSEId, out var evse)
+                                ? evse.Connectors.OrderBy       (candidate => candidate.Id).
+                                                  FirstOrDefault(candidate => !ConnectorId.HasValue || candidate.Id == ConnectorId.Value)
+                                : null;
+
+            return connector is null
+                       ? Task.FromResult(false)
+                       : Happens(Event, EVSEId, evse => Change(evse, connector), connector.Id, Reason: Reason);
+
+        }
+
+        #endregion
+
+        #region (private) Happens(Event, EVSEId, Change, ConnectorId = null, IdToken = null, Reason = null)
+
+        /// <summary>
+        /// Something happens at an EVSE: note it, tell whoever listens, and tell the CSMS
+        /// of every connector whose status it changed.
+        /// </summary>
+        private async Task<Boolean> Happens(HardwareEvents                       Event,
+                                            EVSE_Id                              EVSEId,
+                                            Func<ChargingStationEVSE, Boolean>   Change,
+                                            Connector_Id?                        ConnectorId   = null,
+                                            IdToken?                             IdToken       = null,
+                                            String?                              Reason        = null)
+        {
+
+            if (!station.TryGetEVSE(EVSEId, out var evse))
+                return false;
+
+            var changed = false;
+
+            await TellWhatChanged(
+                      evse,
+                      () => changed = Change(evse),
+                      () => changed
+                                ? station.LogEvent(
+                                      nameof(ChargingStationSimulator),
+                                      OnHardwareEvent,
+                                      logger => logger.Invoke(
+                                                    station,
+                                                    new HardwareEvent(
+                                                        station.Now,
+                                                        Event,
+                                                        EVSEId,
+                                                        ConnectorId,
+                                                        IdToken,
+                                                        Reason
+                                                    )
+                                                ),
+                                      nameof(OnHardwareEvent)
+                                  )
+                                : Task.CompletedTask
+                  );
+
+            return changed;
+
+        }
+
+        #endregion
+
+        #region (private) TellWhatChanged(EVSE, Change, Before = null)
+
+        /// <summary>
+        /// Change something at an EVSE, and tell the CSMS of every connector whose status is
+        /// another one afterwards, and of no other (G01.FR.08).
+        /// </summary>
+        /// <param name="EVSE">The EVSE.</param>
+        /// <param name="Change">What changes.</param>
+        /// <param name="Before">What to do before the CSMS is told.</param>
+        private async Task TellWhatChanged(ChargingStationEVSE  EVSE,
+                                           Action               Change,
+                                           Func<Task>?          Before   = null)
+        {
+
+            (ChargingStationConnector Connector, ConnectorStatus Status)[] changed;
+
+            lock (hardware)
+            {
+
+                var before  = EVSE.Connectors.ToDictionary(connector => connector.Id,
+                                                           connector => station.StatusOf(EVSE, connector));
+
+                Change();
+
+                changed     = [.. EVSE.Connectors.
+                                       OrderBy(connector => connector.Id).
+                                       Select (connector => (connector, station.StatusOf(EVSE, connector))).
+                                       Where  (now       => now.Item2 != before[now.connector.Id]) ];
+
+            }
+
+            if (Before is not null)
+                await Before();
+
+            // Once the CSMS has accepted the station, it is told of every connector anyway.
+            if (station.IsAccepted)
+                foreach (var (connector, status) in changed)
+                    await station.SendStatusNotification(
+                              EVSEId:        EVSE.Id,
+                              ConnectorId:   connector.Id,
+                              Timestamp:     station.Now,
+                              Status:        status
+                          );
+
+        }
+
+        #endregion
+
+    }
+
+}

@@ -53,6 +53,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Connector_Id   Id               { get; }
         public ConnectorType  ConnectorType    { get; }
 
+        /// <summary>
+        /// Whether there is a cable in this connector.
+        /// </summary>
+        public Boolean        IsPluggedIn      { get; internal set; }
+
+        /// <summary>
+        /// What is wrong with this connector, or null when nothing is.
+        /// </summary>
+        public FaultType?     Fault            { get; internal set; }
+
         #endregion
 
         #region Controllers

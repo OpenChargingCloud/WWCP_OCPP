@@ -140,6 +140,28 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// </summary>
         public DateTimeOffset?                    CSMSTime                    { get; private set; }
 
+        /// <summary>
+        /// What the central system answered the last BootNotification of this node with,
+        /// or null while it answered none.
+        /// </summary>
+        public RegistrationStatus?                LastRegistrationStatus      { get; private set; }
+
+        /// <summary>
+        /// The central system answered a BootNotification of this node.
+        /// </summary>
+        internal event Action<RegistrationStatus, TimeSpan>?  OnRegistered;
+
+        /// <summary>
+        /// This node boots: what the central system said the last time counts no more, and there are
+        /// no heartbeats until it says something again.
+        /// </summary>
+        internal void ForgetRegistration()
+        {
+            this.LastRegistrationStatus  = null;
+            this.DisableSendHeartbeats   = true;
+            this.SendHeartbeatsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
 
         //public HTTPAPI?                 HTTPAPI                     { get; }
 
@@ -700,6 +722,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 if (!ComesFromItsCSMS(connection))
                     return Task.CompletedTask;
 
+                this.LastRegistrationStatus     = response.Status;
+
                 if (response.Status == RegistrationStatus.Accepted)
                 {
                     this.DisableSendHeartbeats  = false;
@@ -721,6 +745,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                         this.CSMSTime           = response.CurrentTime;
 
                 }
+
+                OnRegistered?.Invoke(response.Status, response.HeartbeatInterval);
 
                 return Task.CompletedTask;
 
