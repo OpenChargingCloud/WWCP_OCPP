@@ -384,6 +384,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                         }
                         break;
 
+                        // "propertyKey": null -> will be ignored!
+                        case JTokenType.Null:
+                            break;
+
+                        default:
+                            ErrorResponse = "The values list is neither a text nor an array!";
+                            return false;
+
                     }
 
                 }

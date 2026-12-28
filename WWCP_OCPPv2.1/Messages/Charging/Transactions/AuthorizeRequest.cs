@@ -411,6 +411,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 #region CertificateChain               [optional]
 
+                if (JSON["certificate"] is JToken { Type: not (JTokenType.String or JTokenType.Null) })
+                {
+                    ErrorResponse = "The certificate is not a text!";
+                    return false;
+                }
+
                 if (JSON.ParseOptional("certificate",
                                        "PEM encoded electric vehicle/user certificate chain",
                                        OCPP.CertificateChain.TryParse,

@@ -388,7 +388,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.ISO15118_20.CommonMessages
                                : null,
 
                            RenewableGenerationPercentage.HasValue
-                               ? new JProperty("renewableGenerationPercentage",   RenewableGenerationPercentage.Value.Value)
+                               ? new JProperty("renewableGenerationPercentage",   (UInt32) Math.Round(RenewableGenerationPercentage.Value.Value, 0))
                                : null,
 
                            CustomData is not null

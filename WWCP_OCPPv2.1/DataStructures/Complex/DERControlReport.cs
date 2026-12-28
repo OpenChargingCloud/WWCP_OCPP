@@ -64,19 +64,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public TControl         Control         { get; }
 
         /// <summary>
-        /// The type of the curve - of a curve only.
+        /// The type of the curve - of a curve only, where it is mandatory.
         /// </summary>
         [Optional]
         public DERControlType?  CurveType       { get; }
 
         /// <summary>
-        /// Whether the control is a default control.
+        /// Whether the control is a default control. Mandatory, but for "enterService" and "gradient".
         /// </summary>
         [Optional]
         public Boolean?         IsDefault       { get; }
 
         /// <summary>
-        /// Whether the control is superseded by another control of a higher priority.
+        /// Whether the control is superseded by another control of a higher priority. Mandatory, but for "enterService" and "gradient".
         /// </summary>
         [Optional]
         public Boolean?         IsSuperseded    { get; }
@@ -127,6 +127,33 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         #endregion
 
+
+        #region (private, static) MissingProperty(ControlKey, CurveType, IsDefault, IsSuperseded)
+
+        /// <summary>
+        /// The property a report of the given control has to have, but does not have: the type
+        /// of a curve, and for all but "enterService" and "gradient", which know neither,
+        /// whether the control is a default control and whether it is superseded.
+        /// </summary>
+        private static String? MissingProperty(String           ControlKey,
+                                               DERControlType?  CurveType,
+                                               Boolean?         IsDefault,
+                                               Boolean?         IsSuperseded)
+        {
+
+            if (ControlKey is "enterService" or "gradient")
+                return null;
+
+            if (ControlKey == "curve" && !CurveType.HasValue)
+                return "curveType";
+
+            return !IsDefault.   HasValue ? "isDefault"
+                 : !IsSuperseded.HasValue ? "isSuperseded"
+                 : null;
+
+        }
+
+        #endregion
 
         #region (static) TryParse    (JSON, ControlKey, TryParseControl, out Report, out ErrorResponse)
 
@@ -209,6 +236,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 {
                     if (ErrorResponse is not null)
                         return false;
+                }
+
+                if (MissingProperty(ControlKey, curveType, isDefault, isSuperseded) is String missingProperty)
+                {
+                    ErrorResponse = $"Missing property '{missingProperty}'!";
+                    return false;
                 }
 
                 Report         = new DERControlReport<TControl>(id, control, curveType, isDefault, isSuperseded, customData);
@@ -415,6 +448,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 if (ErrorResponse is not null)
                     return false;
+
+                if (MissingProperty(ControlKey, curveType, isDefault, isSuperseded) is String missingProperty)
+                {
+                    ErrorResponse = $"Missing property '{missingProperty}'!";
+                    return false;
+                }
 
                 Report         = new DERControlReport<TControl>(id, control, curveType, isDefault, isSuperseded, customData);
                 ErrorResponse  = null;

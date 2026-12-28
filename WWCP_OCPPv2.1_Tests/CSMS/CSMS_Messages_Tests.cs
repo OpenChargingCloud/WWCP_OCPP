@@ -2164,7 +2164,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                                                          SecurityProfile:     SecurityProfiles.SecurityProfile3,
                                                                          NetworkInterface:    NetworkInterface.Wireless1,
                                                                          VPNConfiguration:    new VPNConfiguration(
-                                                                                                  ServerURL:              URL.Parse("https://example.com/OCPPv2.0/"),
+                                                                                                  Server:                 "vpn.example.com",
                                                                                                   Login:                  "vpn",
                                                                                                   Password:               "pw123",
                                                                                                   SharedSecret:           "secret123",

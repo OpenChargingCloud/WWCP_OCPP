@@ -248,6 +248,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 // As it was sent: an empty value is a value, and only a write-only
                 // variable has none, so "" must not be read as a missing one.
+                if (JSON["value"] is JContainer)
+                {
+                    ErrorResponse = "The value of a variable attribute is not a text!";
+                    return false;
+                }
+
                 var Value = JSON["value"] is JValue { Type: not (JTokenType.Null or JTokenType.Undefined) } value
                                 ? value.Value<String>()
                                 : null;

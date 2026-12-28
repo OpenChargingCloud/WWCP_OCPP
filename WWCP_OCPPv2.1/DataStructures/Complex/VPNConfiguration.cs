@@ -20,7 +20,6 @@
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
-using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.WWCP;
 
@@ -45,10 +44,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #region Properties
 
         /// <summary>
-        /// The VPN server URL.
+        /// The address of the VPN server: a host name, an IP address or a URL, as it was given.
         /// </summary>
         [Mandatory]
-        public URL           ServerURL       { get; }
+        public String        Server          { get; }
 
         /// <summary>
         /// The VPN login/user(name).
@@ -87,14 +86,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// Create a new VPN configuration.
         /// </summary>
-        /// <param name="ServerURL">The VPN server URL.</param>
+        /// <param name="Server">The address of the VPN server: a host name, an IP address or a URL.</param>
         /// <param name="Login">The VPN login/user(name).</param>
         /// <param name="Password">The VPN password.</param>
         /// <param name="SharedSecret">The VPN shared secret/key.</param>
         /// <param name="Protocol">The VPN protocol.</param>
         /// <param name="AccessGroup">An optional VPN (user/access) group.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
-        public VPNConfiguration(URL           ServerURL,
+        public VPNConfiguration(String        Server,
                                 String        Login,
                                 String        Password,
                                 String        SharedSecret,
@@ -106,7 +105,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
-            this.ServerURL     = ServerURL;
+            this.Server        = Server;
             this.Login         = Login;
             this.Password      = Password;
             this.SharedSecret  = SharedSecret;
@@ -234,13 +233,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 VPNConfiguration = default;
 
-                #region ServerURL       [mandatory]
+                #region Server          [mandatory]
 
-                if (!JSON.ParseMandatory("server",
-                                         "VPN server URL",
-                                         URL.TryParse,
-                                         out URL ServerURL,
-                                         out ErrorResponse))
+                if (!JSON.ParseMandatoryText("server",
+                                             "VPN server address",
+                                             out String? Server,
+                                             out ErrorResponse))
                 {
                     return false;
                 }
@@ -317,7 +315,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 #endregion
 
 
-                VPNConfiguration = new VPNConfiguration(ServerURL,
+                VPNConfiguration = new VPNConfiguration(Server,
                                                         Login,
                                                         Password,
                                                         SharedSecret,
@@ -356,7 +354,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             var json = JSONObject.Create(
 
-                                 new JProperty("server",       ServerURL. ToString()),
+                                 new JProperty("server",       Server),
                                  new JProperty("user",         Login),
                                  new JProperty("password",     Password),
                                  new JProperty("key",          SharedSecret),
@@ -425,15 +423,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 if (!CBOR.ParseMandatoryText("server",
                                              "VPN server",
-                                             out var ServerURLText,
+                                             out var Server,
                                              out ErrorResponse))
                 {
-                    return false;
-                }
-
-                if (!URL.TryParse(ServerURLText, out var ServerURL))
-                {
-                    ErrorResponse = $"Invalid VPN server '{ServerURLText}'!";
                     return false;
                 }
 
@@ -493,7 +485,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     return false;
 
                 VPNConfiguration = new VPNConfiguration(
-                                       ServerURL,
+                                       Server,
                                        Login,
                                        Password,
                                        SharedSecret,
@@ -549,7 +541,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         {
 
             var cbor = OCPPCBORExtensions.Map(
-                           ("server",                                 CBORValue.FromText(ServerURL.ToString())),
+                           ("server",                                 CBORValue.FromText(Server)),
                            ("user",                                   CBORValue.FromText(Login)),
                            ("group",                                  OCPPCBORExtensions.Text(AccessGroup)),
                            ("password",                               CBORValue.FromText(Password)),
@@ -636,7 +628,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             => VPNConfiguration is not null &&
 
-               ServerURL.   Equals(VPNConfiguration.ServerURL)    &&
+               Server.      Equals(VPNConfiguration.Server)       &&
                Login.       Equals(VPNConfiguration.Login)        &&
                Password.    Equals(VPNConfiguration.Password)     &&
                SharedSecret.Equals(VPNConfiguration.SharedSecret) &&
@@ -661,7 +653,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             unchecked
             {
 
-                return ServerURL.   GetHashCode()       * 17 ^
+                return Server.      GetHashCode()       * 17 ^
                        Login.       GetHashCode()       * 13 ^
                        Password.    GetHashCode()       * 11 ^
                        SharedSecret.GetHashCode()       *  7 ^
@@ -687,7 +679,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                    Login,
                    " / '", Password, "'",
                    " @ ",
-                   ServerURL,
+                   Server,
                    " (", Protocol, ")"
 
                );

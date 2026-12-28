@@ -227,7 +227,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             var json = JSONObject.Create(
 
-                                 new JProperty("signal",       Signal),
+                                 // The schema's integer: a decimal would be written as "1.0".
+                                 new JProperty("signal",       Signal == Decimal.Truncate(Signal) && Math.Abs(Signal) <= Int64.MaxValue
+                                                                   ? new JValue((Int64) Signal)
+                                                                   : new JValue(Signal)),
                                  new JProperty("power",        Power.Value),
 
                            CustomData is not null

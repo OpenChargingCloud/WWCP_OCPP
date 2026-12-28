@@ -505,18 +505,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 try
                 {
 
-                    if (messageContentJSON.Type == JTokenType.Object &&
-                        messageContentJSON is JObject JSONObject     &&
-                        MessageContent.TryParse(JSONObject, out var messageContent, out var err) &&
-                        messageContent is not null)
+                    if (messageContentJSON is not JObject JSONObject)
                     {
-                        MessageContents.Set(messageContent);
+                        MessageContents  = null;
+                        ErrorResponse    = "A message content is not a JSON object!";
+                        return false;
                     }
 
+                    if (!MessageContent.TryParse(JSONObject, out var messageContent, out var errorResponse) ||
+                         messageContent is null)
+                    {
+                        MessageContents  = null;
+                        ErrorResponse    = errorResponse ?? "Invalid message content!";
+                        return false;
+                    }
+
+                    MessageContents.Set(messageContent);
+
                 }
-                catch
+                catch (Exception e)
                 {
-                    MessageContents = null;
+                    MessageContents  = null;
+                    ErrorResponse    = e.Message;
                     return false;
                 }
 

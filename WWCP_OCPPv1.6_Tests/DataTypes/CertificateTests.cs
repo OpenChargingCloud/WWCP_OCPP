@@ -204,6 +204,42 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests
 
         #endregion
 
+        #region CertificateChain_WithWindowsLineEndings()
+
+        /// <summary>
+        /// The lines of a PEM may end with CRLF: the certificates in it have to be found nevertheless.
+        /// </summary>
+        [Test]
+        public void CertificateChain_WithWindowsLineEndings()
+        {
+
+            static String PEM(String CommonName)
+            {
+
+                using var key          = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+
+                using var certificate  = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+                                             $"CN={CommonName}",
+                                             key,
+                                             System.Security.Cryptography.HashAlgorithmName.SHA256
+                                         ).CreateSelfSigned(
+                                             DateTimeOffset.UtcNow.AddDays(-1),
+                                             DateTimeOffset.UtcNow.AddDays( 1)
+                                         );
+
+                return certificate.ExportCertificatePem();
+
+            }
+
+            var pem = $"{PEM("api1.ocpp.charging.cloud")}\n{PEM("api2.ocpp.charging.cloud")}\n".ReplaceLineEndings("\r\n");
+
+            Assert.That(OCPP.CertificateChain.TryParse(pem, out var certificateChain, out var errorResponse), Is.True, errorResponse);
+            Assert.That(certificateChain!.Certificates.Count(),                                       Is.EqualTo(2));
+            Assert.That(certificateChain. Certificates.All(entry => entry.Parsed is not null),        Is.True);
+
+        }
+
+        #endregion
 
     }
 

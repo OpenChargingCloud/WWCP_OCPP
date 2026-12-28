@@ -208,13 +208,13 @@ namespace cloud.charging.open.protocols.OCPP
 
                         var _line = line.Trim();
 
-                        if (line.IsNotNullOrEmpty())
+                        if (_line.IsNotNullOrEmpty())
                         {
 
-                            if (line == "-----BEGIN CERTIFICATE-----")
+                            if (_line == "-----BEGIN CERTIFICATE-----")
                                 certificateTextLines.Add(_line);
 
-                            else if (line == "-----END CERTIFICATE-----")
+                            else if (_line == "-----END CERTIFICATE-----")
                             {
 
                                 certificateTextLines.Add(_line);
@@ -228,7 +228,7 @@ namespace cloud.charging.open.protocols.OCPP
                                 }
                                 else
                                 {
-                                    errorResponse  = "Could not parse the " + (certificateChain.Count + 1) + " certificate: " + errorResponse;
+                                    ErrorResponse  = "Could not parse the " + (certificateChain.Count + 1) + " certificate: " + errorResponse;
                                     return false;
                                 }
 

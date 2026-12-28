@@ -337,7 +337,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                : null,
 
                            MaxSoC.   HasValue
-                               ? new JProperty("maxSoC",       MaxSoC.   Value.Value)
+                               ? new JProperty("maxSoC",       (UInt32) Math.Round(MaxSoC. Value.Value, 0))
                                : null,
 
                            CustomData is not null

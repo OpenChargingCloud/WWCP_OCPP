@@ -730,7 +730,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                                                                                                                                 CustomCustomDataSerializer)))),
 
                            MaxOfflineDuration.         HasValue
-                               ? new JProperty("maxOfflineDuration",            MaxOfflineDuration.         Value.TotalSeconds)
+                               ? new JProperty("maxOfflineDuration",            (UInt32) Math.Round(MaxOfflineDuration.Value.TotalSeconds, 0))
                                : null,
 
                            InvalidAfterOfflineDuration.HasValue
@@ -738,7 +738,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                : null,
 
                            DynUpdateInterval.          HasValue
-                               ? new JProperty("dynUpdateInterval",             DynUpdateInterval.          Value.TotalSeconds)
+                               ? new JProperty("dynUpdateInterval",             (UInt32) Math.Round(DynUpdateInterval. Value.TotalSeconds, 0))
                                : null,
 
                            DynUpdateTime.              HasValue

@@ -722,6 +722,44 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
                                                                                          ("additionalInfo", CBORValue.FromArray(CBORValue.FromText("x")))), out _, out errorResponse), Is.False);
             Assert.That(errorResponse, Does.Contain("additionalInfo").And.Contain("item 0"));
 
+            Assert.That(OCPPv2_1.APNConfiguration.TryParseCBOR(OCPP.OCPPCBORExtensions.Map(("apn",               CBORValue.FromText("internet")),
+                                                                                           ("apnAuthentication", CBORValue.FromText("PAP")),
+                                                                                           ("simPin",            CBORValue.FromText("12ab"))),       out _, out errorResponse), Is.False);
+            Assert.That(errorResponse, Does.Contain("PIN"));
+
+        }
+
+        /// <summary>
+        /// A report has to say whether its control is a default control and whether it is
+        /// superseded - but not that of a gradient, which knows neither.
+        /// </summary>
+        [Test]
+        public void DERControlReport_WithoutWhatIsMandatory_IsRefused()
+        {
+
+            CBORValue Report(String ControlKey, Boolean? IsDefault, Boolean? IsSuperseded)
+                => new DERControlReport<DERGradient>(
+                       DERControl_Id.Parse("control1"),
+                       new DERGradient(1, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20)),
+                       IsDefault:     IsDefault,
+                       IsSuperseded:  IsSuperseded
+                   ).ToCBOR(ControlKey, gradient => gradient.ToCBOR());
+
+            Boolean IsRead(String ControlKey, Boolean? IsDefault, Boolean? IsSuperseded, out String? ErrorResponse)
+                => DERControlReport<DERGradient>.TryParseCBOR(Report(ControlKey, IsDefault, IsSuperseded), ControlKey, DERGradient.TryParseCBOR, out _, out ErrorResponse);
+
+            Assert.That(IsRead("gradient",  null,  null,  out var errorResponse),  Is.True, errorResponse);
+            Assert.That(IsRead("freqDroop", true,  false, out     errorResponse),  Is.True, errorResponse);
+
+            Assert.That(IsRead("freqDroop", null,  false, out     errorResponse),  Is.False);
+            Assert.That(errorResponse, Does.Contain("isDefault"));
+
+            Assert.That(IsRead("freqDroop", true,  null,  out     errorResponse),  Is.False);
+            Assert.That(errorResponse, Does.Contain("isSuperseded"));
+
+            Assert.That(IsRead("curve",     true,  false, out     errorResponse),  Is.False);
+            Assert.That(errorResponse, Does.Contain("curveType"));
+
         }
 
         #endregion

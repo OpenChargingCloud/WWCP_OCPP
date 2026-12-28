@@ -181,6 +181,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         #endregion
 
+        #region (private, static) IsPIN(Text)
+
+        private static Boolean IsPIN(String? Text)
+            => Text is { Length: > 0 } && Text.All(Char.IsAsciiDigit);
+
+        #endregion
+
         #region (static) Parse   (JSON, CustomAPNConfigurationParser = null)
 
         /// <summary>
@@ -285,7 +292,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 #region SIMPINCode              [optional]
 
-                var SIMPINCode = JSON.GetString("simPin");
+                // The schema's integer, or the text a PIN with leading zeros is.
+                String? SIMPINCode = null;
+
+                if (JSON["simPin"] is JToken { Type: not JTokenType.Null } simPinJSON)
+                {
+
+                    SIMPINCode = simPinJSON.Type is JTokenType.Integer or JTokenType.String
+                                     ? simPinJSON.Value<String>()
+                                     : null;
+
+                    if (!IsPIN(SIMPINCode))
+                    {
+                        ErrorResponse = "The SIM PIN is not a number!";
+                        return false;
+                    }
+
+                }
 
                 #endregion
 
@@ -497,9 +520,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                      _                              => null
                                  };
 
-                    if (SIMPINCode is null)
+                    if (!IsPIN(SIMPINCode))
                     {
-                        ErrorResponse = "The SIM PIN is neither a number nor a text!";
+                        ErrorResponse = "The SIM PIN is not a number!";
                         return false;
                     }
 
