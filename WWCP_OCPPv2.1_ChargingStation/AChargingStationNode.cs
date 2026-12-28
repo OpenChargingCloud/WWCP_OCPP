@@ -805,6 +805,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region Register Component Configurations
 
+            // Where every cable is attached to the charging station there is nothing to unlock.
+            var mayUnlock = this.evses.IsEmpty ||
+                            this.evses.Values.SelectMany(evse => evse.Connectors).Any(connector => connector.Lock is not null);
+
             var commCtrlr = AddComponentX(new OCPPCommCtrlr(
                              DefaultMessageTimeout:              TimeSpan.FromSeconds(30),
                              FileTransferProtocols:              [ FileTransferProtocol.HTTPS ],
@@ -813,8 +817,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              OfflineThreshold:                   TimeSpan.FromSeconds(30),
                              MessageAttempts:                    5,
                              MessageAttemptInterval:             TimeSpan.FromSeconds(30),
-                             UnlockOnEVSideDisconnect:           true,
-                             ResetRetries:                       3
+                             UnlockOnEVSideDisconnect:           mayUnlock,
+                             ResetRetries:                       3,
+                             UnlockOnEVSideDisconnectIsFixed:    !mayUnlock
                          ));
 
             commCtrlr.OnHeartbeatIntervalSet += interval => {
@@ -1347,7 +1352,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (!evses.TryGetValue(Request.EVSEId.Value, out var evse))
                     return ReservationStatus.Rejected;
 
-                if (evse.AdminStatus != OperationalStatus.Operative)
+                if (!IsInService(evse, Request.ConnectorType))
                     return ReservationStatus.Unavailable;
 
                 if (evse.IsCharging)
@@ -1374,7 +1379,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 // A reservation for no EVSE in particular is a promise that one
                 // will be free, so there has to be one that could be.
-                var free = evses.Values.Count(evse => evse.AdminStatus == OperationalStatus.Operative &&
+                var free = evses.Values.Count(evse => IsInService(evse) &&
                                                       !evse.IsCharging);
 
                 var held = reservations.Values.Count(other => other.Id != Request.Id);
@@ -1471,6 +1476,41 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         public Boolean TryGetEVSE(EVSE_Id EVSEId, [NotNullWhen(true)] out ChargingStationEVSE? EVSE)
             => evses.TryGetValue(EVSEId, out EVSE);
+
+
+        /// <summary>
+        /// Whether this charging station is in service as a whole. Its EVSEs and their connectors
+        /// have an operational status of their own.
+        /// </summary>
+        public OperationalStatus AdminStatus { get; set; } = OperationalStatus.Operative;
+
+        /// <summary>
+        /// Whether somebody can charge at the given EVSE: the charging station, the EVSE and one of
+        /// its connectors have to be in service - the one a cable is in, where there is one.
+        /// </summary>
+        /// <param name="EVSE">An EVSE of this charging station.</param>
+        /// <param name="ConnectorType">The type of the connector, or null for any.</param>
+        public Boolean IsInService(ChargingStationEVSE  EVSE,
+                                   ConnectorType?       ConnectorType   = null)
+        {
+
+            if (AdminStatus      != OperationalStatus.Operative ||
+                EVSE.AdminStatus != OperationalStatus.Operative)
+            {
+                return false;
+            }
+
+            var connectors = EVSE.Connectors.Where(connector => !ConnectorType.HasValue || connector.ConnectorType == ConnectorType.Value).ToArray();
+
+            // What it does not have is not out of service.
+            if (connectors.Length == 0)
+                return true;
+
+            return connectors.FirstOrDefault(connector => connector.IsPluggedIn) is ChargingStationConnector used
+                       ? used.AdminStatus == OperationalStatus.Operative
+                       : connectors.Any(connector => connector.AdminStatus == OperationalStatus.Operative);
+
+        }
 
 
 

@@ -177,12 +177,57 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                        if (!connector.IsPluggedIn || (OnlyAtTheEV && !connector.IsEVConnected))
                            return false;
 
+                       if (!OnlyAtTheEV && connector.IsLocked)
+                           return false;
+
                        connector.IsEVConnected  = false;
                        connector.IsEVReady      = false;
                        connector.IsEVSuspended  = false;
 
                        if (!OnlyAtTheEV)
                            connector.IsPluggedIn = false;
+
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+        #region The lock of a cable
+
+        /// <inheritdoc/>
+        public Task<Boolean> JamLock(Connector_Id ConnectorId)
+
+            => Happens(
+                   HardwareEvents.LockJammed,
+                   ConnectorId,
+                   connector => {
+
+                       if (!connector.HasLock || connector.IsLockJammed)
+                           return false;
+
+                       connector.IsLockJammed = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> RepairLock(Connector_Id ConnectorId)
+
+            => Happens(
+                   HardwareEvents.LockRepaired,
+                   ConnectorId,
+                   connector => {
+
+                       if (!connector.IsLockJammed)
+                           return false;
+
+                       connector.IsLockJammed = false;
+
+                       if (connector.Fault == ChargePointErrorCodes.ConnectorLockFailure)
+                           connector.Fault    = null;
 
                        return true;
 
@@ -208,8 +253,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (await chargePoint.Transactions.StopWith(connector, IdTag))
                 return AuthorizationStatus.Accepted;
 
-            if (!chargePoint.IsAccepted)
+            // Nobody can charge at a connector that is out of service.
+            if (!chargePoint.IsAccepted ||
+               (connector.Availability == Availabilities.Inoperative && !connector.IsCharging))
+            {
                 return null;
+            }
 
             var response = await chargePoint.Authorize(
                                      IdTag:              IdTag,
@@ -455,11 +504,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             }
 
-            // The charge point itself is connector 0, and never anything but Available here.
-            await SendStatus(Connector_Id.Parse(0), ChargePointStatus.Available, ChargePointErrorCodes.NoError);
-
-            foreach (var connector in chargePoint.Connectors.OrderBy(connector => connector.Id))
-                await SendStatus(connector.Id, chargePoint.Transactions.StatusOf(connector), connector.Fault ?? ChargePointErrorCodes.NoError);
+            await SendStatusOf(null);
 
             await chargePoint.SendSecurityEventNotification(
                       Type:       AfterAReset
@@ -564,6 +609,29 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                   );
 
             return changed;
+
+        }
+
+        #endregion
+
+        #region (internal) SendStatusOf(ConnectorId)
+
+        /// <summary>
+        /// Tell the central system the status of a connector, of the charge point itself, which is
+        /// connector 0, or, without a connector, of all of them.
+        /// </summary>
+        internal async Task SendStatusOf(Connector_Id? ConnectorId)
+        {
+
+            if (ConnectorId is null || ConnectorId.Value.Value == 0)
+                await SendStatus(Connector_Id.Parse(0), chargePoint.Transactions.TellTheChargePoint(out _), ChargePointErrorCodes.NoError);
+
+            foreach (var connector in chargePoint.Connectors.
+                                          Where  (connector => ConnectorId is null || connector.Id == ConnectorId).
+                                          OrderBy(connector => connector.Id))
+            {
+                await SendStatus(connector.Id, chargePoint.Transactions.StatusOf(connector), connector.Fault ?? ChargePointErrorCodes.NoError);
+            }
 
         }
 

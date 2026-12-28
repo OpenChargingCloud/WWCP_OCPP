@@ -85,7 +85,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.Multiple(() => {
                     Assert.That(charging.Status,  Is.EqualTo(UnlockStatus.OngoingAuthorizedTransaction),  "the owner's answer did not reach the CSMS");
-                    Assert.That(unknown. Status,  Is.EqualTo(UnlockStatus.UnlockFailed),                  "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(unknown. Status,  Is.EqualTo(UnlockStatus.UnknownConnector),              "an owner that said nothing was not followed by the node's own answer");
                     Assert.That(asked,            Is.EqualTo(new[] { EVSE_Id.Parse(1), EVSE_Id.Parse(250) }));
                 });
 

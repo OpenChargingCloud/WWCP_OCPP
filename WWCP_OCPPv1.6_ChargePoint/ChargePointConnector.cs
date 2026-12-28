@@ -133,13 +133,29 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         public IdToken?                AuthorizedIdTag         { get; internal set; }
 
 
+        /// <summary>
+        /// Whether this connector is a socket that locks the plug of a cable.
+        /// </summary>
+        public Boolean                 HasLock                 { get; }
+
+        /// <summary>
+        /// Whether the plug is locked.
+        /// </summary>
+        public Boolean                 IsLocked                { get; internal set; }
+
+        /// <summary>
+        /// Whether the lock does not move, whatever it is told: the simulator says so.
+        /// </summary>
+        public Boolean                 IsLockJammed            { get; internal set; }
+
 
         public ChargePointConnector(Connector_Id    Id,
                                     Availabilities  Availability,
 
                                     Watt            MaxPower,
                                     WattHour?       MaxCapacity   = null,
-                                    IEnergyMeter?   EnergyMeter   = null)
+                                    IEnergyMeter?   EnergyMeter   = null,
+                                    Boolean         HasLock       = false)
         {
 
             this.Id            = Id;
@@ -148,6 +164,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             this.MaxPower      = MaxPower;
             this.MaxCapacity   = MaxCapacity;
             this.EnergyMeter   = EnergyMeter;
+            this.HasLock       = HasLock;
 
         }
 

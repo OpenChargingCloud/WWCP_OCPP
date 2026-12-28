@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnTriggerMessageDelegate?                 OnTriggerMessage;
 
+        /// <summary>
+        /// Who answers a TriggerMessage request as long as nobody listens to OnTriggerMessage.
+        /// </summary>
+        public OnTriggerMessageDelegate?                       OnTriggerMessageByDefault    { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnTriggerMessage,
+                                           OnTriggerMessage ?? OnTriggerMessageByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

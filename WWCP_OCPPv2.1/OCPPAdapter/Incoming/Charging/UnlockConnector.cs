@@ -24,6 +24,7 @@ using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 
+using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.CS;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using cloud.charging.open.protocols.OCPPv2_1.WebSockets;
@@ -237,6 +238,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                     // A request that is refused is answered with a CALLERROR SecurityError.
                     if (SecurityErrorFor(response.Result, EventTrackingId, NetworkPath, RequestId) is OCPP_Response securityError)
                         return securityError;
+
+                    // So is a connector that has no lock, or a manual one: with a NotSupported (F05.FR.07).
+                    if (response.Result.ResultCode == ResultCode.NotSupported)
+                        return OCPP_Response.JSONRequestError(
+                                   EventTrackingId,
+                                   SourceRouting.To(NetworkPath.Source),
+                                   NetworkPath.From(parentNetworkingNode.Id),
+                                   RequestId,
+                                   null,
+                                   ResultCode.NotSupported,
+                                   response.Result.Description,
+                                   []
+                               );
 
 
                     #region Sign response message
