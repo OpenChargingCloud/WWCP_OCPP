@@ -1651,7 +1651,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      Request:            request,
                                      DirectoryPath:      request.DirectoryPath,
                                      Status:             ListDirectoryStatus.Success,
-                                     DirectoryListing:   new DirectoryListing(),
+                                     DirectoryListing:   directoryListing,
                                      CustomData:         null
                                  )
 
