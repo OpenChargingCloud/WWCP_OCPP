@@ -289,6 +289,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             = Register("DNSClientCertificate");
 
         /// <summary>
+        /// Client side certificate used by a Local Controller to connect to the CSMS
+        /// ("Certificate Enrollment over OCPP", section 5.1).
+        /// </summary>
+        public static CertificateSigningUse  LocalControllerCertificate        { get; }
+            = Register("LocalControllerCertificate");
+
+        /// <summary>
         /// The certificate of the key a charging station signs its challenge to an app
         /// with, before the app hands a charging ticket over (white paper "Charging
         /// Tickets", section 10.5): issued up to the CPO's root. Not of OCPP 2.1 itself.

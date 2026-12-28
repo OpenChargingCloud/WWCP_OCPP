@@ -34,9 +34,14 @@ namespace cloud.charging.open.protocols.OCPP
         #region Certificate types
 
         /// <summary>
-        /// The node's client certificate towards its CSMS (OCPP 2.0.1).
+        /// A charging station's client certificate towards its CSMS (OCPP 2.0.1).
         /// </summary>
         public const String ChargingStationCertificate         = "ChargingStationCertificate";
+
+        /// <summary>
+        /// A local controller's client certificate towards its CSMS.
+        /// </summary>
+        public const String LocalControllerCertificate         = "LocalControllerCertificate";
 
         /// <summary>
         /// A certificate of the SECC for ISO 15118-2 (OCPP 2.0.1).
@@ -117,7 +122,8 @@ namespace cloud.charging.open.protocols.OCPP
             FirmwareDownloadClientCertificate,
             LogUploadSSHKey,
             FirmwareDownloadSSHKey,
-            DNSClientCertificate
+            DNSClientCertificate,
+            LocalControllerCertificate
 
         ];
 

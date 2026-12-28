@@ -330,6 +330,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         public static Boolean OwnSubject(String CertificateType)
 
             => CertificateType == CertificateEnrollment.ChargingStationCertificate        ||
+               CertificateType == CertificateEnrollment.LocalControllerCertificate        ||
                CertificateType == CertificateEnrollment.LogUploadClientCertificate        ||
                CertificateType == CertificateEnrollment.FirmwareDownloadClientCertificate ||
                CertificateType == CertificateEnrollment.DNSClientCertificate;
