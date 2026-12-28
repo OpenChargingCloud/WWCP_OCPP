@@ -53,6 +53,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures.Predefined
             { "LogUploadSSHKey",                   CertificateSigningUse.LogUploadSSHKey                   },
             { "FirmwareDownloadSSHKey",            CertificateSigningUse.FirmwareDownloadSSHKey            },
             { "DNSClientCertificate",              CertificateSigningUse.DNSClientCertificate              },
+            { "LocalControllerCertificate",        CertificateSigningUse.LocalControllerCertificate        },
             { "ChargingTicketCertificate",         CertificateSigningUse.ChargingTicketCertificate         }
         };
 

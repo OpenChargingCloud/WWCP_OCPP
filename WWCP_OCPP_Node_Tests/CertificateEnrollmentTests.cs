@@ -148,6 +148,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests
         [TestCase(CertificateEnrollment.LogUploadClientCertificate,         "cs001", null,       CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.FirmwareDownloadClientCertificate,  null,    "Example",  CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.DNSClientCertificate,               "cs001", null,       CertificateEnrollment.SubjectNotAllowed)]
+        [TestCase(CertificateEnrollment.LocalControllerCertificate,         "lc001", null,       CertificateEnrollment.SubjectNotAllowed)]
         [TestCase(CertificateEnrollment.ModbusTLSClientCertificate,         "cs001", "Example",  null)]
         public void TheNodesOwnNameIsNotTheCSMSs(String CertificateType, String? CommonName, String? Organization, String? ReasonCode)
         {
