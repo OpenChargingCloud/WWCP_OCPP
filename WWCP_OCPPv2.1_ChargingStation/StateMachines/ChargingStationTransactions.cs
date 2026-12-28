@@ -251,6 +251,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) MayBeAuthorized(EVSE, IdToken, GroupIdToken = null)
+
+        /// <summary>
+        /// Whether somebody could be authorized at the given EVSE now: nobody else is, and no
+        /// cable of somebody else is still locked.
+        /// </summary>
+        internal Boolean MayBeAuthorized(ChargingStationEVSE  EVSE,
+                                         IdToken              IdToken,
+                                         IdToken?             GroupIdToken   = null)
+        {
+
+            var at = At(EVSE);
+
+            lock (at)
+                return at.Machine.Authorization != AuthorizationStates.Authorized &&
+                      (at.HeldFor is null || IsHeldFor(EVSE, IdToken, GroupIdToken));
+
+        }
+
+        #endregion
+
         #region (internal) Authorize(EVSE, IdToken, GroupIdToken = null, RemoteStart = null)
 
         /// <summary>
@@ -321,6 +342,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            IdToken?               IdToken   = null)
 
             => Do(EVSE, machine => machine.StopAuthorized(TriggerReason, StoppedReason, IdToken));
+
+        #endregion
+
+        #region (internal) StopWithTheMasterPass(EVSE, IdToken)
+
+        /// <summary>
+        /// Somebody with a master pass ends the transaction at the given EVSE, if there is one, and
+        /// releases the cable, whoever it belongs to (C16.FR.02, C16.FR.08).
+        /// </summary>
+        internal void StopWithTheMasterPass(ChargingStationEVSE  EVSE,
+                                            IdToken              IdToken)
+
+            => Do(EVSE, machine => {
+
+                   At(EVSE).HeldFor = null;
+
+                   return machine.TransactionId.HasValue
+                              ? machine.StopAuthorized(
+                                    TriggerReason.StopAuthorized,
+                                    StopTransactionReason.MasterPass,
+                                    IdToken
+                                )
+                              : [];
+
+               });
 
         #endregion
 
@@ -832,6 +878,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                       MeterValues:          MeterValuesOf(evse, Step)
 
                                   );
+
+            // C10.FR.05
+            if (response.Result.ResultCode == ResultCode.OK &&
+                Step.IdToken is not null &&
+                response.IdTokenInfo is IdTokenInfo said)
+            {
+                station.Authorization.TheCSMSSaid(Step.IdToken, said);
+            }
 
             if (response.Result.ResultCode != ResultCode.OK)
                 DebugX.Log($"Charging station '{station.Id}': The {Step.EventType} event {Step.SequenceNumber} of transaction '{Step.TransactionId}' is lost: {response.Result.Description}");

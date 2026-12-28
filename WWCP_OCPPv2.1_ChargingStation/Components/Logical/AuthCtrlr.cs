@@ -22,6 +22,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPPv2_1
@@ -78,6 +80,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public Boolean?  OfflineTxForUnknownIdEnabled     { get; set; }
 
+        /// <summary>
+        /// The types of identification tokens the charging station supports.
+        /// </summary>
+        public IEnumerable<IdTokenType>  SupportedIdTokenTypes    { get; }
+
         #endregion
 
         #region Constructor(s)
@@ -94,21 +101,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="DisableRemoteAuthorization">When set to true this instructs the Charging Station to not issue any AuthorizationRequests, but only use Authorization Cache and Local Authorization List to determine validity of idTokens.</param>
         /// <param name="MasterPassGroupId">IdTokens that have this id as groupId belong to the Master Pass Group. Meaning they can stop any ongoing transaction, but cannot start transactions. This can, for example, be used by law enforcement personal to stop any ongoing transaction when an EV has to be towed away.</param>
         /// <param name="OfflineTxForUnknownIdEnabled">If this key exists, the charging station supports Unknown Offline Authorization. If this key reports a value of true, Unknown Offline Authorization is enabled.</param>
+        /// <param name="SupportedIdTokenTypes">The types of identification tokens the charging station supports.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
-        public AuthCtrlr(Boolean      AuthorizeRemoteStart,
-                         Boolean      LocalAuthorizeOffline,
-                         Boolean      LocalPreAuthorize,
+        public AuthCtrlr(Boolean                     AuthorizeRemoteStart,
+                         Boolean                     LocalAuthorizeOffline,
+                         Boolean                     LocalPreAuthorize,
 
-                         Boolean?     Enabled                         = null,
-                         UInt32?      AdditionalInfoItemsPerMessage   = null,
-                         Boolean?     DisableRemoteAuthorization      = null,
-                         String?      MasterPassGroupId               = null,
-                         Boolean?     OfflineTxForUnknownIdEnabled    = null,
+                         Boolean?                    Enabled                         = null,
+                         UInt32?                     AdditionalInfoItemsPerMessage   = null,
+                         Boolean?                    DisableRemoteAuthorization      = null,
+                         String?                     MasterPassGroupId               = null,
+                         Boolean?                    OfflineTxForUnknownIdEnabled    = null,
+                         IEnumerable<IdTokenType>?   SupportedIdTokenTypes           = null,
 
-                         String?      Instance                        = null,
-                         CustomData?  CustomData                      = null)
+                         String?                     Instance                        = null,
+                         CustomData?                 CustomData                      = null)
 
             : base(nameof(AuthCtrlr),
                    Instance,
@@ -126,6 +135,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.DisableRemoteAuthorization     = DisableRemoteAuthorization;
             this.MasterPassGroupId              = MasterPassGroupId;
             this.OfflineTxForUnknownIdEnabled   = OfflineTxForUnknownIdEnabled;
+            this.SupportedIdTokenTypes          = SupportedIdTokenTypes?.Distinct().ToArray() ?? [];
 
 
             #region Enabled
@@ -141,7 +151,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 : null,
 
                     Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
+                                          Mutability:  MutabilityTypes.ReadOnly
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
@@ -157,24 +167,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #region AdditionalInfoItemsPerMessage
 
-            variableConfigs.Add(
-                new VariableConfig(
+            if (this.AdditionalInfoItemsPerMessage.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
 
-                    Name:             "AdditionalInfoItemsPerMessage",
-                    ValueGetter:      () => this.AdditionalInfoItemsPerMessage?.ToString(),
+                        Name:             "AdditionalInfoItemsPerMessage",
+                        ValueGetter:      () => this.AdditionalInfoItemsPerMessage?.ToString(),
 
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
 
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
-                                      ),
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Integer
+                                          ),
 
-                    Description:      I18NString.Create("Maximum number of AdditionalInfo items that can be sent in one message.")
+                        Description:      I18NString.Create("Maximum number of AdditionalInfo items that can be sent in one message.")
 
-                )
-            );
+                    )
+                );
 
             #endregion
 
@@ -187,6 +198,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.AuthorizeRemoteStart
                                                 ? "true"
                                                 : "false",
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.AuthorizeRemoteStart = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -213,6 +226,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? "true"
                                                 : "false",
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.DisableRemoteAuthorization = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -237,6 +252,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.LocalAuthorizeOffline == true
                                                 ? "true"
                                                 : "false",
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.LocalAuthorizeOffline = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -263,6 +280,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? "true"
                                                 : "false",
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.LocalPreAuthorize = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -284,7 +303,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 new VariableConfig(
 
                     Name:             "MasterPassGroupId",
-                    ValueGetter:      () => this.MasterPassGroupId,
+                    ValueGetter:      () => this.MasterPassGroupId ?? "",
+
+                    ValueSetter:      (newValue, oldValue) => {
+
+                                          if (newValue?.Length > 36)
+                                              return ValueSetterResponse.Rejected(null, "TooLargeElement", "A MasterPassGroupId has at most 36 characters!");
+
+                                          this.MasterPassGroupId = newValue;
+
+                                          return ValueSetterResponse.Accepted(newValue);
+
+                                      },
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -308,9 +338,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 new VariableConfig(
 
                     Name:             "OfflineTxForUnknownIdEnabled",
-                    ValueGetter:      () => this.Enabled == true
+                    ValueGetter:      () => this.OfflineTxForUnknownIdEnabled == true
                                                 ? "true"
                                                 : "false",
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.OfflineTxForUnknownIdEnabled = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -324,6 +356,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 )
             );
+
+            #endregion
+
+            #region SupportedIdTokenTypes
+
+            if (this.SupportedIdTokenTypes.Any())
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "SupportedIdTokenTypes",
+                        ValueGetter:      () => String.Join(",", this.SupportedIdTokenTypes),
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.MemberList,
+                                              ValuesList:  this.SupportedIdTokenTypes.Select(idTokenType => idTokenType.ToString())
+                                          ),
+
+                        Description:      I18NString.Create("The types of identification tokens the charging station supports.")
+
+                    )
+                );
 
             #endregion
 

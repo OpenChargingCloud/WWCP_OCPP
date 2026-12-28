@@ -144,7 +144,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         /// <remarks>
         /// The TxCtrlr of this node would say nothing about the transactions of its owner, and
-        /// is taken away with this.
+        /// is taken away with this. So are its authorization cache, its local authorization list
+        /// and their components, as nobody is authorized by them any more.
         /// </remarks>
         public Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>>?  OnRequestStartTransactionByOwner
         {
@@ -161,6 +162,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 else if (value is null && !isThere)
                     AddComponent(Transactions.Settings);
+
+                if (value is not null)
+                    Authorization.RemoveComponents();
+                else
+                    Authorization.AddComponents();
 
             }
         }
@@ -319,22 +325,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
-        #region Simulator / Transactions / (internal) IsAccepted
+        #region Simulator / Transactions / Availability / Authorization / (internal) IsAccepted
 
         /// <summary>
         /// The hardware of this node: cables, EVs, identification tokens and the power switch.
         /// </summary>
-        public ChargingStationSimulator     Simulator       { get; }
+        public ChargingStationSimulator      Simulator        { get; }
 
         /// <summary>
         /// The transactions of this node, where its owner does not start them.
         /// </summary>
-        public ChargingStationTransactions  Transactions    { get; }
+        public ChargingStationTransactions   Transactions     { get; }
 
         /// <summary>
         /// What of this node is in service.
         /// </summary>
-        public ChargingStationAvailability  Availability    { get; }
+        public ChargingStationAvailability   Availability     { get; }
+
+        /// <summary>
+        /// Who may charge at this node: its authorization cache and its local authorization list.
+        /// </summary>
+        public ChargingStationAuthorization  Authorization    { get; }
 
         /// <summary>
         /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
@@ -690,11 +701,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         {
 
-            this.Simulator     = new ChargingStationSimulator(this);
-            this.Transactions  = new ChargingStationTransactions(this);
-            this.Availability  = new ChargingStationAvailability(this);
+            this.Simulator      = new ChargingStationSimulator    (this);
+            this.Transactions   = new ChargingStationTransactions (this);
+            this.Availability   = new ChargingStationAvailability (this);
+            this.Authorization  = new ChargingStationAuthorization(this);
 
             AddComponent(Transactions.Settings);
+            Authorization.AddComponents();
 
             #region The policy table (white paper "Signed OCPP Messages and Signer Roles", chapter 5)
 
@@ -1363,12 +1376,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (request.EVSEId.HasValue &&
                     evses.TryGetValue(request.EVSEId.Value, out var evse) &&
                     Availability.MayBeUsed(evse)                          &&
+                   !Authorization.IsMasterPass(request.GroupIdToken)      &&
                    (ReservationOf(evse.Id) is not Reservation reservation ||
                     reservation.Admits(request.IdToken)                  ||
                    (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))))
                 {
 
                     var wasReserved = evse.IsReserved;
+
+                    // The CSMS has not made sure of who this is, and wants the station to do so (F01.FR.01).
+                    if (Authorization.Settings.AuthorizeRemoteStart         &&
+                        request.IdToken.Type != IdTokenType.Central         &&
+                        request.IdToken.Type != IdTokenType.NoAuthorization &&
+                        Transactions.MayBeAuthorized(evse, request.IdToken, request.GroupIdToken))
+                    {
+
+                        AfterTheResponse(request, () => Simulator.StartRemotely(evse, request));
+
+                        return new RequestStartTransactionResponse(
+                                   Request:         request,
+                                   Status:          RequestStartStopStatus.Accepted,
+                                   TransactionId:   evse.IsCharging
+                                                        ? evse.TransactionId
+                                                        : null
+                               );
+
+                    }
 
                     if (Transactions.Authorize(evse, request.IdToken, request.GroupIdToken, request))
                     {
@@ -3386,12 +3419,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming GetLocalListVersion request!");
 
-                // none
-
                 return Task.FromResult(
                            new GetLocalListVersionResponse(
                                Request:         request,
-                               VersionNumber:   0,
+                               VersionNumber:   Authorization.VersionOfTheLocalList,
                                CustomData:      null
                            )
                        );
@@ -3410,14 +3441,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming SendLocalList request: '{request.UpdateType.AsText()}' version '{request.VersionNumber}'!");
 
-                // VersionNumber
-                // UpdateType
-                // LocalAuthorizationList
+                var (status, statusInfo) = Authorization.UpdateTheLocalList(request);
 
                 return Task.FromResult(
                            new SendLocalListResponse(
                                Request:      request,
-                               Status:       SendLocalListStatus.Accepted,
+                               Status:       status,
+                               StatusInfo:   statusInfo,
                                CustomData:   null
                            )
                        );
@@ -3436,14 +3466,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming ClearCache request!");
 
-                // none
-
-                // This node keeps no authorization cache, and so has none it could
-                // clear (C11.FR.04).
+                // Without an authorization cache there is none it could clear (C11.FR.04).
                 return Task.FromResult(
                            new ClearCacheResponse(
                                Request:      request,
-                               Status:       ClearCacheStatus.Rejected,
+                               Status:       Authorization.ClearCache()
+                                                 ? ClearCacheStatus.Accepted
+                                                 : ClearCacheStatus.Rejected,
                                CustomData:   null
                            )
                        );

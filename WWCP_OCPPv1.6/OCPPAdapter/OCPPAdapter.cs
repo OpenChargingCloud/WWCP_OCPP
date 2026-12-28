@@ -1528,6 +1528,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         #endregion
 
+        #region IsConnectedTo(Destination)
+
+        /// <summary>
+        /// Whether there is a connection a request to the given destination would go over now:
+        /// without one, this node is offline.
+        /// </summary>
+        /// <param name="Destination">Where the request would go.</param>
+        public Boolean IsConnectedTo(SourceRouting Destination)
+
+            => WayTo(Destination, NetworkPath.From(NetworkingNode.Id)).Connection is not null;
+
+        #endregion
+
         #region (private) WayTo(Destination, NetworkPath)
 
         /// <summary>

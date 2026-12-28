@@ -17,11 +17,11 @@
 
 #region Usings
 
-using System.Globalization;
-
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.WWCP;
+
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
 
 #endregion
 
@@ -771,55 +771,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// Called when the CSMS has set another heartbeat interval.
         /// </summary>
         public event Action<TimeSpan>? OnHeartbeatIntervalSet;
-
-
-        #region (private static) SetInteger / SetSeconds / SetBoolean (NewValue, ..., Set)
-
-        private static ValueSetterResponse SetInteger(String?        NewValue,
-                                                      Int64          Min,
-                                                      Int64          Max,
-                                                      Action<Int64>  Set)
-        {
-
-            if (!Int64.TryParse(NewValue, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
-                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is not an integer!");
-
-            if (value < Min || value > Max)
-                return ValueSetterResponse.Rejected(null, "ValueOutOfRange", $"The value must be between {Min} and {Max}!");
-
-            Set(value);
-
-            return ValueSetterResponse.Accepted(value.ToString(CultureInfo.InvariantCulture));
-
-        }
-
-        // A timer waits for Int32.MaxValue milliseconds at most.
-        private static ValueSetterResponse SetSeconds(String?           NewValue,
-                                                      Int64             Min,
-                                                      Action<TimeSpan>  Set)
-
-            => SetInteger(
-                   NewValue,
-                   Min,
-                   Int32.MaxValue / 1000,
-                   value => Set(TimeSpan.FromSeconds(value))
-               );
-
-        private static ValueSetterResponse SetBoolean(String?          NewValue,
-                                                      Action<Boolean>  Set)
-        {
-
-            if (NewValue is not ("true" or "false"))
-                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is neither 'true' nor 'false'!");
-
-            Set(NewValue == "true");
-
-            return ValueSetterResponse.Accepted(NewValue);
-
-        }
-
-        #endregion
-
 
     }
 

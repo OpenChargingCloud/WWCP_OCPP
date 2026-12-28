@@ -66,7 +66,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// list in the charge point.
         /// </summary>
         [Mandatory]
-        public UInt64         ListVersion    { get; }
+        public Int64          ListVersion    { get; }
 
         #endregion
 
@@ -92,7 +92,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <param name="SerializationFormat">The optional serialization format for this response.</param>
         /// <param name="CancellationToken">An optional token to cancel this request.</param>
         public GetLocalListVersionResponse(GetLocalListVersionRequest  Request,
-                                           UInt64                      ListVersion,
+                                           Int64                       ListVersion,
 
                                            Result?                     Result                = null,
                                            DateTimeOffset?             ResponseTimestamp     = null,
@@ -277,7 +277,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                                   Request,
 
                                                   XML.MapValueOrFail(OCPPNS.OCPPv1_6_CP + "listVersion",
-                                                                     UInt64.Parse)
+                                                                     Int64.Parse)
 
                                               );
 
@@ -332,7 +332,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 if (!JSON.ParseMandatory("listVersion",
                                          "availability status",
-                                         out UInt64 ListVersion,
+                                         out Int64 ListVersion,
                                          out ErrorResponse))
                 {
                     return false;
@@ -490,7 +490,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     return false;
                 }
 
-                if (!CBOR.ParseMandatoryUInt64("listVersion",
+                if (!CBOR.ParseMandatoryInt64("listVersion",
                                        "availability status",
                                        out var ListVersion,
                                        out ErrorResponse))
@@ -566,7 +566,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         {
 
             var cbor = OCPPCBORExtensions.Map(
-                           ("listVersion",               CBORValue.FromUInt64(ListVersion)),
+                           ("listVersion",               CBORValue.FromInt64(ListVersion)),
                            ("signatures",                OCPPCBORExtensions.Array(Signatures, s => s.ToCBOR())),
                            ("customData",                CustomData?.ToCBOR())
                        );

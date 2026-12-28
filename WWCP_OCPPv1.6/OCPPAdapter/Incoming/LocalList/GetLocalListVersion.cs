@@ -149,6 +149,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnGetLocalListVersionDelegate?                 OnGetLocalListVersion;
 
+        /// <summary>
+        /// Who answers a GetLocalListVersion request as long as nobody listens to OnGetLocalListVersion.
+        /// </summary>
+        public OnGetLocalListVersionDelegate?  OnGetLocalListVersionByDefault  { get; set; }
 
         public async Task<OCPP_Response>
 
@@ -221,7 +225,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnGetLocalListVersion,
+                                           OnGetLocalListVersion ?? OnGetLocalListVersionByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

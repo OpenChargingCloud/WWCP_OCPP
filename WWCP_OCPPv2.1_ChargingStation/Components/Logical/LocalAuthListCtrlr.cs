@@ -22,6 +22,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPPv2_1
@@ -44,7 +46,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// Amount of IdTokens currently in the Local Authorization List.
         /// The maxLimit of this variable SHALL be provided to report the maximum number of IdTokens that can be stored in the Local Authorization List.
         /// </summary>
-        public UInt32?   Entries                 { get; set; }
+        public UInt32?   Entries                 { get => CountEntries?.Invoke() ?? field; set; }
 
         /// <summary>
         /// If this variable exists and reports a value of true, Local Authorization List is supported.
@@ -72,6 +74,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public Boolean?  DisablePostAuthorize    { get; set; }
 
+        /// <summary>
+        /// When set to true, an identification token whose cacheExpiryDateTime has passed is not authorized by the local authorization list.
+        /// </summary>
+        public Boolean?  SupportsExpiryDateTime  { get; }
+
+        /// <summary>
+        /// How many identification tokens are in the local authorization list now.
+        /// </summary>
+        public Func<UInt32>?  CountEntries       { get; }
+
+        /// <summary>
+        /// How many identification tokens the local authorization list has room for.
+        /// </summary>
+        public UInt32    MaxEntries              { get; }
+
         #endregion
 
         #region Constructor(s)
@@ -86,19 +103,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="BytesPerMessage">Message Size (in bytes) - puts a constraint on SendLocalListRequest message size.</param>
         /// <param name="Storage">Indicates the number of bytes currently used by the Local Authorization List. MaxLimit indicates the maximum number of bytes that can be used by the Local Authorization List.</param>
         /// <param name="DisablePostAuthorize">When set to true this variable disables the behavior to request authorization for an idToken that is stored in the local authorization list with a status other than Accepted, as stated in C14.FR.03.</param>
+        /// <param name="SupportsExpiryDateTime">When set to true, an identification token whose cacheExpiryDateTime has passed is not authorized by the local authorization list.</param>
+        /// <param name="CountEntries">How many identification tokens are in the local authorization list now, where this is not given with Entries.</param>
+        /// <param name="MaxEntries">How many identification tokens the local authorization list has room for.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
-        public LocalAuthListCtrlr(Boolean?     Enabled                = null,
-                                  UInt32?      Entries                = null,
-                                  Boolean?     Available              = null,
-                                  UInt32?      ItemsPerMessage        = null,
-                                  UInt32?      BytesPerMessage        = null,
-                                  UInt32?      Storage                = null,
-                                  Boolean?     DisablePostAuthorize   = null,
+        public LocalAuthListCtrlr(Boolean?       Enabled                  = null,
+                                  UInt32?        Entries                  = null,
+                                  Boolean?       Available                = null,
+                                  UInt32?        ItemsPerMessage          = null,
+                                  UInt32?        BytesPerMessage          = null,
+                                  UInt32?        Storage                  = null,
+                                  Boolean?       DisablePostAuthorize     = null,
+                                  Boolean?       SupportsExpiryDateTime   = null,
+                                  Func<UInt32>?  CountEntries             = null,
+                                  UInt32         MaxEntries               = 1000,
 
-                                  String?      Instance               = null,
-                                  CustomData?  CustomData             = null)
+                                  String?        Instance                 = null,
+                                  CustomData?    CustomData               = null)
 
             : base(nameof(LocalAuthListCtrlr),
                    Instance,
@@ -107,13 +130,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
-            this.Enabled               = Enabled;
-            this.Entries               = Entries;
-            this.Available             = Available;
-            this.ItemsPerMessage       = ItemsPerMessage;
-            this.BytesPerMessage       = BytesPerMessage;
-            this.Storage               = Storage;
-            this.DisablePostAuthorize  = DisablePostAuthorize;
+            this.CountEntries            = CountEntries;
+            this.MaxEntries              = MaxEntries;
+            this.Enabled                 = Enabled;
+            this.Entries                 = Entries;
+            this.Available               = Available;
+            this.ItemsPerMessage         = ItemsPerMessage;
+            this.BytesPerMessage         = BytesPerMessage;
+            this.Storage                 = Storage;
+            this.DisablePostAuthorize    = DisablePostAuthorize;
+            this.SupportsExpiryDateTime  = SupportsExpiryDateTime;
 
 
             #region Enabled
@@ -127,6 +153,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.Enabled = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -160,7 +188,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.Integer,
-                                          MaxLimit:    1000 // Not specified by OCPP!
+                                          MaxLimit:    MaxEntries
                                       ),
 
                     Description:      I18NString.Create(
@@ -249,28 +277,55 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #region Storage
 
-            variableConfigs.Add(
-                new VariableConfig(
+            if (this.Storage.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
 
-                    Name:             "Storage",
-                    ValueGetter:      () => this.Storage?.ToString(),
+                        Name:             "Storage",
+                        ValueGetter:      () => this.Storage?.ToString(),
 
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
 
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer,
-                                          MaxLimit:    9999 // Not specified by OCPP!
-                                      ),
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Integer,
+                                              MaxLimit:    9999 // Not specified by OCPP!
+                                          ),
 
-                    Description:      I18NString.Create(
-                                          "Indicates the number of bytes currently used by the Local Authorization List. " +
-                                          "MaxLimit indicates the maximum number of bytes that can be used by the Local Authorization List."
-                                      )
+                        Description:      I18NString.Create(
+                                              "Indicates the number of bytes currently used by the Local Authorization List. " +
+                                              "MaxLimit indicates the maximum number of bytes that can be used by the Local Authorization List."
+                                          )
 
-                )
-            );
+                    )
+                );
+
+            #endregion
+
+            #region SupportsExpiryDateTime
+
+            if (this.SupportsExpiryDateTime.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "SupportsExpiryDateTime",
+                        ValueGetter:      () => this.SupportsExpiryDateTime.Value
+                                                    ? "true"
+                                                    : "false",
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Boolean
+                                          ),
+
+                        Description:      I18NString.Create("When set to true Charging Station will disregard idTokens for authorization as if not present in the Local Authorization List when current date/time is past the value of cacheExpiryDateTime.")
+
+                    )
+                );
 
             #endregion
 
@@ -285,6 +340,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.DisablePostAuthorize = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

@@ -25,6 +25,8 @@ using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPPv2_1
@@ -363,7 +365,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #endregion
 
 
-        #region (private static) SetInteger / SetBoolean / SetPoints (NewValue, ..., Set)
+        #region (private static) SetInteger / SetPoints (NewValue, ..., Set)
 
         private static ValueSetterResponse SetInteger(String?        NewValue,
                                                       Int32          Min,
@@ -379,20 +381,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             Set(value);
 
             return ValueSetterResponse.Accepted(value.ToString(CultureInfo.InvariantCulture));
-
-        }
-
-
-        private static ValueSetterResponse SetBoolean(String?          NewValue,
-                                                      Action<Boolean>  Set)
-        {
-
-            if (NewValue is not ("true" or "false"))
-                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is neither 'true' nor 'false'!");
-
-            Set(NewValue == "true");
-
-            return ValueSetterResponse.Accepted(NewValue);
 
         }
 

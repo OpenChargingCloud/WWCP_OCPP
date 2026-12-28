@@ -22,6 +22,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPPv2_1
@@ -67,7 +69,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public Boolean?                      DisablePostAuthorize    { get; set; }
 
+        /// <summary>
+        /// How many identification tokens are in the authorization cache now.
+        /// </summary>
+        public Func<UInt32>?                 CountEntries            { get; }
+
+        /// <summary>
+        /// The policies that can be chosen: there is no custom one.
+        /// </summary>
+        public static readonly CacheEntryReplacementPolicy[] Policies  = [
+                                                                             CacheEntryReplacementPolicy.LRU,
+                                                                             CacheEntryReplacementPolicy.LFU,
+                                                                             CacheEntryReplacementPolicy.FIFO
+                                                                         ];
+
         #endregion
+
+        /// <summary>
+        /// Called when the CSMS has switched the authorization cache on or off.
+        /// </summary>
+        public event Action<Boolean>? OnEnabledSet;
+
 
         #region Constructor(s)
 
@@ -80,6 +102,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="Storage">Indicates the number of bytes currently used by the authorization cache. MaxLimit indicates the maximum number of bytes that can be used by the authorization cache.</param>
         /// <param name="Policy">Cache Entry Replacement Policy: least recently used, least frequently used, first in first out, other custom mechanism.</param>
         /// <param name="DisablePostAuthorize">When set to true this variable disables the behavior to request authorization for an idToken that is stored in the cache with a status other than accepted, as stated in C10.FR.03 and C12.FR.05.</param>
+        /// <param name="CountEntries">How many identification tokens are in the authorization cache now.</param>
+        /// <param name="MaxEntries">How many identification tokens the authorization cache has room for.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
@@ -89,6 +113,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                               UInt32?                       Storage                = null,
                               CacheEntryReplacementPolicy?  Policy                 = null,
                               Boolean?                      DisablePostAuthorize   = null,
+                              Func<UInt32>?                 CountEntries           = null,
+                              UInt32?                       MaxEntries             = null,
 
                               String?                       Instance               = null,
                               CustomData?                   CustomData             = null)
@@ -106,6 +132,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.Storage               = Storage;
             this.Policy                = Policy;
             this.DisablePostAuthorize  = DisablePostAuthorize;
+            this.CountEntries          = CountEntries;
 
 
             #region Available
@@ -122,7 +149,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Instance:         null,
 
                     Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
+                                          Mutability:  MutabilityTypes.ReadOnly
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
@@ -149,6 +176,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 : null,
                     Instance:         null,
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => {
+                                                                                       this.Enabled = value;
+                                                                                       OnEnabledSet?.Invoke(value);
+                                                                                   }),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -164,6 +196,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
+            #region Entries
+
+            if (this.CountEntries is not null)
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "Entries",
+                        ValueGetter:      () => this.CountEntries().ToString(),
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Integer,
+                                              MaxLimit:    MaxEntries
+                                          ),
+
+                        Description:      I18NString.Create("Amount of IdTokens currently in the Authorization Cache. Optionally, a value for maxLimit may be supplied to provide maximum capacity of the cache.")
+
+                    )
+                );
+
+            #endregion
+
             #region LifeTime
 
             variableConfigs.Add(
@@ -174,6 +231,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? ((UInt32) Math.Round(this.LifeTime.Value.TotalSeconds)).ToString()
                                                 : null,
                     Instance:         null,
+
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 1, value => this.LifeTime = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -193,25 +252,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #region Storage
 
-            variableConfigs.Add(
-                new VariableConfig(
+            if (this.Storage.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
 
-                    Name:             "Storage",
-                    ValueGetter:      () => this.Storage?.ToString(),
-                    Instance:         null,
+                        Name:             "Storage",
+                        ValueGetter:      () => this.Storage?.ToString(),
+                        Instance:         null,
 
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadOnly
+                                          ),
 
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
-                                      ),
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Integer
+                                          ),
 
-                    Description:      I18NString.Create("Indicates the number of bytes currently used by the authorization cache. MaxLimit indicates the maximum number of bytes that can be used by the authorization cache.")
+                        Description:      I18NString.Create("Indicates the number of bytes currently used by the authorization cache. MaxLimit indicates the maximum number of bytes that can be used by the authorization cache.")
 
-                )
-            );
+                    )
+                );
 
             #endregion
 
@@ -224,12 +284,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.Policy?.ToString(),
                     Instance:         null,
 
+                    ValueSetter:      (newValue, oldValue) => {
+
+                                          if (Policies.FirstOrDefault(policy => policy.ToString() == newValue) is not { IsNotNullOrEmpty: true } known)
+                                              return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is not one of {String.Join(", ", Policies)}!");
+
+                                          this.Policy = known;
+
+                                          return ValueSetterResponse.Accepted(newValue);
+
+                                      },
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.OptionList
+                                          DataType:    DataTypes.OptionList,
+                                          ValuesList:  Policies.Select(policy => policy.ToString())
                                       ),
 
                     Description:      I18NString.Create("Cache Entry Replacement Policy: least recently used, least frequently used, first in first out, other custom mechanism.")
@@ -251,6 +323,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
                     Instance:         null,
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.DisablePostAuthorize = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

@@ -303,15 +303,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
-        #region (internal) StopWith(Connector, IdTag)
+        #region (internal) StopWith(Connector, IdTag, KnownParentIdTag = null)
 
         /// <summary>
         /// Whoever is authorized presents the same identification tag again: the charging stops,
-        /// or does not begin (4.9, B1), and nobody has to be asked (4.1).
+        /// or does not begin (4.9, B1), and nobody has to be asked (4.1). The same is true for
+        /// whoever the charge point knows to be of the same group.
         /// </summary>
         /// <returns>False, where it is another identification tag, or nobody is authorized.</returns>
         internal async Task<Boolean> StopWith(ChargePointConnector  Connector,
-                                              IdToken               IdTag)
+                                              IdToken               IdTag,
+                                              IdToken?              KnownParentIdTag   = null)
         {
 
             var at      = At(Connector);
@@ -319,13 +321,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             Do(at, () => {
 
-                isSame = Connector.AuthorizedIdTag == IdTag;
+                isSame = Connector.AuthorizedIdTag == IdTag ||
+                        (Connector.AuthorizedIdTag.HasValue && KnownParentIdTag.HasValue && at.ParentIdTag == KnownParentIdTag);
 
                 if (isSame)
                     End(at, Reasons.Local, IdTag);
 
                 else
-                    isSame = Release(at, IdTag, null);
+                    isSame = Release(at, IdTag, KnownParentIdTag);
 
             });
 
@@ -416,15 +419,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (AuthorizeRemoteTxRequests)
             {
 
-                var response = await chargePoint.Authorize(IdTag: RemoteStart.IdTag);
-
-                if (response.Result.ResultCode != ResultCode.OK ||
-                    response.IdTagInfo.Status  != AuthorizationStatus.Accepted)
+                // As if somebody was there: the list and the cache come first (5.11).
+                if (await chargePoint.Authorization.Authorize(RemoteStart.IdTag) is not IdTagInfo idTagInfo ||
+                    idTagInfo.Status != AuthorizationStatus.Accepted)
                 {
                     return;
                 }
 
-                parentIdTag = response.IdTagInfo.ParentIdTag;
+                parentIdTag = idTagInfo.ParentIdTag;
 
             }
 
@@ -876,6 +878,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 });
 
+                await chargePoint.Authorization.TheCentralSystemSaid(IdTag, response.IdTagInfo);
+
             });
 
         }
@@ -936,6 +940,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 if (response.Result.ResultCode != ResultCode.OK)
                     DebugX.Log($"Charge point '{chargePoint.Id}': The end of transaction '{transactionId}' is lost: {response.Result.Description}");
+
+                else if (IdTag is IdToken whoStoppedIt && response.IdTagInfo is IdTagInfo idTagInfo)
+                    await chargePoint.Authorization.TheCentralSystemSaid(whoStoppedIt, idTagInfo);
 
             });
 
