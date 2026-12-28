@@ -149,6 +149,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnSendLocalListDelegate?                 OnSendLocalList;
 
+        /// <summary>
+        /// Who answers a SendLocalList request as long as nobody listens to OnSendLocalList.
+        /// </summary>
+        public OnSendLocalListDelegate?  OnSendLocalListByDefault  { get; set; }
 
         public async Task<OCPP_Response>
 
@@ -223,7 +227,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnSendLocalList,
+                                           OnSendLocalList ?? OnSendLocalListByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

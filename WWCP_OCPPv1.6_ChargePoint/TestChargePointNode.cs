@@ -997,8 +997,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             foreach (var configurationKey in ConfigurationKeys ?? [])
                 this.Configuration.TryAdd(configurationKey.Key, configurationKey.Value);
 
-            this.Transactions  = new ChargePointTransactions(this);
-            this.Simulator     = new ChargePointSimulator   (this);
+            this.Transactions   = new ChargePointTransactions (this);
+            this.Authorization  = new ChargePointAuthorization(this);
+            this.Simulator      = new ChargePointSimulator    (this);
 
             WireEvents();
 
@@ -1054,7 +1055,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
-        #region Availability / Simulator / Transactions / (internal) IsAccepted / ValueOf(Key)
+        #region Availability / Simulator / Transactions / Authorization / (internal) IsAccepted / ValueOf(Key)
 
         /// <summary>
         /// Whether the charge point itself, connector 0, is in service. Its connectors have an
@@ -1071,6 +1072,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// The transactions of this node, where no owner has them.
         /// </summary>
         public ChargePointTransactions Transactions { get; }
+
+        /// <summary>
+        /// Who may charge at this node: its authorization cache and its local authorization list.
+        /// </summary>
+        public ChargePointAuthorization Authorization { get; }
 
         /// <summary>
         /// Whether the central system has accepted this node, or was never asked to: only then it
@@ -1861,6 +1867,62 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                        cancellationToken)
 
                 => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnClearCache / OnSendLocalList / OnGetLocalListVersion
+
+            // Whoever has a cache or a list of its own listens to these, and is asked instead.
+            OCPP.IN.OnClearCacheByDefault = (timestamp,
+                                             sender,
+                                             connection,
+                                             request,
+                                             cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming ClearCache request.");
+
+                return Task.FromResult(
+                           new ClearCacheResponse(
+                               request,
+                               Authorization.ClearCache()
+                           )
+                       );
+
+            };
+
+            OCPP.IN.OnSendLocalListByDefault = (timestamp,
+                                                sender,
+                                                connection,
+                                                request,
+                                                cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming SendLocalList request: '{request.UpdateType}' version '{request.ListVersion}'.");
+
+                return Task.FromResult(
+                           new SendLocalListResponse(
+                               request,
+                               Authorization.UpdateTheLocalList(request)
+                           )
+                       );
+
+            };
+
+            OCPP.IN.OnGetLocalListVersionByDefault = (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming GetLocalListVersion request.");
+
+                return Task.FromResult(
+                           new GetLocalListVersionResponse(
+                               request,
+                               Authorization.VersionOfTheLocalList
+                           )
+                       );
+
+            };
 
             #endregion
 

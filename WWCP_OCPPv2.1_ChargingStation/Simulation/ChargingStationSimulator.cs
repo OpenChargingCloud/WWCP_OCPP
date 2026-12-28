@@ -262,15 +262,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return null;
             }
 
-            // Whoever began ends it, and nobody has to be asked about that (E07.FR.01, C01.FR.03).
-            if (station.Transactions.MayStop(evse, IdToken))
+            // Whoever began ends it, and so does whoever is known to be of the same group: nobody
+            // has to be asked about that (E07.FR.01, C01.FR.03, C09.FR.07).
+            var knownGroup = station.Authorization.KnownGroupOf(IdToken);
+
+            if (station.Transactions.MayStop(evse, IdToken, knownGroup))
             {
                 await Stop(evse, IdToken);
                 return AuthorizationStatus.Accepted;
             }
 
             // Whoever left a cable behind gets it (E09.FR.03).
-            if (station.Transactions.Release(evse, IdToken))
+            if (station.Transactions.Release(evse, IdToken, knownGroup))
             {
                 await station.Transactions.Send(evse);
                 return AuthorizationStatus.Accepted;
@@ -280,18 +283,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (!station.IsAccepted || !station.Availability.MayBeUsed(evse))
                 return null;
 
-            var response = await station.Authorize(
-                                     IdToken:            IdToken,
-                                     CancellationToken:  CancellationToken
-                                 );
+            var idTokenInfo   = await station.Authorization.Authorize(IdToken, CancellationToken);
 
-            if (response.Result.ResultCode != ResultCode.OK)
+            if (idTokenInfo is null)
                 return null;
 
-            var groupIdToken = response.IdTokenInfo.GroupIdToken;
+            var groupIdToken  = idTokenInfo.GroupIdToken;
 
-            if (response.IdTokenInfo.Status == AuthorizationStatus.Accepted)
+            if (idTokenInfo.Status == AuthorizationStatus.Accepted)
             {
+
+                // It ends everything, and begins nothing (C16.FR.02, C16.FR.03).
+                if (station.Authorization.IsMasterPass(groupIdToken))
+                {
+                    await StopAll(IdToken);
+                    return AuthorizationStatus.Accepted;
+                }
 
                 // C09.FR.03
                 if (station.Transactions.MayStop(evse, IdToken, groupIdToken))
@@ -304,6 +311,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 else if (!station.Availability.MayBeUsed(evse))
                     return null;
 
+                // C01.FR.21
+                else if (!IsValidAt(idTokenInfo, EVSEId))
+                    return AuthorizationStatus.NotAtThisLocation;
+
                 // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
                 else if (station.ReservationOf(EVSEId) is not Reservation reservation ||
                          reservation.Admits(IdToken)                                  ||
@@ -315,7 +326,46 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
-            return response.IdTokenInfo.Status;
+            return idTokenInfo.Status;
+
+        }
+
+
+        /// <summary>
+        /// Without any EVSE, somebody may charge at all of them.
+        /// </summary>
+        private static Boolean IsValidAt(IdTokenInfo  IdTokenInfo,
+                                         EVSE_Id      EVSEId)
+
+            => !IdTokenInfo.ValidEVSEIds.Any() ||
+                IdTokenInfo.ValidEVSEIds.Contains(EVSEId);
+
+        #endregion
+
+        #region (internal) StartRemotely(EVSE, Request)
+
+        /// <summary>
+        /// The CSMS wants somebody to charge, but the station has to find out first whether this
+        /// somebody may (F01.FR.01, F02.FR.09).
+        /// </summary>
+        internal async Task StartRemotely(ChargingStationEVSE                  EVSE,
+                                          CSMS.RequestStartTransactionRequest  Request)
+        {
+
+            var idTokenInfo   = await station.Authorization.Authorize(Request.IdToken);
+            var groupIdToken  = Request.GroupIdToken ?? idTokenInfo?.GroupIdToken;
+
+            if (idTokenInfo?.Status != AuthorizationStatus.Accepted     ||
+                station.Authorization.IsMasterPass(groupIdToken)             ||
+                station.Authorization.IsMasterPass(idTokenInfo.GroupIdToken) ||
+               !IsValidAt(idTokenInfo, EVSE.Id)                              ||
+               !station.Availability.MayBeUsed(EVSE))
+            {
+                return;
+            }
+
+            await TellWhatChanged(EVSE, () => station.Transactions.Authorize(EVSE, Request.IdToken, groupIdToken, Request));
+            await station.Transactions.Send(EVSE);
 
         }
 
@@ -341,6 +391,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                   );
 
             await station.Transactions.Send(EVSE);
+
+        }
+
+        #endregion
+
+        #region (private) StopAll(IdToken)
+
+        /// <summary>
+        /// Somebody with a master pass is there: every transaction ends, and every cable is
+        /// released (C16.FR.02).
+        /// </summary>
+        private async Task StopAll(IdToken IdToken)
+        {
+
+            foreach (var evse in station.EVSEs)
+                await TellWhatChanged(evse, () => station.Transactions.StopWithTheMasterPass(evse, IdToken));
+
+            foreach (var evse in station.EVSEs)
+                await station.Transactions.Send(evse);
 
         }
 

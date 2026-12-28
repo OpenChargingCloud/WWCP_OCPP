@@ -249,8 +249,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             var connector = chargePoint.Connectors.First(connector => connector.Id == ConnectorId);
 
-            // Whoever began ends it, and nobody has to be asked about that (OCPP 1.6, 4.1).
-            if (await chargePoint.Transactions.StopWith(connector, IdTag))
+            // Whoever began ends it, and so does whoever is known to be of the same group: nobody
+            // has to be asked about that (OCPP 1.6, 4.1).
+            if (await chargePoint.Transactions.StopWith(connector, IdTag, chargePoint.Authorization.KnownParentOf(IdTag)))
                 return AuthorizationStatus.Accepted;
 
             // Nobody can charge at a connector that is out of service.
@@ -260,18 +261,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 return null;
             }
 
-            var response = await chargePoint.Authorize(
-                                     IdTag:              IdTag,
-                                     CancellationToken:  CancellationToken
-                                 );
-
-            if (response.Result.ResultCode != ResultCode.OK)
+            if (await chargePoint.Authorization.Authorize(IdTag, CancellationToken) is not IdTagInfo idTagInfo)
                 return null;
 
-            if (response.IdTagInfo.Status == AuthorizationStatus.Accepted)
-                await chargePoint.Transactions.Authorized(connector, IdTag, response.IdTagInfo.ParentIdTag);
+            if (idTagInfo.Status == AuthorizationStatus.Accepted)
+                await chargePoint.Transactions.Authorized(connector, IdTag, idTagInfo.ParentIdTag);
 
-            return response.IdTagInfo.Status;
+            return idTagInfo.Status;
 
         }
 

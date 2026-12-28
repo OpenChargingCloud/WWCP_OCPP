@@ -149,6 +149,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnClearCacheDelegate?                 OnClearCache;
 
+        /// <summary>
+        /// Who answers a ClearCache request as long as nobody listens to OnClearCache.
+        /// </summary>
+        public OnClearCacheDelegate?  OnClearCacheByDefault  { get; set; }
 
         public async Task<OCPP_Response>
 
@@ -221,7 +225,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnClearCache,
+                                           OnClearCache ?? OnClearCacheByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

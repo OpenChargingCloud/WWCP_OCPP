@@ -237,6 +237,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         public async Task ACacheThatIsNotThere_IsNotCleared()
         {
 
+            // It has one, unless it is switched off.
+            Assert.That((await testCSMS1!.ClearCache(SourceRouting.To(chargingStation1!.Id))).Status,
+                        Is.EqualTo(ClearCacheStatus.Accepted));
+
+            chargingStation1.Authorization.CacheSettings.Enabled = false;
+
             Assert.That((await testCSMS1!.ClearCache(SourceRouting.To(chargingStation1!.Id))).Status,
                         Is.EqualTo(ClearCacheStatus.Rejected));
 

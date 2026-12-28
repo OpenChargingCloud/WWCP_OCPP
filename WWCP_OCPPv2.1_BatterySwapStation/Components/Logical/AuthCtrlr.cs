@@ -308,7 +308,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
                 new VariableConfig(
 
                     Name:             "OfflineTxForUnknownIdEnabled",
-                    ValueGetter:      () => this.Enabled == true
+                    ValueGetter:      () => this.OfflineTxForUnknownIdEnabled == true
                                                 ? "true"
                                                 : "false",
 

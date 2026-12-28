@@ -87,7 +87,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Present an identification token at the given EVSE, and return what the CSMS says
-        /// about it, or null when it was not asked, or did not answer.
+        /// about it, or what the station knows itself, or null when nobody said anything.
         /// </summary>
         Task<AuthorizationStatus?> PresentIdToken(EVSE_Id EVSEId, IdToken IdToken, CancellationToken CancellationToken = default);
 
