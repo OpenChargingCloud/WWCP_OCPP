@@ -399,7 +399,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
 
             String Token(String Secret, Byte[]? Material)
                 => org.GraphDefined.Vanaheimr.Hermod.TOTPGenerator.GenerateTOTP(Secret, TOTPSettings.DefaultValidityTime, TOTPSettings.DefaultLength, TOTPSettings.DefaultAlphabet,
-                                              clock.GetUtcNow(), Material, org.GraphDefined.Vanaheimr.Hermod.TOTPHashAlgorithm.SHA256).Current;
+                                              clock.GetUtcNow(), Material, org.GraphDefined.Vanaheimr.TOTP.TOTPHashAlgorithm.SHA256).Current;
 
             Assert.That(logins.TrySetTOTPBinding(User_Id.Parse("cs001"), true, out var nothingToBind), Is.False, "bound what is not there");
 
