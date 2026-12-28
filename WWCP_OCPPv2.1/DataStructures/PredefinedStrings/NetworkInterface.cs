@@ -241,6 +241,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public static NetworkInterface Wireless3    { get; }
             = Register("Wireless3");
 
+        /// <summary>
+        /// Any interface (OCPP 2.1).
+        /// </summary>
+        public static NetworkInterface Any          { get; }
+            = Register("Any");
+
         #endregion
 
 

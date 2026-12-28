@@ -68,7 +68,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         private   readonly Dictionary<Connector_Id, ChargePointConnector>   connectors      = [];
 
-        protected readonly ConcurrentDictionary<String, ConfigurationData>  Configuration   = [];
+        // The names of configuration keys are case-insensitive.
+        protected readonly ConcurrentDictionary<String, ConfigurationData>  Configuration   = new (StringComparer.OrdinalIgnoreCase);
 
         #endregion
 
@@ -160,6 +161,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             this.LastRegistrationStatus  = null;
             this.DisableSendHeartbeats   = true;
             this.SendHeartbeatsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
+        /// <summary>
+        /// How often to send a heartbeat from now on, where this node sends any.
+        /// </summary>
+        internal void SetHeartbeatInterval(TimeSpan Interval)
+        {
+
+            this.SendHeartbeatsEvery = Interval;
+
+            if (!this.DisableSendHeartbeats)
+                this.SendHeartbeatsTimer.Change(Interval, Interval);
+
         }
 
 
@@ -715,6 +729,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             #endregion
 
+
+            // While it is rejected, it does not respond to its central system either (OCPP 1.6, 4.2).
+            OCPP.IN.StaysSilent = (connection, action) =>
+                LastRegistrationStatus == RegistrationStatus.Rejected && ComesFromItsCSMS(connection);
 
             OCPP.IN.OnBootNotificationResponseReceived += (timestamp, sender, connection, request, response, runtime, ct) => {
 

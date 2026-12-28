@@ -95,6 +95,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         public TxCtrlr  Settings    { get; }
 
+        /// <summary>
+        /// Whether transactions go on after a reset, where the CSMS wants them to.
+        /// </summary>
+        internal Boolean CanBeResumed
+            => Settings.ResumptionTimeout > TimeSpan.Zero;
+
         #endregion
 
         #region Constructor(s)
@@ -128,6 +134,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             => evses.TryGetValue(EVSEId, out var at) &&
                at.Machine.Authorization == AuthorizationStates.Authorized;
+
+        #endregion
+
+        #region (internal) ChargingStateOf(EVSE)
+
+        /// <summary>
+        /// The charging state of an EVSE.
+        /// </summary>
+        internal ChargingStates ChargingStateOf(ChargingStationEVSE EVSE)
+
+            => evses.TryGetValue(EVSE.Id, out var at)
+                   ? at.Machine.ChargingState
+                   : ChargingStates.Idle;
 
         #endregion
 
@@ -189,6 +208,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                    HardwareEvents.IdTokenPresented  => [],
                    HardwareEvents.FaultCleared      => [],
+                   HardwareEvents.EVSEReset         => [],
 
                    HardwareEvents.MeterChanged      => machine.MeterChanged(EVSE.MeterReading?.Value ?? 0),
 
@@ -370,34 +390,99 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (internal) EndAll(TriggerReason, StoppedReason)
+        #region (internal) End(EVSEs, TriggerReason, StoppedReason)
 
         /// <summary>
-        /// End every transaction, and tell the CSMS.
+        /// End the transactions at the given EVSEs, and tell the CSMS.
         /// </summary>
-        internal async Task EndAll(TriggerReason          TriggerReason,
-                                   StopTransactionReason  StoppedReason)
+        internal async Task End(IReadOnlyCollection<ChargingStationEVSE>  EVSEs,
+                                TriggerReason                             TriggerReason,
+                                StopTransactionReason                     StoppedReason)
         {
 
-            foreach (var evse in station.EVSEs)
+            foreach (var evse in EVSEs)
                 Do(evse, machine => machine.TransactionId.HasValue
                                         ? machine.Abort(TriggerReason, StoppedReason)
                                         : []);
 
-            await SendAll();
+            foreach (var evse in EVSEs)
+                await Send(evse);
 
         }
 
         #endregion
 
-        #region (internal) ForgetAuthorizations()
+        #region (internal) Interrupt(EVSEs, UnlockCables) / Resume(EVSEs)
 
         /// <summary>
-        /// Forget who is authorized without a transaction, as a station that boots does.
+        /// A reset interrupts the transactions at the given EVSEs, and does not end them: tell the
+        /// CSMS so (B13.FR.04).
         /// </summary>
-        internal void ForgetAuthorizations()
+        /// <param name="EVSEs">The EVSEs.</param>
+        /// <param name="UnlockCables">Whether the cables are unlocked meanwhile, as they are when the whole station boots (B13.FR.20).</param>
+        internal async Task Interrupt(IEnumerable<ChargingStationEVSE>  EVSEs,
+                                      Boolean                           UnlockCables)
         {
-            foreach (var evse in station.EVSEs)
+
+            foreach (var evse in EVSEs)
+            {
+
+                Do(evse, machine => {
+
+                    if (UnlockCables && machine.TransactionId.HasValue)
+                        foreach (var connector in evse.Connectors)
+                            if (connector.Lock is { Active: true } itsLock)
+                                Move(evse, connector.Id, itsLock, false);
+
+                    return machine.Interrupt();
+
+                });
+
+                await Send(evse);
+
+            }
+
+        }
+
+        /// <summary>
+        /// The transactions a reset interrupted at the given EVSEs go on: tell the CSMS so (B13.FR.30).
+        /// </summary>
+        internal async Task Resume(IEnumerable<ChargingStationEVSE> EVSEs)
+        {
+
+            foreach (var evse in EVSEs)
+            {
+
+                Do(evse, machine => {
+
+                    // B13.FR.22
+                    if (machine.TransactionId.HasValue && machine.Authorization == AuthorizationStates.Authorized)
+                        Lock(evse);
+
+                    return machine.Resume(
+                               Settings.AllowEnergyTransferResumption,
+                               FactsOf(evse)
+                           );
+
+                });
+
+                await Send(evse);
+
+            }
+
+        }
+
+        #endregion
+
+        #region (internal) ForgetAuthorizations(EVSE = null)
+
+        /// <summary>
+        /// Forget who is authorized without a transaction, as a station or an EVSE that boots does.
+        /// </summary>
+        /// <param name="EVSE">The EVSE, or null for all of them.</param>
+        internal void ForgetAuthorizations(ChargingStationEVSE? EVSE = null)
+        {
+            foreach (var evse in EVSE is null ? station.EVSEs : [ EVSE ])
                 Do(evse, machine => machine.TransactionId is null
                                         ? machine.StopAuthorized(TriggerReason.ResetCommand, StopTransactionReason.Reboot)
                                         : []);
@@ -905,7 +990,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (Step.EventType == TransactionEvents.Ended)
             {
                 await station.Availability.TransactionEnded(evse);
-                await station.Simulator.   TransactionEnded();
+                station.Simulator.TransactionEnded(evse);
             }
 
         }

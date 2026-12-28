@@ -185,6 +185,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public Func<IMessageConnection, String, JObject?, String?>?  NotSupportedHere  { get; set; }
 
         /// <summary>
+        /// Asked before all of the gates, with the connection a request came over and its
+        /// action: whether nobody answers it at all, not even that it is not processed. A
+        /// charge point its central system has rejected does so (OCPP 1.6, 4.2).
+        /// </summary>
+        public Func<IMessageConnection, String, Boolean>?  StaysSilent  { get; set; }
+
+        /// <summary>
         /// Asked for every request for this node, with the connection it came
         /// over: what that connection may carry, whoever signed the request -
         /// the permissions of its role, and the requests the rights profile of
@@ -746,7 +753,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'...
 
-                        if (RefusalOf(WebSocketConnection, jsonRequestMessage.Action, jsonRequestMessage.Payload) is { } refusal)
+                        if (StaysSilent?.Invoke(WebSocketConnection, jsonRequestMessage.Action) == true)
+                            DebugX.Log($"Nobody answers a '{jsonRequestMessage.Action}' JSON request message now.");
+
+                        else if (RefusalOf(WebSocketConnection, jsonRequestMessage.Action, jsonRequestMessage.Payload) is { } refusal)
                             await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
                                       new OCPP_JSONRequestErrorMessage(
                                           Now,
@@ -1353,7 +1363,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'
 
-                        if (RefusalOf(WebSocketConnection, binaryRequestMessage.Action, null) is { } refusal)
+                        if (StaysSilent?.Invoke(WebSocketConnection, binaryRequestMessage.Action) == true)
+                            DebugX.Log($"Nobody answers a '{binaryRequestMessage.Action}' binary request message now.");
+
+                        else if (RefusalOf(WebSocketConnection, binaryRequestMessage.Action, null) is { } refusal)
                             await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
                                       new OCPP_JSONRequestErrorMessage(
                                           Now,

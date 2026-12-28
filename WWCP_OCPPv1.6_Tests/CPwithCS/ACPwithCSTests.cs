@@ -184,10 +184,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CPwithCS
 
             centralSystem.AddOrUpdateHTTPBasicAuth(NetworkingNode_Id.Parse("test01"), "1234abcd");
 
-            Assert.That(chargePoint.ChargeBoxSerialNumber, Is.Not.Null);
-
+            // By the name it connects with: one of the tests sends another serial number.
             var addChargeBoxAccessResult = await centralSystem.AddChargeBoxAccess(
-                                                     ChargeBox_Id.Parse(chargePoint.ChargeBoxSerialNumber!),
+                                                     ChargeBox_Id.Parse(chargePoint.Id.ToString()),
                                                      ChargeBoxAccessTypes.Allowed
                                                  );
 

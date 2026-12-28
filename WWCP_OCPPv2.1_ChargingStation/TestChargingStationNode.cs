@@ -145,7 +145,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <remarks>
         /// The TxCtrlr of this node would say nothing about the transactions of its owner, and
         /// is taken away with this. So are its authorization cache, its local authorization list
-        /// and their components, as nobody is authorized by them any more.
+        /// and their components, as nobody is authorized by them any more, and what it says about
+        /// its EVSEs and their connectors: how they stand is for its owner to say then.
         /// </remarks>
         public Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>>?  OnRequestStartTransactionByOwner
         {
@@ -164,9 +165,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     AddComponent(Transactions.Settings);
 
                 if (value is not null)
-                    Authorization.RemoveComponents();
+                {
+                    Authorization. RemoveComponents();
+                    Infrastructure.RemoveComponents();
+                }
                 else
-                    Authorization.AddComponents();
+                {
+                    Authorization. AddComponents();
+                    Infrastructure.AddComponents();
+                }
 
             }
         }
@@ -346,6 +353,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Who may charge at this node: its authorization cache and its local authorization list.
         /// </summary>
         public ChargingStationAuthorization  Authorization    { get; }
+
+        /// <summary>
+        /// What this node says about itself, its EVSEs and their connectors in its device model.
+        /// </summary>
+        public ChargingInfrastructure        Infrastructure   { get; }
 
         /// <summary>
         /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
@@ -705,9 +717,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.Transactions   = new ChargingStationTransactions (this);
             this.Availability   = new ChargingStationAvailability (this);
             this.Authorization  = new ChargingStationAuthorization(this);
+            this.Infrastructure = new ChargingInfrastructure      (this);
 
             AddComponent(Transactions.Settings);
-            Authorization.AddComponents();
+            Authorization. AddComponents();
+            Infrastructure.AddComponents();
+
+            NetworkConfigurations = new NetworkConfigurations(this);
+            NetworkConfigurations.KeepHere();
 
             #region The policy table (white paper "Signed OCPP Messages and Signer Roles", chapter 5)
 
@@ -3054,11 +3071,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (SetNetworkProfileProcessor is OnSetNetworkProfileDelegate processor)
                     return await processor(timestamp, sender, connection, request, ct);
 
-                return new SetNetworkProfileResponse(
-                           Request:      request,
-                           Status:       SetNetworkProfileStatus.Accepted,
-                           CustomData:   null
-                       );
+                return NetworkConfigurations.Set(request);
 
             };
 
@@ -3242,25 +3255,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (Simulator.BootAfterReset)
                 {
 
-                    var (answer, bootReason) = Simulator.AnswerTo(request);
+                    var (answer, reset) = Simulator.AnswerTo(request);
 
-                    if (bootReason is BootReason reason)
-                        AfterTheResponse(request, async () => {
-
-                            await Transactions.EndAll(
-                                      TriggerReason.ResetCommand,
-                                      StopTransactionReason.ImmediateReset
-                                  );
-
-                            await Simulator.Boot(reason);
-
-                        });
+                    if (reset is not null)
+                        AfterTheResponse(request, reset);
 
                     return answer;
 
                 }
 
-                // ResetType
+                // B13.FR.01
+                if (request.ResetType == ResetType.ImmediateAndResume && !Transactions.CanBeResumed)
+                    return new ResetResponse(request, ResetStatus.Rejected);
 
                 ResetResponse? response = null;
 

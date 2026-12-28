@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Collections.Concurrent;
+
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
@@ -51,6 +53,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          TaskCompletionSource?     accepted;
         private          DateTimeOffset            nextBootNotification;
         private          Int32                     resetOnceIdle;
+        private readonly ConcurrentDictionary<EVSE_Id, Boolean>  evsesToReset  = [];
 
         #endregion
 
@@ -61,6 +64,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Reset is answered and nothing follows, as a node cannot know how to connect anew.
         /// </summary>
         public Boolean                         BootAfterReset       { get; set; }
+
+        /// <summary>
+        /// Whether a single EVSE can be reset without the rest of the charging station, where the
+        /// station boots after a Reset at all: its AllowReset says so (B11.FR.10).
+        /// </summary>
+        public Boolean                         CanResetAnEVSE       { get; set; }
 
         /// <summary>
         /// How the charging station hangs up and connects anew while it boots, or null to
@@ -600,6 +609,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (ConnectAnew is not null)
                     await ConnectAnew(thisBoot.Token);
 
+                else if (station.NetworkConfigurations.IsToConnectAnew)
+                    await station.NetworkConfigurations.Connect(thisBoot.Token);
+
                 while (!thisAccepted.Task.IsCompleted)
                 {
 
@@ -646,9 +658,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
-            // Every connector is told, whether it changed or not (B01.FR.05).
+            // Every connector is told, whether it changed or not (B01.FR.05) - but not once the
+            // station boots again, as nothing may come before its next BootNotification.
             foreach (var evse in station.EVSEs)
+            {
+
+                if (IsBooting)
+                    return false;
+
                 await station.SendStatusOf(evse.Id);
+
+            }
+
+            if (IsBooting)
+                return false;
 
             await station.SendSecurityEventNotification(
                       Type:       Reason == BootReason.PowerUp
@@ -657,8 +680,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                       Timestamp:  station.Now
                   );
 
-            // What waited for the CSMS to accept the station.
+            // What waited for the CSMS to accept the station, and what a reset interrupted.
             await station.Transactions.SendAll();
+            await station.Transactions.Resume(station.EVSEs);
 
             return true;
 
@@ -692,50 +716,157 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (internal) AnswerTo(ResetRequest) / TransactionEnded()
+        #region (internal) AnswerTo(ResetRequest) / Reset(ResetRequest, ...) / TransactionEnded(EVSE)
 
         /// <summary>
-        /// Answer a Reset, and say why the charging station boots afterwards, or null when it does not.
+        /// Answer a Reset.
         /// </summary>
-        internal (ResetResponse Response, BootReason? BootReason) AnswerTo(ResetRequest ResetRequest)
+        /// <returns>The answer, and what to do once it is out, or null where there is nothing to do yet.</returns>
+        internal (ResetResponse Response, Func<Task>? Reset) AnswerTo(ResetRequest ResetRequest)
         {
 
-            // B11.FR.09, B12.FR.09
+            ChargingStationEVSE? evse = null;
+
             if (ResetRequest.EVSEId.HasValue)
+            {
+
+                // B11.FR.09, B12.FR.09
+                if (!CanResetAnEVSE)
+                    return (new ResetResponse(
+                                ResetRequest,
+                                ResetStatus.Rejected,
+                                new StatusInfo("UnsupportedRequest", "This charging station boots as a whole, and no single EVSE.")
+                            ),
+                            null);
+
+                if (!station.TryGetEVSE(ResetRequest.EVSEId.Value, out evse))
+                    return (new ResetResponse(
+                                ResetRequest,
+                                ResetStatus.Rejected,
+                                new StatusInfo("UnknownEvse", $"There is no EVSE {ResetRequest.EVSEId}.")
+                            ),
+                            null);
+
+            }
+
+            // B13.FR.01
+            var resume = ResetRequest.ResetType == ResetType.ImmediateAndResume;
+
+            if (resume && !station.Transactions.CanBeResumed)
                 return (new ResetResponse(
                             ResetRequest,
                             ResetStatus.Rejected,
-                            new StatusInfo("UnsupportedRequest", "This charging station boots as a whole, and no single EVSE.")
+                            new StatusInfo("UnsupportedRequest", "The transactions of this charging station are not resumed.")
                         ),
                         null);
 
-            if (!station.EVSEs.Any(evse => evse.IsCharging))
-                return (new ResetResponse(ResetRequest, ResetStatus.Accepted), BootReason.RemoteReset);
+            ChargingStationEVSE[] evses  = evse is null
+                                               ? [.. station.EVSEs ]
+                                               : [ evse ];
 
             // B12.FR.01
-            if (ResetRequest.ResetType == ResetType.OnIdle)
+            if (ResetRequest.ResetType == ResetType.OnIdle && evses.Any(evse => evse.IsCharging))
             {
-                Interlocked.Exchange(ref resetOnceIdle, 1);
+
+                if (evse is null)
+                    Interlocked.Exchange(ref resetOnceIdle, 1);
+                else
+                    evsesToReset[evse.Id] = true;
+
                 return (new ResetResponse(ResetRequest, ResetStatus.Scheduled), null);
+
             }
 
-            // It ends its transactions before it boots (B12.FR.04), and does not wait any more.
-            Interlocked.Exchange(ref resetOnceIdle, 0);
+            // What waited for the end of a transaction does not wait any more.
+            if (evse is null)
+            {
+                Interlocked.Exchange(ref resetOnceIdle, 0);
+                evsesToReset.Clear();
+            }
+            else
+                evsesToReset.TryRemove(evse.Id, out _);
 
-            return (new ResetResponse(ResetRequest, ResetStatus.Accepted), BootReason.RemoteReset);
+            return (new ResetResponse(ResetRequest, ResetStatus.Accepted),
+                    async () => {
+
+                        // B13.FR.04
+                        if (resume)
+                            await station.Transactions.Interrupt(evses, UnlockCables: evse is null);
+
+                        // It ends its transactions before it boots (B12.FR.04, B12.FR.08).
+                        else
+                            await station.Transactions.End(
+                                      evses,
+                                      TriggerReason.ResetCommand,
+                                      StopTransactionReason.ImmediateReset
+                                  );
+
+                        if (evse is null)
+                            await Boot(BootReason.RemoteReset);
+                        else
+                            await ResetOnly(evse);
+
+                    });
 
         }
 
+
         /// <summary>
-        /// The CSMS was told that a transaction ended: boot, when a Reset waited for the last one.
+        /// Reset an EVSE, and not the charging station (B11.FR.08, B13.FR.11). What is plugged in,
+        /// reserved, out of order or faulty stays so (B11.FR.05, B12.FR.06), and as nothing of it
+        /// changed there is nothing to tell.
         /// </summary>
-        internal Task TransactionEnded()
+        private async Task ResetOnly(ChargingStationEVSE EVSE)
+        {
 
-            => !station.EVSEs.Any(evse => evse.IsCharging) &&
-                Interlocked.Exchange(ref resetOnceIdle, 0) == 1
+            station.Transactions.ForgetAuthorizations(EVSE);
 
-                   ? Boot(BootReason.ScheduledReset)
-                   : Task.CompletedTask;
+            await Happens(
+                      HardwareEvents.EVSEReset,
+                      EVSE.Id,
+                      evse => true
+                  );
+
+            await station.Transactions.Resume([ EVSE ]);
+
+        }
+
+
+        /// <summary>
+        /// The CSMS was told that a transaction ended: reset what waited for it.
+        /// </summary>
+        /// <remarks>
+        /// Not awaited: whoever calls this is still sending the events of this EVSE, and what
+        /// follows a reset are events of this EVSE as well.
+        /// </remarks>
+        internal void TransactionEnded(ChargingStationEVSE EVSE)
+        {
+
+            Func<Task>? reset = null;
+
+            if (!station.EVSEs.Any(evse => evse.IsCharging) &&
+                Interlocked.Exchange(ref resetOnceIdle, 0) == 1)
+            {
+                evsesToReset.Clear();
+                reset = () => Boot(BootReason.ScheduledReset);
+            }
+
+            else if (!EVSE.IsCharging && evsesToReset.TryRemove(EVSE.Id, out _))
+                reset = () => ResetOnly(EVSE);
+
+            if (reset is not null)
+                _ = Task.Run(async () => {
+                    try
+                    {
+                        await reset();
+                    }
+                    catch (Exception e)
+                    {
+                        DebugX.LogException(e, $"{nameof(ChargingStationSimulator)}.{nameof(TransactionEnded)}");
+                    }
+                });
+
+        }
 
         #endregion
 

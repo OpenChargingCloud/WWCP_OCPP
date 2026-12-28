@@ -22,6 +22,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 
+using static cloud.charging.open.protocols.OCPPv2_1.VariableSetters;
+
 #endregion
 
 namespace cloud.charging.open.protocols.OCPPv2_1
@@ -78,6 +80,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public UInt32?           MaxCertificateChainSize           { get; set; }
 
+        /// <summary>
+        /// Whether the security profile may be lowered from 3 to 2, but never to 1. Null where the
+        /// charging station does not have this variable, which is as good as false.
+        /// </summary>
+        public Boolean?          AllowSecurityProfileDowngrade     { get; set; }
+
+        /// <summary>
+        /// The identity the current connection was made with, where it has one of its own (B09.FR.28).
+        /// </summary>
+        public Func<String?>?    IdentityInUse                     { get; set; }
+
+        /// <summary>
+        /// Called whenever the CSMS has set the identity or the password. Without anybody here the
+        /// CSMS can not set them.
+        /// </summary>
+        public Action<String>?   OnCredentialsSet                  { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -93,6 +112,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="BasicAuthPassword">The HTTP Basic Authentication password</param>
         /// <param name="AdditionalRootCertificateCheck">When set to true, only one certificate (plus a temporarily fallback certificate) of certificateType CSMSRootCertificate is allowed to be installed at a time. When installing a new CSMS Root certificate, the new certificate SHALL replace the old one AND the new CSMS Root Certificate MUST be signed by the old CSMS Root Certificate it is replacing.</param>
         /// <param name="MaxCertificateChainSize">This configuration variable can be used to limit the size of the 'certificateChain' field from the CertificateSignedRequest PDU.</param>
+        /// <param name="AllowSecurityProfileDowngrade">Whether the security profile may be lowered from 3 to 2, or null when there shall be no such variable.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
@@ -104,6 +124,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                              String?           BasicAuthPassword                = null,
                              Boolean?          AdditionalRootCertificateCheck   = null,
                              UInt32?           MaxCertificateChainSize          = null,
+                             Boolean?          AllowSecurityProfileDowngrade    = null,
 
                              String?           Instance                         = null,
                              CustomData?       CustomData                       = null)
@@ -126,7 +147,33 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.BasicAuthPassword               = BasicAuthPassword;
             this.AdditionalRootCertificateCheck  = AdditionalRootCertificateCheck;
             this.MaxCertificateChainSize         = MaxCertificateChainSize;
+            this.AllowSecurityProfileDowngrade   = AllowSecurityProfileDowngrade;
 
+            #region AllowSecurityProfileDowngrade
+
+            if (AllowSecurityProfileDowngrade.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "AllowSecurityProfileDowngrade",
+                        ValueGetter:      () => this.AllowSecurityProfileDowngrade == true ? "true" : "false",
+
+                        ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.AllowSecurityProfileDowngrade = value),
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadWrite
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Boolean
+                                          ),
+
+                        Description:      I18NString.Create("Whether the security profile may be lowered from 3 to 2. It is never lowered to 1.")
+
+                    )
+                );
+
+            #endregion
 
             #region Identity
 
@@ -134,7 +181,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 new VariableConfig(
 
                     Name:             "Identity",
-                    ValueGetter:      () => this.Identity,
+                    ValueGetter:      () => IdentityInUse?.Invoke() ?? this.Identity,
+
+                    ValueSetter:      (newValue, oldValue) => SetCredential("Identity",
+                                                                            newValue,
+                                                                            NetworkConfiguration.WrongIdentity(newValue),
+                                                                            value => this.Identity = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -159,6 +211,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Name:             "BasicAuthPassword",
                     ValueGetter:      () => this.BasicAuthPassword,
+
+                    ValueSetter:      (newValue, oldValue) => SetCredential("BasicAuthPassword",
+                                                                            newValue,
+                                                                            NetworkConfiguration.WrongPassword(newValue, 40),
+                                                                            value => this.BasicAuthPassword = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.WriteOnly
@@ -330,6 +387,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
+
+        }
+
+        #endregion
+
+
+        #region (private) SetCredential(Name, NewValue, WhatIsWrong, Set)
+
+        private ValueSetterResponse SetCredential(String          Name,
+                                                  String?         NewValue,
+                                                  String?         WhatIsWrong,
+                                                  Action<String>  Set)
+        {
+
+            if (OnCredentialsSet is null)
+                return ValueSetterResponse.Rejected(null, "ReadOnly", $"Nobody would connect with this {Name} here!");
+
+            // What it was is not said again: it may be a password.
+            if (WhatIsWrong is not null)
+                return ValueSetterResponse.Rejected(null, "InvalidValue", WhatIsWrong);
+
+            Set(NewValue!);
+            OnCredentialsSet(Name);
+
+            return ValueSetterResponse.Accepted(NewValue);
 
         }
 

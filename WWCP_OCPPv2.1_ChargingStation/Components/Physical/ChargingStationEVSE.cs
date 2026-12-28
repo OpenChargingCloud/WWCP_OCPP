@@ -51,12 +51,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                           IEnumerable<ConnectorType>?  ConnectorTypes       = null,
                           String?                      MeterType            = null,
                           String?                      MeterSerialNumber    = null,
-                          String?                      MeterPublicKey       = null)
+                          String?                      MeterPublicKey       = null,
+                          Byte?                        SupplyPhases         = null,
+                          Watt?                        MaxPower             = null)
 
         : EVSESpec0(AdminStatus,
                     MeterType,
                     MeterSerialNumber,
-                    MeterPublicKey)
+                    MeterPublicKey,
+                    SupplyPhases,
+                    MaxPower)
 
     {
 
@@ -72,13 +76,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     public class EVSESpec0(OperationalStatus  AdminStatus,
                            String?            MeterType           = null,
                            String?            MeterSerialNumber   = null,
-                           String?            MeterPublicKey      = null)
+                           String?            MeterPublicKey      = null,
+                           Byte?              SupplyPhases        = null,
+                           Watt?              MaxPower            = null)
     {
 
         public OperationalStatus  AdminStatus              { get; set; } = AdminStatus;
         public String?            MeterType                { get; set; } = MeterType;
         public String?            MeterSerialNumber        { get; set; } = MeterSerialNumber;
         public String?            MeterPublicKey           { get; set; } = MeterPublicKey;
+
+        /// <summary>
+        /// The number of alternating current phases: 1, 3, or 0 for direct current. Null for
+        /// what its connectors suggest.
+        /// </summary>
+        public Byte?              SupplyPhases             { get; set; } = SupplyPhases;
+
+        /// <summary>
+        /// The most power the EVSE can provide. Null for what its number of phases suggests.
+        /// </summary>
+        public Watt?              MaxPower                 { get; set; } = MaxPower;
 
     }
 
@@ -237,7 +254,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      IEnumerable<ConnectorType>?  ConnectorTypes      = null,
                                      String?                      MeterType           = null,
                                      String?                      MeterSerialNumber   = null,
-                                     String?                      MeterPublicKey      = null)
+                                     String?                      MeterPublicKey      = null,
+                                     Byte?                        SupplyPhases        = null,
+                                     Watt?                        MaxPower            = null)
 
             : base(AdminStatus)
 
@@ -249,6 +268,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.MeterType              = MeterType;
             this.MeterSerialNumber      = MeterSerialNumber;
             this.MeterPublicKey         = MeterPublicKey;
+            this.SupplyPhases           = SupplyPhases;
+            this.MaxPower               = MaxPower;
 
             foreach (var connectorType in ConnectorTypes ?? [])
                 AddConnector(connectorType);

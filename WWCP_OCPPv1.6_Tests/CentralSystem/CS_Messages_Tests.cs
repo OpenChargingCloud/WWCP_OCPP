@@ -497,7 +497,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                       Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.ConfigurationKeys.Count(),               Is.EqualTo(4));
+                    // The standard keys of chapter 9 are there by themselves.
+                    Assert.That(response.ConfigurationKeys.Select(configurationKey => configurationKey.Key),
+                                Is.SupersetOf(new[] { "HeartbeatInterval", "NumberOfConnectors", "SupportedFeatureProfiles" }));
                     Assert.That(response.UnknownKeys.      Count(),               Is.EqualTo(0));
 
                     Assert.That(getConfigurationRequests.Count,                   Is.EqualTo(1));

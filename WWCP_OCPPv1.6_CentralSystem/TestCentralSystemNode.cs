@@ -703,18 +703,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                       request,
                                                       cancellationToken) => {
 
-                // IdTag
+                // A central system nobody has registered anything at accepts everybody.
+                if (chargeBoxes.IsEmpty && !AutoCreateUnknownChargeBoxes)
+                    return new BootNotificationResponse(
+                               Request:             request,
+                               Status:              RegistrationStatus.Accepted,
+                               CurrentTime:         Now,
+                               HeartbeatInterval:   TimeSpan.FromSeconds(30),
+                               CustomData:          null
+                           );
 
-                return new BootNotificationResponse(
-                    Request:             request,
-                    Status:              RegistrationStatus.Accepted,
-                    CurrentTime:         Now,
-                    HeartbeatInterval:   TimeSpan.FromSeconds(30),
-                    CustomData:          null
-                );
-
-                if (request.ChargeBoxSerialNumber.IsNullOrEmpty() ||
-                    !ChargeBox_Id.TryParse(request.ChargeBoxSerialNumber, out var chargeBoxSerialNumber))
+                // It is known by the name it connects with.
+                if (!ChargeBox_Id.TryParse(request.NetworkPath.Source.ToString(), out var chargeBoxId))
                 {
                     return new BootNotificationResponse(
                                request,
@@ -724,7 +724,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                            );
                 }
 
-                if (chargeBoxes.TryGetValue(chargeBoxSerialNumber, out var chargeBoxAccess))
+                // Or by the serial number of its charge box, where nobody is registered by that name.
+                if (!chargeBoxes.ContainsKey(chargeBoxId)                                           &&
+                    ChargeBox_Id.TryParse(request.ChargeBoxSerialNumber ?? "", out var serialNumber) &&
+                    chargeBoxes.ContainsKey(serialNumber))
+                {
+                    chargeBoxId = serialNumber;
+                }
+
+                if (chargeBoxes.TryGetValue(chargeBoxId, out var chargeBoxAccess))
                 {
 
                     if (chargeBoxAccess.ChargeBoxAccessType == ChargeBoxAccessTypes.Denied)
@@ -745,7 +753,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                         {
 
                             var chargeBoxBuilder = chargeBoxAccess.ChargeBox?.ToBuilder()
-                                                       ?? new ChargeBox.Builder(chargeBoxSerialNumber);
+                                                       ?? new ChargeBox.Builder(chargeBoxId);
 
                             chargeBoxBuilder.ChargePointVendor        = request.ChargePointVendor;
                             chargeBoxBuilder.ChargePointModel         = request.ChargePointModel;
@@ -789,10 +797,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 #region Auto-Create unknown ChargeBoxes?
 
-                if (AutoCreatedChargeBoxesAccessType.HasValue)
+                // The property, not the parameter of the constructor: it may be set later on.
+                if (this.AutoCreatedChargeBoxesAccessType is ChargeBoxAccessTypes accessOfTheUnknown)
                 {
 
-                    var chargeBoxBuilder = new ChargeBox.Builder(chargeBoxSerialNumber) {
+                    var chargeBoxBuilder = new ChargeBox.Builder(chargeBoxId) {
 
                                                ChargePointVendor        = request.ChargePointVendor,
                                                ChargePointModel         = request.ChargePointModel,
@@ -809,13 +818,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                     var addChargeBoxResult = await AddChargeBox(
                                                        chargeBoxBuilder,
-                                                       AutoCreatedChargeBoxesAccessType.Value
+                                                       accessOfTheUnknown
                                                    );
 
                     if (addChargeBoxResult.Result == CommandResult.Success)
                         return new BootNotificationResponse(
                                    Request:             request,
-                                   Status:              AutoCreatedChargeBoxesAccessType.Value switch {
+                                   Status:              accessOfTheUnknown switch {
                                                             ChargeBoxAccessTypes.Allowed  => RegistrationStatus.Accepted,
                                                             ChargeBoxAccessTypes.Pending  => RegistrationStatus.Pending,
                                                             _                             => RegistrationStatus.Rejected

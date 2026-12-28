@@ -833,13 +833,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             Sample(transaction, timestamp, meterStart, ReadingContexts.TransactionBegin);
 
-            if (MeterValueSampleInterval is TimeSpan interval && interval > TimeSpan.Zero)
-                At.MeterValues              = chargePoint.Clock.CreateTimer(
-                                                  _ => MeterValuesAreDue(At),
-                                                  null,
-                                                  interval,
-                                                  interval
-                                              );
+            MeterRegularly(At);
 
             At.ToBeSent.Enqueue(async () => {
 
@@ -945,6 +939,67 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     await chargePoint.Authorization.TheCentralSystemSaid(whoStoppedIt, idTagInfo);
 
             });
+
+        }
+
+        #endregion
+
+        #region (private) MeterRegularly(At) / (internal) TheSampleIntervalHasChanged()
+
+        /// <summary>
+        /// Send the meter values of the current transaction every MeterValueSampleInterval, from now on.
+        /// </summary>
+        private void MeterRegularly(AtAConnector At)
+        {
+
+            At.MeterValues?.Dispose();
+
+            At.MeterValues = MeterValueSampleInterval is TimeSpan interval && interval > TimeSpan.Zero
+                                 ? chargePoint.Clock.CreateTimer(
+                                       _ => MeterValuesAreDue(At),
+                                       null,
+                                       interval,
+                                       interval
+                                   )
+                                 : null;
+
+        }
+
+        /// <summary>
+        /// Whoever charges is metered in the new interval at once.
+        /// </summary>
+        internal void TheSampleIntervalHasChanged()
+        {
+            foreach (var at in connectors.Values)
+                Do(at, () => {
+                    if (at.Transaction is not null)
+                        MeterRegularly(at);
+                });
+        }
+
+        #endregion
+
+        #region (internal) SendMeterValues(ConnectorId)
+
+        /// <summary>
+        /// What the meter of the given connector says right now, or without a connector those of
+        /// all of them, as somebody asked for it (5.17).
+        /// </summary>
+        internal async Task SendMeterValues(Connector_Id? ConnectorId)
+        {
+
+            foreach (var connector in chargePoint.Connectors.
+                                          Where  (connector => ConnectorId is null || connector.Id == ConnectorId).
+                                          OrderBy(connector => connector.Id))
+            {
+                await chargePoint.SendMeterValues(
+                          ConnectorId:    connector.Id,
+                          MeterValues:    [ EnergyOf(chargePoint.Now, MeterReadingOf(connector), ReadingContexts.Trigger) ],
+                          TransactionId:  connectors.TryGetValue(connector.Id, out var at)
+                                              ? at.Transaction?.Id
+                                              : null
+                      );
+            }
 
         }
 

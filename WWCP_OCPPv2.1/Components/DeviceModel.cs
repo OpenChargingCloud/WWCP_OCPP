@@ -74,6 +74,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public const String AdminRole        = "systemadmin";
 
+        /// <summary>
+        /// The variables that say what is wrong with a component (B07.FR.09).
+        /// </summary>
+        private static readonly String[] ProblemVariables  = [ "Problem", "Tripped", "Overload", "Fallback" ];
+
         #endregion
 
         #region GetVariables        (VariableData, ComponentConfigs)
@@ -430,9 +435,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
-            // A summary of "the most relevant" variables is not defined anywhere precisely
-            // enough to build one, and OCPP 2.1 lets a station say so.
             var fullInventory = ReportBase.Equals(ReportBase.FullInventory);
+
+            // B07.FR.09: whether one can charge, and what is wrong. A node that does not say how
+            // its EVSEs stand cannot give a summary, and OCPP 2.1 lets it say so.
+            if (ReportBase.Equals(ReportBase.SummaryInventory))
+            {
+
+                var summary = ToReportData(
+                                  ComponentConfigs,
+                                  (componentConfig, variableConfig) => IsNamed(variableConfig, "AvailabilityState") ||
+                                                                       ProblemVariables.Any(problem => IsNamed(variableConfig, problem) && IsTrue(componentConfig, problem))
+                              );
+
+                return summary.Any(reportData => String.Equals(reportData.Variable.Name, "AvailabilityState", StringComparison.OrdinalIgnoreCase))
+                           ? (GenericDeviceModelStatus.Accepted,     summary)
+                           : (GenericDeviceModelStatus.NotSupported, []);
+
+            }
+
 
             if (!fullInventory &&
                 !ReportBase.Equals(ReportBase.ConfigurationInventory))
@@ -442,8 +463,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             var reportData = ToReportData(
                                  ComponentConfigs,
-                                 variableConfig => fullInventory ||
-                                                   variableConfig.Attributes?.Mutability != MutabilityTypes.ReadOnly
+                                 (_, variableConfig) => fullInventory ||
+                                                        variableConfig.Attributes?.Mutability != MutabilityTypes.ReadOnly
                              );
 
             return (reportData.Count > 0
@@ -463,8 +484,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <remarks>
         /// A component variable without an instance or EVSE asks for every instance and
         /// every EVSE, one without a variable for all of the component's variables. A
-        /// component criterion keeps a component whose variable of that name is true.
-        /// Without either, everything is reported.
+        /// component criterion keeps a component whose variable of that name is true - or
+        /// missing, unless the criterion is "Problem" (B08.FR.07 - B08.FR.10). Without
+        /// either, everything is reported.
         /// </remarks>
         /// <param name="ComponentConfigs">All component configurations of the node.</param>
         /// <param name="ComponentCriteria">The criteria a reported component meets at least one of.</param>
@@ -477,11 +499,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
+            // B08.FR.02
+            if (ComponentCriteria.Any(criterion => criterion == OCPPv2_1.ComponentCriteria.Unknown))
+                return (GenericDeviceModelStatus.NotSupported, []);
+
             var criteria     = ComponentCriteria. ToList();
             var asked        = ComponentVariables.ToList();
 
             var components   = ComponentConfigs.Where(componentConfig => criteria.Count == 0 ||
-                                                                         criteria.Any(criterion => IsTrue(componentConfig, criterion.ToString()))).
+                                                                         criteria.Any(criterion => Meets(componentConfig, criterion.ToString()))).
                                                 ToList();
 
             var reportData   = asked.Count == 0
@@ -662,7 +688,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                        AttributeStatus:       GetVariableStatus.Accepted,
                        Component:             component,
                        Variable:              variable,
-                       AttributeValue:        variableConfig.Value,
+                       AttributeValue:        variableConfig.Value ?? "",
                        AttributeType:         attributeType
                    );
 
@@ -912,14 +938,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #region (private static) ToReportData       (ComponentConfigs, Include = null)
 
         private static IReadOnlyList<ReportData> ToReportData(IEnumerable<ComponentConfig>   ComponentConfigs,
-                                                              Func<VariableConfig, Boolean>? Include   = null)
+                                                              Func<ComponentConfig, VariableConfig, Boolean>? Include   = null)
 
             => [.. ComponentConfigs.
                        OrderBy (componentConfig => componentConfig.Name,           StringComparer.OrdinalIgnoreCase).
                        ThenBy  (componentConfig => componentConfig.EVSE?.Id.Value).
                        ThenBy  (componentConfig => componentConfig.Instance ?? "", StringComparer.OrdinalIgnoreCase).
                        SelectMany(componentConfig => componentConfig.VariableConfigs.
-                                                         Where (variableConfig => Include is null || Include(variableConfig)).
+                                                         Where (variableConfig => Include is null || Include(componentConfig, variableConfig)).
                                                          Select(variableConfig => ToReportData(componentConfig, variableConfig)))];
 
         #endregion
@@ -945,10 +971,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                        VariableAttributes:       [
                                                      new VariableAttribute(
                                                          Type:         VariableConfig.Attributes?.Type ?? AttributeTypes.Actual,
-                                                         // A write-only variable, like a password, is never read out.
+                                                         // A write-only variable, like a password, is never read out, and
+                                                         // no other one goes without its value, even when that is empty.
                                                          Value:        mutability == MutabilityTypes.WriteOnly
                                                                            ? null
-                                                                           : ValueOf(VariableConfig),
+                                                                           : ValueOf(VariableConfig) ?? "",
                                                          Mutability:   mutability,
                                                          Persistent:   VariableConfig.Attributes?.Persistent,
                                                          Constant:     VariableConfig.Attributes?.Constant
@@ -1001,6 +1028,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 (String.Equals(VariableConfig.Name, ComponentVariable.Variable.Name, StringComparison.OrdinalIgnoreCase) &&
                  (ComponentVariable.Variable.Instance is null ||
                   ComponentConfigStore.SameInstance(VariableConfig.Instance, ComponentVariable.Variable.Instance))));
+
+        #endregion
+
+        #region (private static) Meets              (ComponentConfig, Criterion)
+
+        /// <summary>
+        /// Whether a component meets a criterion of a custom report: one that does not say
+        /// whether it is active, available or enabled, is (B08.FR.07 - B08.FR.09), and one that
+        /// does not say whether it has a problem, has none (B08.FR.10).
+        /// </summary>
+        private static Boolean Meets(ComponentConfig  ComponentConfig,
+                                     String           Criterion)
+
+            => IsTrue(ComponentConfig, Criterion) ||
+               (!String.Equals(Criterion, "Problem", StringComparison.OrdinalIgnoreCase) &&
+                !ComponentConfig.VariableConfigs.Any(variableConfig => variableConfig.Instance is null && IsNamed(variableConfig, Criterion)));
+
+
+        private static Boolean IsNamed(VariableConfig  VariableConfig,
+                                       String          Name)
+
+            => String.Equals(VariableConfig.Name, Name, StringComparison.OrdinalIgnoreCase);
 
         #endregion
 

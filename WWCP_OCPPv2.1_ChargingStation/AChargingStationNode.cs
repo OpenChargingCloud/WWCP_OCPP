@@ -27,6 +27,7 @@ using System.Security.Cryptography.X509Certificates;
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
@@ -37,6 +38,7 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
@@ -640,6 +642,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) CommCtrlr / SecurityCtrlr / ConnectionToItsCSMS
+
+        /// <summary>
+        /// The component of the communication with the CSMS.
+        /// </summary>
+        internal OCPPCommCtrlr       CommCtrlr              { get; }
+
+        /// <summary>
+        /// The component of the security of this communication.
+        /// </summary>
+        internal SecurityCtrlr       SecurityCtrlr          { get; }
+
+        /// <summary>
+        /// How the station was connected to its CSMS, or null as long as it was not.
+        /// </summary>
+        internal ConnectionToACSMS?  ConnectionToItsCSMS    { get; private set; }
+
+        #endregion
+
         #region Constructor(s)
 
         /// <summary>
@@ -752,7 +773,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                    evseSpec.ConnectorTypes,
                                    evseSpec.MeterType,
                                    evseSpec.MeterSerialNumber,
-                                   evseSpec.MeterPublicKey);
+                                   evseSpec.MeterPublicKey,
+                                   evseSpec.SupplyPhases,
+                                   evseSpec.MaxPower);
 
                 if (evse is not null)
                 {
@@ -819,8 +842,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              MessageAttemptInterval:             TimeSpan.FromSeconds(30),
                              UnlockOnEVSideDisconnect:           mayUnlock,
                              ResetRetries:                       3,
-                             UnlockOnEVSideDisconnectIsFixed:    !mayUnlock
+                             UnlockOnEVSideDisconnectIsFixed:    !mayUnlock,
+                             NetworkConfigurationSlots:          NetworkConfigurations.SlotNames
                          ));
+
+            CommCtrlr     = commCtrlr;
 
             commCtrlr.OnHeartbeatIntervalSet += interval => {
 
@@ -837,7 +863,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              NonEvseSpecific:                    true
                          ));
 
-            AddComponent(new SecurityCtrlr(
+            SecurityCtrlr = AddComponentX(new SecurityCtrlr(
                              OrganizationName:                   "GraphDefined CSO",
                              CertificateEntries:                 128,
                              SecurityProfile:                    SecurityProfiles.SecurityProfile2,
@@ -845,15 +871,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              // The identity is the station's own; a password it only gets from whoever gives it one.
                              Identity:                           Id.ToString(),
                              AdditionalRootCertificateCheck:     false,
-                             MaxCertificateChainSize:            128
+                             MaxCertificateChainSize:            128,
+                             AllowSecurityProfileDowngrade:      false
                          ));
 
             AddComponent(DeviceDataCtrlr.ForNode(this));
+
+            AddComponent(new ClockCtrlr(() => Now));
 
             // A CSMS can request a report of the CustomizationCtrlr component to get a list of all customizations that are supported by the charging station.
 
             #endregion
 
+
+            // B03.FR.08. Another back end is another matter: whether that one accepted this
+            // node is not known here.
+            OCPP.IN.RegistrationGate = (connection, action, payload) =>
+                LastRegistrationStatus == RegistrationStatus.Rejected && ComesFromItsCSMS(connection)
+                    ? $"This charging station does not take a {action} from a CSMS that has rejected it."
+                    : null;
 
             OCPP.IN.OnBootNotificationResponseReceived += (timestamp, sender, connection, request, response, runtime, ct) => {
 
@@ -901,7 +937,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #region ConnectWebSocketClient(...)
 
-        public override Task<HTTPResponse>
+        public override async Task<HTTPResponse>
 
             ConnectOCPPWebSocketClient(URL                                                             RemoteURL,
                                        I18NString?                                                     Description                      = null,
@@ -964,70 +1000,151 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                        CancellationToken                                               CancellationToken                = default,
                                        TimeSpan?                                                       HandshakeTimeout                 = null)
 
-            => base.ConnectOCPPWebSocketClient(
+        {
 
-                   RemoteURL,
-                   Description,
+            var hasACertificate = LocalCertificateSelector is not null ||
+                                  ClientCertificateContext is not null ||
+                                  ClientCertificates?.Any() == true;
 
-                   NetworkingMode,
+            async Task<(HTTPResponse, IWWCPWebSocketClient?)>
 
-                   VirtualHostname,
-                   HTTPUserAgent,
-                   HTTPAuthentication,
-                   SecWebSocketProtocols,
-                   RequestTimeout,
+                Connect(URL                   ToURL,
+                        IHTTPAuthentication?  WithLogin,
+                        Boolean               WithCertificate,
+                        X509Certificate2[]    Roots,
+                        CancellationToken     Cancellation)
 
-                   NextHopNetworkingNodeId,
-                   RoutingNetworkingNodeIds,
+            {
 
-                   DisableWebSocketPings,
-                   WebSocketPingEvery,
-                   SlowNetworkSimulationDelay,
+                var before    = WWCPWebSocketClients.ToArray();
 
-                   DisableMaintenanceTasks,
-                   MaintenanceEvery,
+                var response  = await
+                    base.ConnectOCPPWebSocketClient(
 
-                   TLSHostname,
-                   RemoteCertificateValidator,
-                   LocalCertificateSelector,
-                   ClientCertificates,
-                   ClientCertificateContext,
-                   ClientCertificateChain,
-                   TLSProtocols,
-                   CipherSuitesPolicy,
-                   CertificateChainPolicy,
-                   CertificateRevocationCheckMode,
-                   EnforceTLS,
-                   ApplicationProtocols,
-                   WebSocketOver,
-                   AllowRenegotiation,
-                   AllowTLSResume,
-                   TOTPConfig,
-                   TOTPLogin,
+                        ToURL,
+                        Description,
 
-                   IPVersionPreference,
-                   ConnectTimeout,
-                   ReceiveTimeout,
-                   SendTimeout,
-                   TransmissionRetryDelay,
-                   MaxNumberOfRetries,
-                   InternalBufferSize,
+                        NetworkingMode,
 
-                   DisableLogging,
-                   LoggingPath,
-                   LoggingContext,
-                   LogfileCreator,
-                   HTTPLogger,
+                        VirtualHostname,
+                        HTTPUserAgent,
+                        WithLogin,
+                        SecWebSocketProtocols,
+                        RequestTimeout,
 
-                   DNSClient,
-                   Logger,
-                   LoggerFactory,
+                        NextHopNetworkingNodeId,
+                        RoutingNetworkingNodeIds,
 
-                   EventTrackingId,
-                   CancellationToken,
-                   HandshakeTimeout
+                        DisableWebSocketPings,
+                        WebSocketPingEvery,
+                        SlowNetworkSimulationDelay,
 
-               );
+                        DisableMaintenanceTasks,
+                        MaintenanceEvery,
+
+                        ToURL.Host == RemoteURL.Host ? TLSHostname : null,
+                        RemoteCertificateValidator,
+                        WithCertificate ? LocalCertificateSelector : null,
+                        WithCertificate ? ClientCertificates       : null,
+                        WithCertificate ? ClientCertificateContext : null,
+                        WithCertificate ? ClientCertificateChain   : null,
+                        TLSProtocols,
+                        CipherSuitesPolicy,
+                        Trusting(CertificateChainPolicy, Roots),
+                        CertificateRevocationCheckMode,
+                        EnforceTLS,
+                        ApplicationProtocols,
+                        WebSocketOver,
+                        AllowRenegotiation,
+                        AllowTLSResume,
+                        TOTPConfig,
+                        TOTPLogin,
+
+                        IPVersionPreference,
+                        ConnectTimeout,
+                        ReceiveTimeout,
+                        SendTimeout,
+                        TransmissionRetryDelay,
+                        MaxNumberOfRetries,
+                        InternalBufferSize,
+
+                        DisableLogging,
+                        LoggingPath,
+                        LoggingContext,
+                        LogfileCreator,
+                        HTTPLogger,
+
+                        DNSClient,
+                        Logger,
+                        LoggerFactory,
+
+                        EventTrackingId,
+                        Cancellation,
+                        HandshakeTimeout
+
+                    );
+
+                return (response, WWCPWebSocketClients.Except(before).LastOrDefault());
+
+            }
+
+            var (httpResponse, client) = await Connect(RemoteURL, HTTPAuthentication, hasACertificate, [], CancellationToken);
+
+            // Another back end is another matter.
+            if (NextHopNetworkingNodeId == NetworkingNode_Id.CSMS &&
+                httpResponse.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
+            {
+
+                ConnectionToItsCSMS = new ConnectionToACSMS(
+                                          RemoteURL,
+                                          HTTPAuthentication,
+                                          hasACertificate,
+                                          RemoteCertificateValidator is not null || CertificateChainPolicy is not null,
+                                          client,
+                                          async (toURL, withLogin, withCertificate, roots, cancellation) => {
+                                              var (response, newClient) = await Connect(toURL, withLogin, withCertificate, roots, cancellation);
+                                              return (response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols, newClient);
+                                          }
+                                      );
+
+                WasConnectedToItsCSMS(ConnectionToItsCSMS);
+
+            }
+
+            return httpResponse;
+
+        }
+
+        #endregion
+
+        #region (private static) Trusting(Policy, Roots) / (protected virtual) WasConnectedToItsCSMS(Connection)
+
+        /// <summary>
+        /// The given policy, which trusts these root certificates as well.
+        /// </summary>
+        private static X509ChainPolicy? Trusting(X509ChainPolicy?    Policy,
+                                                 X509Certificate2[]  Roots)
+        {
+
+            if (Roots.Length == 0)
+                return Policy;
+
+            var policy = Policy?.Clone() ?? new X509ChainPolicy {
+                                                RevocationMode  = X509RevocationMode.NoCheck
+                                            };
+
+            policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            policy.CustomTrustStore.AddRange(Roots);
+
+            return policy;
+
+        }
+
+        /// <summary>
+        /// The station was connected to its CSMS.
+        /// </summary>
+        protected virtual void WasConnectedToItsCSMS(ConnectionToACSMS Connection)
+        { }
 
         #endregion
 
@@ -1518,7 +1635,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                              IEnumerable<ConnectorType>?             ConnectorTypes      = null,
                                              String?                                 MeterType           = null,
                                              String?                                 MeterSerialNumber   = null,
-                                             String?                                 MeterPublicKey      = null
+                                             String?                                 MeterPublicKey      = null,
+                                             Byte?                                   SupplyPhases        = null,
+                                             Watt?                                   MaxPower            = null
                                              //IEnumerable<ChargingStationConnector>?  Connectors          = null
                                              )
         {
@@ -1533,7 +1652,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                ConnectorTypes,
                                MeterType,
                                MeterSerialNumber,
-                               MeterPublicKey
+                               MeterPublicKey,
+                               SupplyPhases,
+                               MaxPower
                            );
 
                 return evses.TryAdd(evse.Id, evse)
@@ -1552,8 +1673,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         /// <param name="Component">A component configuration.</param>
         public Boolean AddComponent(ComponentConfig Component)
+        {
 
-            => OCPP.TryAddComponentConfig(Component);
+            // Whoever knows more about the time of this node comes first.
+            if (Component is not ClockCtrlr &&
+                String.Equals(Component.Name, nameof(ClockCtrlr), StringComparison.OrdinalIgnoreCase) &&
+                GetComponentConfigs(nameof(ClockCtrlr)).Any(component => component is ClockCtrlr))
+            {
+                RemoveComponent(nameof(ClockCtrlr));
+            }
+
+            return OCPP.TryAddComponentConfig(Component);
+
+        }
 
         /// <summary>
         /// Add the given component, unless a component with the same name and instance is already there,

@@ -65,6 +65,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          StopTransactionReason? authorizationEndedBy;
         private          Decimal?               energyLimit;
         private          Boolean                isEnergyWithheld;
+
+        /// <summary>
+        /// Whether the EVSE is being reset, and whether there is no energy after it was.
+        /// </summary>
+        private          Boolean                isInterrupted;
+        private          Boolean                isWithoutEnergy;
+
         private          TimeSpan               timeSpentCharging;
         private          DateTimeOffset?        chargingSince;
 
@@ -151,6 +158,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public IEnumerable<TransactionStep> HardwareChanged(EVSEFacts  Facts,
                                                             Boolean    SignsMeterValues   = false)
         {
+
+            // Whatever happens during a reset is found afterwards.
+            if (isInterrupted)
+                return [];
 
             var before  = this.Facts;
             this.Facts  = Facts;
@@ -370,9 +381,77 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         public IEnumerable<TransactionStep> MeterValuesAreDue()
 
-            => TransactionId.HasValue
+            => TransactionId.HasValue && !isInterrupted
                    ? [ Step(TransactionEvents.Updated, TriggerReason.MeterValuePeriodic) ]
                    : [];
+
+        #endregion
+
+        #region Interrupt() / Resume(AllowEnergyTransfer, Facts)
+
+        /// <summary>
+        /// A reset interrupts the transaction, and does not end it (B13.FR.04, B13.FR.10, B13.FR.20).
+        /// </summary>
+        public IEnumerable<TransactionStep> Interrupt()
+        {
+
+            if (TransactionId is null || isInterrupted)
+                return [];
+
+            var step       = Step(TransactionEvents.Updated, TriggerReason.ResetCommand);
+            isInterrupted  = true;
+
+            if (chargingSince is DateTimeOffset since)
+            {
+                timeSpentCharging  += now() - since;
+                chargingSince       = null;
+            }
+
+            return [ step ];
+
+        }
+
+        /// <summary>
+        /// The reset is over, and the transaction goes on where it was interrupted (B13.FR.12, B13.FR.23, B13.FR.30).
+        /// </summary>
+        /// <param name="AllowEnergyTransfer">Whether there is energy again, where there was some before (B13.FR.13, B13.FR.14, B13.FR.24, B13.FR.25).</param>
+        /// <param name="Facts">The hardware as it is now. What changed meanwhile counts as if it had just happened.</param>
+        public IEnumerable<TransactionStep> Resume(Boolean    AllowEnergyTransfer,
+                                                   EVSEFacts  Facts)
+        {
+
+            if (!isInterrupted)
+                return [];
+
+            isInterrupted     = false;
+            isWithoutEnergy  |= !AllowEnergyTransfer;
+
+            // A cable that is gone ends this, or not, as it does at any other time.
+            if (this.Facts.IsEVConnected && !Facts.IsEVConnected)
+            {
+
+                SetChargingState(ChargingStates.Idle);
+
+                return [
+                           Step(TransactionEvents.Updated, TriggerReason.TxResumed),
+                           .. HardwareChanged(Facts)
+                       ];
+
+            }
+
+            var chargingState = ChargingStateOfTheFacts();
+
+            if (chargingState == ChargingStates.Charging)
+                chargingSince = now();
+
+            SetChargingState(chargingState);
+
+            return [
+                       Step(TransactionEvents.Updated, TriggerReason.TxResumed),
+                       .. HardwareChanged(Facts)
+                   ];
+
+        }
 
         #endregion
 
@@ -436,6 +515,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             if (Authorization == AuthorizationStates.Authorized)
                 Authorization = AuthorizationStates.Ended;
+
+            isInterrupted     = false;
 
             energyLimit       = null;
             isEnergyWithheld  = false;
@@ -576,7 +657,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            TriggerReason,
                            authorizationEndedBy ?? StoppedReason ?? StopTransactionReason.Other));
 
-            TransactionId  = null;
+            TransactionId    = null;
+            isWithoutEnergy  = false;
             ForgetAuthorization();
 
             points         = PointsThatHold();
@@ -700,7 +782,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      ? ChargingStates.SuspendedEV
 
                                      : Facts.IsEVReady
-                                           ? ChargingStates.Charging
+                                           ? isWithoutEnergy
+                                                 ? ChargingStates.SuspendedEVSE
+                                                 : ChargingStates.Charging
                                            : ChargingStates.EVConnected;
 
 

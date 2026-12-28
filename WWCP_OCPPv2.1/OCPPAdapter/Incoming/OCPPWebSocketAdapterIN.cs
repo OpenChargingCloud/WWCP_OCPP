@@ -171,6 +171,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public Func<IMessageConnection, String, JObject?, String?>?  LoginGate    { get; set; }
 
         /// <summary>
+        /// Asked after the <see cref="LoginGate"/>, as it is: whether the charging station
+        /// and its CSMS talk to one another at all. While the CSMS has rejected the
+        /// station, neither takes a request of the other (B03.FR.07, B03.FR.08).
+        /// </summary>
+        public Func<IMessageConnection, String, JObject?, String?>?  RegistrationGate    { get; set; }
+
+        /// <summary>
         /// Asked after both gates, with the connection a request came over, its
         /// action and its JSON payload - none for a binary one: a sentence, why
         /// this node does not do what is asked, or null where it does. The asker
@@ -557,8 +564,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         #region (private) RefusalOf(Connection, Action, Payload) / SendRefusalOf(...)
 
         /// <summary>
-        /// Why the <see cref="RequestGate"/> or the <see cref="LoginGate"/> keeps
-        /// a request from being processed, as a SecurityError, or why this node
+        /// Why the <see cref="RequestGate"/>, the <see cref="LoginGate"/> or the
+        /// <see cref="RegistrationGate"/> keeps a request from being processed, as a SecurityError, or why this node
         /// does not support it (<see cref="NotSupportedHere"/>), as a
         /// NotSupported - or null, where nothing speaks against it. A gate that
         /// fails keeps it, rather than let through what it was there to stop.
@@ -567,7 +574,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                          String              Action,
                                                          JObject?            Payload)
 
-            => RefusalBy([ RequestGate, LoginGate ], Connection, Action, Payload) is String forbidden
+            => RefusalBy([ RequestGate, LoginGate, RegistrationGate ], Connection, Action, Payload) is String forbidden
                    ? (ResultCode.SecurityError, forbidden)
                    : RefusalBy([ NotSupportedHere ], Connection, Action, Payload) is String notSupported
                          ? (ResultCode.NotSupported, notSupported)

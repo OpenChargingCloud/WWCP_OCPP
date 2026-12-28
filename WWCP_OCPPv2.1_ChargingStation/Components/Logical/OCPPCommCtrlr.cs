@@ -37,9 +37,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #region Properties
 
         /// <summary>
-        /// Indicates the configuration profile the station uses at that moment to connect to the network.
+        /// The configuration slot of the network profile the station uses at that moment to connect to the network.
         /// </summary>
-        public NetworkProfiles?                   ActiveNetworkProfile                { get; }
+        public Int32?                             ActiveNetworkProfile                { get; set; }
 
         /// <summary>
         /// The optional timestamp when the configuration was changed externally, i.e. outside of CSMS,
@@ -88,6 +88,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         [Mandatory]
         public Int16                              NetworkProfileConnectionAttempts    { get; set; }
+
+        /// <summary>
+        /// Who decides about a new priority of the network profiles, and whether there may be one:
+        /// whoever keeps them. Without anybody there is none.
+        /// </summary>
+        public Func<String?, ValueSetterResponse>?  NetworkConfigurationPrioritySetter  { get; set; }
 
         /// <summary>
         /// When the offline period in seconds of a charging station exceeds the OfflineThreshold it is recommended to send a StatusNotificationRequest for all its Connectors when the charging station is back online.
@@ -163,6 +169,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="RetryBackOffRandomRange">When the charging station is reconnecting, after a connection loss, it will use this variable as the maximum value for the random part of the back-off time. It will add a new random value to every increasing back-off time, including the first connection attempt (with this maximum), for the amount of times it will double the previous back-off time. When the maximum number of increments is reached, the charging station will keep connecting with the same back-off time.</param>
         /// <param name="RetryBackOffWaitMinimum">When the charging station is reconnecting, after a connection loss, it will use this variable as the minimum backoff time, the first time it tries to reconnect.</param>
         /// <param name="UnlockOnEVSideDisconnectIsFixed">Whether UnlockOnEVSideDisconnect can not be changed, as at a charging station with nothing but fixed cables.</param>
+        /// <param name="NetworkConfigurationSlots">The configuration slots there are for network profiles, or null for those that have a priority.</param>
         /// <param name="WebSocketPingInterval">A value of 0 disables client side websocket ping/pong. In this case there is either no ping/pong or the server initiates the ping and client responds with Pong. Positive values are interpreted as number of seconds between pings. Negative values are not allowed, SetConfiguration is then expected to return a Rejected result. It is recommended to configure WebSocketPingInterval smaller then: MessageAttemptsTransactionEvent * MessageAttemptIntervalTransactionEvent. This will limit the chance of the resend mechanism for transactionrelated messages being triggered by connectivity issues.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
@@ -177,7 +184,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                              Boolean                            UnlockOnEVSideDisconnect,
                              Byte                               ResetRetries,                               // ToDo: Only defined in 2.1.14. but not under 3.1.12. OCPPCommCtrlr
 
-                             NetworkProfiles?                   ActiveNetworkProfile               = null,
+                             Int32?                             ActiveNetworkProfile               = null,
                              DateTimeOffset?                    ExternalConfigChangeDate           = null,
                              TimeSpan?                          HeartbeatInterval                  = null,
                              PublicKeyWithSignedMeterValues?    PublicKeyWithSignedMeterValue      = null,  // ToDo: Should not be here!
@@ -187,6 +194,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                              TimeSpan?                          RetryBackOffWaitMinimum            = null,
                              TimeSpan?                          WebSocketPingInterval              = null,
                              Boolean                            UnlockOnEVSideDisconnectIsFixed    = false,
+                             IEnumerable<String>?               NetworkConfigurationSlots          = null,
 
                              String?                            Instance                           = null,
                              CustomData?                        CustomData                         = null)
@@ -280,7 +288,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList
+                                          DataType:    DataTypes.MemberList,
+                                          ValuesList:  [ "FTP", "FTPS", "HTTP", "HTTPS", "SFTP" ]
                                       ),
 
                     Description:      I18NString.Create("List of supported file transfer protocols.")
@@ -416,14 +425,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.NetworkConfigurationPriority.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => NetworkConfigurationPrioritySetter?.Invoke(newValue)
+                                                                  ?? ValueSetterResponse.Rejected(null, "ReadOnly", "Nobody follows this priority here!"),
+
                     Attributes:       new VariableAttribute(
                                           Type:        AttributeTypes.Actual,
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.SequenceList
-                                          //ValuesList:  List of possible values
+                                          DataType:    DataTypes.SequenceList,
+                                          ValuesList:  NetworkConfigurationSlots?.ToArray() ?? NetworkConfigurationPriority.ToArray()
                                       ),
 
                     Description:      I18NString.Create(

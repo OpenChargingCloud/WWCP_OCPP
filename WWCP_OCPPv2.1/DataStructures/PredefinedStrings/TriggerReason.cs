@@ -342,6 +342,36 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public static TriggerReason  RunningCost             { get; }
             = Register("RunningCost");
 
+        /// <summary>
+        /// A transaction has resumed after a reset or a power outage.
+        /// </summary>
+        public static TriggerReason  TxResumed               { get; }
+            = Register("TxResumed");
+
+        /// <summary>
+        /// The maximum cost has been reached, as set by transactionLimit.maxCost.
+        /// </summary>
+        public static TriggerReason  CostLimitReached        { get; }
+            = Register("CostLimitReached");
+
+        /// <summary>
+        /// The maximum state of charge has been reached, as set by transactionLimit.maxSoC.
+        /// </summary>
+        public static TriggerReason  SoCLimitReached         { get; }
+            = Register("SoCLimitReached");
+
+        /// <summary>
+        /// A limit of the transaction has been set or changed.
+        /// </summary>
+        public static TriggerReason  LimitSet                { get; }
+            = Register("LimitSet");
+
+        /// <summary>
+        /// The tariff of the EV driver cannot be used at this charging station.
+        /// </summary>
+        public static TriggerReason  TariffNotAccepted       { get; }
+            = Register("TariffNotAccepted");
+
         #endregion
 
 

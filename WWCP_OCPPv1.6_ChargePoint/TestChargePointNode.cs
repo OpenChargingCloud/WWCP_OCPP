@@ -665,6 +665,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         private OnUpdateFirmwareDelegate?        updateFirmwareProcessor;
         private OnSignedUpdateFirmwareDelegate?  signedUpdateFirmwareProcessor;
 
+        // How the files went the last time the central system was told.
+        private (UploadLogStatus Status, Int32? RequestId)?  logStatus;
+        private DiagnosticsStatus?                           diagnosticsStatus;
+        private FirmwareStatus?                              firmwareStatus;
+        private (FirmwareStatus  Status, Int32? RequestId)?  signedFirmwareStatus;
+
         /// <summary>
         /// What answers a GetLog request: whoever moves the files of the WWCP
         /// node this charge point runs in.
@@ -754,7 +760,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                   SourceRouting?     Destination         = null,
                                   CancellationToken  CancellationToken   = default)
 
-            => this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        {
+            this.logStatus = (Status, LogRequestId);
+            return this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        }
 
         /// <summary>
         /// Tell the central system how the upload of the diagnostics goes.
@@ -763,7 +772,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                           SourceRouting?     Destination         = null,
                                           CancellationToken  CancellationToken   = default)
 
-            => this.SendDiagnosticsStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
+        {
+            this.diagnosticsStatus = Status;
+            return this.SendDiagnosticsStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
+        }
 
         /// <summary>
         /// Tell the central system how the download of a firmware image goes.
@@ -772,7 +784,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                        SourceRouting?     Destination         = null,
                                        CancellationToken  CancellationToken   = default)
 
-            => this.SendFirmwareStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
+        {
+            this.firmwareStatus = Status;
+            return this.SendFirmwareStatusNotification(Status, Destination: Destination, CancellationToken: CancellationToken);
+        }
 
         /// <summary>
         /// Tell the central system how the download of a signed firmware image goes.
@@ -782,7 +797,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                              SourceRouting?     Destination         = null,
                                              CancellationToken  CancellationToken   = default)
 
-            => this.SendSignedFirmwareStatusNotification(Status, UpdateRequestId: UpdateRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        {
+            this.signedFirmwareStatus = (Status, UpdateRequestId);
+            return this.SendSignedFirmwareStatusNotification(Status, UpdateRequestId: UpdateRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        }
 
         #endregion
 
@@ -993,13 +1011,24 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
-            // No keys of its own: a key every charge point brought along, a password among them, would be known to all.
+            // No secrets of its own: a password every charge point brought along would be known to all. The
+            // keys of the specification are there without being given (StandardConfigurationKeys).
             foreach (var configurationKey in ConfigurationKeys ?? [])
                 this.Configuration.TryAdd(configurationKey.Key, configurationKey.Value);
 
+            this.standardKeys   = new StandardConfigurationKeys(this);
             this.Transactions   = new ChargePointTransactions (this);
             this.Authorization  = new ChargePointAuthorization(this);
             this.Simulator      = new ChargePointSimulator    (this);
+
+            // The interval of the central system goes before the one that was configured.
+            OnRegistered       += (status, interval) => {
+                if (status == RegistrationStatus.Accepted &&
+                    Configuration.TryGetValue(ConfigurationKey.Keys.HeartbeatInterval, out var heartbeatInterval))
+                {
+                    heartbeatInterval.Value = ((Int64) this.SendHeartbeatsEvery.TotalSeconds).ToString();
+                }
+            };
 
             WireEvents();
 
@@ -1089,6 +1118,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 status == RegistrationStatus.Accepted);
 
         /// <summary>
+        /// Whether this node may send what its central system asks it to: while it is Pending,
+        /// that is all it may send (OCPP 1.6, 4.2).
+        /// </summary>
+        private Boolean MaySendWhatIsAskedFor
+
+            => IsAccepted || LastRegistrationStatus == RegistrationStatus.Pending;
+
+        /// <summary>
+        /// The configuration keys of the specification.
+        /// </summary>
+        private readonly StandardConfigurationKeys standardKeys;
+
+        /// <summary>
         /// The value of a configuration key, or null where this node does not have it.
         /// </summary>
         internal String? ValueOf(String Key)
@@ -1097,11 +1139,122 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                    ? fromSource.Value
                    : Configuration.TryGetValue(Key, out var configurationData)
                          ? configurationData.Value
-                         : null;
+                         : standardKeys.Find(Key)?.Value();
+
+        #endregion
+
+        #region (private) StatusOfTrigger(...) / WhatIsTriggered(...) / Send...StatusAsItIs()
+
+        /// <summary>
+        /// Whether what a central system asks for is sent, which happens once it was told so (5.17).
+        /// </summary>
+        /// <param name="Request">The request.</param>
+        /// <param name="Send">How to send it, or null where this node does not know such a message.</param>
+        /// <param name="RequestedMessage">What is asked for.</param>
+        /// <param name="ConnectorId">The connector it is asked for, or null for all of them.</param>
+        private TriggerMessageStatus StatusOfTrigger(Object          Request,
+                                                     Func<Task>?     Send,
+                                                     MessageTrigger  RequestedMessage,
+                                                     Connector_Id?   ConnectorId)
+        {
+
+            if (Send is null)
+                return TriggerMessageStatus.NotImplemented;
+
+            if (!MaySendWhatIsAskedFor)
+                return TriggerMessageStatus.Rejected;
+
+            // A connector that does not matter to the message is ignored.
+            if (ConnectorId is Connector_Id connectorId                                               &&
+               (RequestedMessage == MessageTrigger.StatusNotification && connectorId.Value != 0 ||
+                RequestedMessage == MessageTrigger.MeterValues)                                       &&
+               !Connectors.Any(connector => connector.Id == connectorId))
+            {
+                return TriggerMessageStatus.Rejected;
+            }
+
+            AfterTheResponse(Request, Send);
+
+            return TriggerMessageStatus.Accepted;
+
+        }
+
+        /// <summary>
+        /// How to send what both requests can ask for.
+        /// </summary>
+        private Func<Task>? WhatIsTriggered(MessageTrigger  RequestedMessage,
+                                            Connector_Id?   ConnectorId)
+        {
+
+            if (RequestedMessage == MessageTrigger.BootNotification)
+                return () => this.SendBootNotification();
+
+            if (RequestedMessage == MessageTrigger.Heartbeat)
+                return () => this.SendHeartbeat();
+
+            if (RequestedMessage == MessageTrigger.StatusNotification)
+                return () => Simulator.SendStatusOf(ConnectorId);
+
+            // The transactions of an owner are metered by the owner.
+            if (RequestedMessage == MessageTrigger.MeterValues && OnRemoteStartTransactionByOwner is null)
+                return () => Transactions.SendMeterValues(ConnectorId);
+
+            return null;
+
+        }
+
+        // Nothing is going on where the last thing that was said is that it has come to an end.
+
+        private Task SendLogStatusAsItIs()
+
+            => logStatus is { Status: UploadLogStatus.Uploading } log
+                   ? this.SendLogStatusNotification(log.Status, log.RequestId)
+                   : this.SendLogStatusNotification(UploadLogStatus.Idle);
+
+        private Task SendDiagnosticsStatusAsItIs()
+
+            => this.SendDiagnosticsStatusNotification(
+                   diagnosticsStatus == DiagnosticsStatus.Uploading
+                       ? DiagnosticsStatus.Uploading
+                       : DiagnosticsStatus.Idle
+               );
+
+        private Task SendFirmwareStatusAsItIs()
+
+            => this.SendFirmwareStatusNotification(
+                   IsUnderWay(firmwareStatus)
+                       ? firmwareStatus!.Value
+                       : FirmwareStatus.Idle
+               );
+
+        private Task SendSignedFirmwareStatusAsItIs()
+
+            => IsUnderWay(signedFirmwareStatus?.Status)
+                   ? this.SendSignedFirmwareStatusNotification(signedFirmwareStatus!.Value.Status, UpdateRequestId: signedFirmwareStatus.Value.RequestId)
+                   : this.SendSignedFirmwareStatusNotification(FirmwareStatus.Idle);
+
+        private static Boolean IsUnderWay(FirmwareStatus? Status)
+
+            => Status is FirmwareStatus.Downloaded        or
+                         FirmwareStatus.Downloading       or
+                         FirmwareStatus.DownloadScheduled or
+                         FirmwareStatus.DownloadPaused    or
+                         FirmwareStatus.Installing        or
+                         FirmwareStatus.InstallRebooting  or
+                         FirmwareStatus.InstallScheduled  or
+                         FirmwareStatus.SignatureVerified;
 
         #endregion
 
         #region (private static) ToConfigurationKey(Key, ConfigurationData)
+
+        /// <summary>
+        /// A configuration key of the specification nobody has set, as GetConfiguration reports it.
+        /// </summary>
+        private static ConfigurationKey ToConfigurationKey(StandardConfigurationKeys.StandardKey Key)
+
+            => new (Key.Name, Key.AccessRights, Key.Value());
+
 
         /// <summary>
         /// The given configuration value as GetConfiguration reports it:
@@ -1707,7 +1860,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     await owner(request, cancellationToken) is RemoteStopTransactionResponse answered)
                     return answered;
 
+                // Neither is allowed while the charge point is Pending (4.2).
                 if (OnRemoteStopTransactionByOwner is null &&
+                    IsAccepted                             &&
                     Transactions.ConnectorOf(request.TransactionId) is ChargePointConnector connector)
                 {
 
@@ -1926,10 +2081,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
-            #region OnTriggerMessage
+            #region OnTriggerMessage / OnExtendedTriggerMessage
 
-            // The status of the connectors, and nothing else yet (5.17). Whoever knows more
-            // listens to OnTriggerMessage, and is asked instead.
+            // Whoever knows more listens to OnTriggerMessage or OnExtendedTriggerMessage, and is asked instead.
             OCPP.IN.OnTriggerMessageByDefault = (timestamp,
                                                  sender,
                                                  connection,
@@ -1938,29 +2092,62 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming TriggerMessage request for '{request.RequestedMessage}'.");
 
-                var status = TriggerMessageStatus.NotImplemented;
-
-                if (request.RequestedMessage == MessageTrigger.StatusNotification)
-                {
-
-                    status = IsAccepted &&
-                            (request.ConnectorId is null || request.ConnectorId.Value.Value == 0 || Connectors.Any(connector => connector.Id == request.ConnectorId))
-                                 ? TriggerMessageStatus.Accepted
-                                 : TriggerMessageStatus.Rejected;
-
-                    if (status == TriggerMessageStatus.Accepted)
-                        AfterTheResponse(request, () => Simulator.SendStatusOf(request.ConnectorId));
-
-                }
-
                 return Task.FromResult(
                            new TriggerMessageResponse(
                                request,
-                               status
+                               StatusOfTrigger(
+                                   request,
+                                   request.RequestedMessage == MessageTrigger.DiagnosticsStatusNotification
+                                       ? SendDiagnosticsStatusAsItIs
+                                       : request.RequestedMessage == MessageTrigger.FirmwareStatusNotification
+                                             ? SendFirmwareStatusAsItIs
+                                             : WhatIsTriggered(request.RequestedMessage, request.ConnectorId),
+                                   request.RequestedMessage,
+                                   request.ConnectorId
+                               )
                            )
                        );
 
             };
+
+            // Security white paper, 6.16: the logs and the signed firmware go before the
+            // diagnostics and the firmware of the core profile.
+            OCPP.IN.OnExtendedTriggerMessageByDefault = (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming ExtendedTriggerMessage request for '{request.RequestedMessage}'.");
+
+                return Task.FromResult(
+                           new ExtendedTriggerMessageResponse(
+                               request,
+                               StatusOfTrigger(
+                                   request,
+                                   request.RequestedMessage == MessageTrigger.LogStatusNotification
+                                       ? SendLogStatusAsItIs
+                                       : request.RequestedMessage == MessageTrigger.FirmwareStatusNotification
+                                             ? SendSignedFirmwareStatusAsItIs
+                                             : WhatIsTriggered(request.RequestedMessage, request.ConnectorId),
+                                   request.RequestedMessage,
+                                   request.ConnectorId
+                               )
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnExtendedTriggerMessageResponseSent += (timestamp,
+                                                              sender,
+                                                              connection,
+                                                              request,
+                                                              response,
+                                                              runtime,
+                                                              sentMessageResult,
+                                                              cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
 
             OCPP.OUT.OnTriggerMessageResponseSent += (timestamp,
                                                       sender,
@@ -2013,6 +2200,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                 )
                             );
 
+                        else if (standardKeys.Find(key) is { } standardKey)
+                            configurationKeys.Add(ToConfigurationKey(standardKey));
+
                         else
                             unknownKeys.Add(key);
 
@@ -2034,6 +2224,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                 configuration.Value
                             )
                         );
+
+                    foreach (var standardKey in standardKeys.All)
+                        if (mayBeRead(standardKey.Name)                  &&
+                           !Configuration.ContainsKey(standardKey.Name)  &&
+                            ConfigurationKeySources.All(source => source.Get(standardKey.Name) is null))
+                        {
+                            configurationKeys.Add(ToConfigurationKey(standardKey));
+                        }
+
                 }
 
                 return Task.FromResult(
@@ -2070,8 +2269,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     if (await source.ChangeAsync(request.Key, request.Value, SenderOf(request.NetworkPath), cancellationToken) is ConfigurationStatus status)
                         return new ChangeConfigurationResponse(request, status);
 
-                if (Configuration.TryGetValue(request.Key, out var configurationData))
+                var standardKey = standardKeys.Find(request.Key);
+
+                if (Configuration.TryGetValue(request.Key, out var configurationData) || standardKey is not null)
                 {
+
+                    configurationData ??= new ConfigurationData(standardKey!.Value(), standardKey.AccessRights);
 
                     // A read-only key keeps its value, whoever asks.
                     if (configurationData.AccessRights == AccessRights.ReadOnly)
@@ -2080,7 +2283,32 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                    ConfigurationStatus.Rejected
                                );
 
-                    configurationData.Value = request.Value;
+                    var value = request.Value;
+
+                    if (standardKey?.Check is Func<String, String?> check)
+                    {
+
+                        value = check(value);
+
+                        // Out of range, or not in the expected format (5.3).
+                        if (value is null)
+                            return new ChangeConfigurationResponse(
+                                       request,
+                                       ConfigurationStatus.Rejected
+                                   );
+
+                    }
+
+                    configurationData.Value = value;
+
+                    if (standardKey is not null)
+                    {
+
+                        Configuration.TryAdd(standardKey.Name, configurationData);
+
+                        standardKey.Changed?.Invoke(value);
+
+                    }
 
                     return new ChangeConfigurationResponse(
                                request,

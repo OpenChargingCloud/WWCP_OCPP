@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnExtendedTriggerMessageDelegate?                 OnExtendedTriggerMessage;
 
+        /// <summary>
+        /// Who answers an ExtendedTriggerMessage request as long as nobody listens to OnExtendedTriggerMessage.
+        /// </summary>
+        public OnExtendedTriggerMessageDelegate?                       OnExtendedTriggerMessageByDefault    { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnExtendedTriggerMessage,
+                                           OnExtendedTriggerMessage ?? OnExtendedTriggerMessageByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

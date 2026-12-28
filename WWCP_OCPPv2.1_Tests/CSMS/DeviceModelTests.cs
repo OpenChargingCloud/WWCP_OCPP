@@ -557,7 +557,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         #region GetBaseReport_SummaryInventory_Test()
 
         /// <summary>
-        /// A summary inventory is not supported, and no report follows.
+        /// A summary inventory says whether one can charge, and nothing else while nothing is wrong (B07.FR.09).
         /// </summary>
         [Test]
         public async Task GetBaseReport_SummaryInventory_Test()
@@ -573,11 +573,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ReportBase:               ReportBase.SummaryInventory
                                   );
 
-            await Task.Delay(300);
+            var report    = await CompleteReport(parts);
 
             Assert.Multiple(() => {
-                Assert.That(response.Status,   Is.EqualTo(GenericDeviceModelStatus.NotSupported));
-                Assert.That(parts,             Is.Empty);
+                Assert.That(response.Status,                                                         Is.EqualTo(GenericDeviceModelStatus.Accepted));
+                Assert.That(report.Select(reportData => reportData.Component.Name). Distinct(),      Is.EquivalentTo(new[] { "ChargingStation", "EVSE", "Connector" }));
+                Assert.That(report.Select(reportData => reportData.Variable. Name). Distinct(),      Is.EqualTo(new[] { "AvailabilityState" }));
             });
 
         }

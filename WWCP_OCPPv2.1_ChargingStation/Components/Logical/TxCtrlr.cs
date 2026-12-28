@@ -109,6 +109,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public Boolean                    StopTxOnEVSideDisconnect    { get; set; }
 
+        /// <summary>
+        /// How long an interruption may last for its transactions to be resumed afterwards. Without
+        /// it, or where it is zero, none is resumed, and a Reset of type ImmediateAndResume is Rejected.
+        /// </summary>
+        public TimeSpan                   ResumptionTimeout           { get; set; }
+
+        /// <summary>
+        /// Whether there is energy again once a transaction was resumed.
+        /// </summary>
+        public Boolean                    AllowEnergyTransferResumption    { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -123,6 +134,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="StopTxOnInvalidId">Whether the Charging Station will stop an ongoing transaction when it receives a non-accepted authorization status in TransactionEventResponse for this transaction.</param>
         /// <param name="MaxEnergyOnInvalidId">Maximum amount of energy in Wh delivered when an identifier is deauthorized by the CSMS after start of a transaction.</param>
         /// <param name="StopTxOnEVSideDisconnect">When set to true, the Charging Station SHALL administratively stop the transaction when the cable is unplugged from the EV.</param>
+        /// <param name="ResumptionTimeout">How long an interruption may last for its transactions to be resumed afterwards. Not at all by default.</param>
+        /// <param name="AllowEnergyTransferResumption">Whether there is energy again once a transaction was resumed.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
@@ -134,6 +147,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                        Boolean?                   TxBeforeAcceptedEnabled   = null,
                        Boolean?                   StopTxOnInvalidId         = null,
                        WattHour?                  MaxEnergyOnInvalidId      = null,
+                       TimeSpan?                  ResumptionTimeout         = null,
+                       Boolean                    AllowEnergyTransferResumption   = false,
 
                        String?                    Instance                  = null,
                        CustomData?                CustomData                = null)
@@ -153,6 +168,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.TxBeforeAcceptedEnabled   = TxBeforeAcceptedEnabled;
             this.StopTxOnInvalidId         = StopTxOnInvalidId;
             this.MaxEnergyOnInvalidId      = MaxEnergyOnInvalidId;
+
+            this.ResumptionTimeout              = ResumptionTimeout ?? TimeSpan.Zero;
+            this.AllowEnergyTransferResumption  = AllowEnergyTransferResumption;
 
 
             #region EVConnectionTimeOut
@@ -325,6 +343,57 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Description:      I18NString.Create("When set to true, the Charging Station SHALL administratively stop the transaction when the cable is unplugged from the EV.")
+
+                )
+            );
+
+            #endregion
+
+            #region ResumptionTimeout
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "ResumptionTimeout",
+                    ValueGetter:      () => ((UInt32) Math.Round(this.ResumptionTimeout.TotalSeconds)).ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 0, value => this.ResumptionTimeout = TimeSpan.FromSeconds(value)),
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  MutabilityTypes.ReadWrite
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          Unit:        UnitsOfMeasure.TimeSpan(),
+                                          DataType:    DataTypes.Integer
+                                      ),
+
+                    Description:      I18NString.Create("When the Charging Station was interrupted by a reset or a power outage not longer than this, its transactions are resumed. 0 means that none is resumed.")
+
+                )
+            );
+
+            #endregion
+
+            #region AllowEnergyTransferResumption
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "AllowEnergyTransferResumption",
+                    ValueGetter:      () => this.AllowEnergyTransferResumption ? "true" : "false",
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.AllowEnergyTransferResumption = value),
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  MutabilityTypes.ReadWrite
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          DataType:    DataTypes.Boolean
+                                      ),
+
+                    Description:      I18NString.Create("Whether energy transfer is allowed to be resumed when the transaction is resumed after a reset or a power outage.")
 
                 )
             );

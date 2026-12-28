@@ -1035,11 +1035,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             #region OnBootNotification
 
-            OCPP.IN.OnBootNotification += (timestamp,
-                                           sender,
-                                           connection,
-                                           request,
-                                           cancellationToken) => {
+            WireRegistration();
+
+            OCPP.IN.OnBootNotification += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
 
                 DebugX.Log($"'{Id}': Incoming BootNotification request: {request.ChargingStation.SerialNumber}, {request.Reason}");
 
@@ -1054,15 +1056,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     );
                 }
 
-                return Task.FromResult(
-                           new BootNotificationResponse(
-                               Request:               request,
-                               NetworkPath:           NetworkPath.From(Id),
-                               Status:                RegistrationStatus.Accepted,
-                               CurrentTime:           Now,
-                               Interval:              TimeSpan.FromMinutes(5),
-                               SerializationFormat:   request.SerializationFormat
-                           )
+                var status = await RegistrationOf(request);
+
+                return new BootNotificationResponse(
+                           Request:               request,
+                           NetworkPath:           NetworkPath.From(Id),
+                           Status:                status,
+                           CurrentTime:           Now,
+
+                           // Somebody works on a charging station that is Pending.
+                           Interval:              status == RegistrationStatus.Pending
+                                                      ? TimeSpan.FromSeconds(30)
+                                                      : TimeSpan.FromMinutes(5),
+
+                           SerializationFormat:   request.SerializationFormat
                        );
 
             };

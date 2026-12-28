@@ -2193,7 +2193,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(SetNetworkProfileStatus.Accepted));
+                    // The profile arrives as a whole, but this charging station has neither a VPN nor an APN.
+                    Assert.That(response.Status,                                             Is.EqualTo(SetNetworkProfileStatus.Rejected));
+                    Assert.That(response.StatusInfo?.ReasonCode,                             Is.EqualTo("InvalidNetworkConf"));
 
                     Assert.That(setNetworkProfileRequests.Count,                             Is.EqualTo(1));
 

@@ -102,7 +102,12 @@ namespace cloud.charging.open.protocols.OCPP
         /// <summary>
         /// A connector can be locked and unlocked again.
         /// </summary>
-        LockRepaired
+        LockRepaired,
+
+        /// <summary>
+        /// An EVSE was reset, and its charging station was not.
+        /// </summary>
+        EVSEReset
 
     }
 
