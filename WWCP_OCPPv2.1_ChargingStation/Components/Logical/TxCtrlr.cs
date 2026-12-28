@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Globalization;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
@@ -33,6 +35,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     /// </summary>
     public class TxCtrlr : ALogicalComponentConfig
     {
+
+        #region Data
+
+        /// <summary>
+        /// The points a transaction can start at.
+        /// </summary>
+        private static readonly String[] TxStartPoints  = [
+                                                              "ParkingBayOccupancy",
+                                                              "EVConnected",
+                                                              "Authorized",
+                                                              "PowerPathClosed",
+                                                              "EnergyTransfer",
+                                                              "DataSigned"
+                                                          ];
+
+        /// <summary>
+        /// The points a transaction can end at. DataSigned has no meaning here, and should not
+        /// be used as such (part 2, 2.7.6.2): with nothing else, a transaction would never end.
+        /// </summary>
+        private static readonly String[] TxStopPoints   = [.. TxStartPoints.Where(point => point != "DataSigned") ];
+
+        #endregion
 
         #region Properties
 
@@ -88,7 +112,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #region Constructor(s)
 
         /// <summary>
-        /// Create a new clock controller.
+        /// Create a new transaction controller.
         /// </summary>
         /// <param name="EVConnectionTimeOut">Interval in seconds from between "starting" of a transaction until incipient transaction is automatically canceled, due to failure of EV driver to (correctly) insert the charging cable connector(s) into the appropriate socket(s). The Charging Station SHALL go back to the original state, probably: 'Available'. "Starting" might be the swiping of the RFID, pressing a start button, a RequestStartTransactionRequest being received etc.</param>
         /// <param name="TxBeforeAcceptedEnabled">With this configuration variable the Charging Station can be configured to allow charging before having received a BootNotificationResponse with RegistrationStatus: Accepted. See: Transactions before being accepted by a CSMS.</param>
@@ -137,6 +161,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "EVConnectionTimeOut",
                     ValueGetter:      () => ((UInt32) Math.Round(this.EVConnectionTimeOut.TotalSeconds)).ToString(),
 
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 1, value => this.EVConnectionTimeOut = TimeSpan.FromSeconds(value)),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -170,6 +196,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.TxBeforeAcceptedEnabled = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -199,12 +227,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxStartPoint.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, TxStartPoints, points => this.TxStartPoint = [.. points.Select(OCPPv2_1.TxStartPoint.Parse)]),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList
+                                          DataType:    DataTypes.MemberList,
+                                          ValuesList:  TxStartPoints
                                       ),
 
                     Description:      I18NString.Create("Defines when the Charging Station starts a new transaction: first transactioneventRequest: eventType = Started. When any event in the given list occurs, the Charging Station SHALL start a transaction The Charging Station SHALL only send the Started event once for every transaction. It is advised to put all events that should be part of a transaction in the list, in case the start event never occurs. Because the possible events don’t always have to come in the same order it is possible to provide a list of events. Which ever comes first will then cause a transaction to be started. For example: EVConnected, Authorized would mean that a transaction is started when an EV is detected (Cable is connected), or when an EV Driver swipes his RFID card and the CSMS successfully authorizes the ID for charging.")
@@ -224,12 +255,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxStopPoint.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, TxStopPoints,  points => this.TxStopPoint  = [.. points.Select(OCPPv2_1.TxStopPoint. Parse)]),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList
+                                          DataType:    DataTypes.MemberList,
+                                          ValuesList:  TxStopPoints
                                       ),
 
                     Description:      I18NString.Create("Defines when the Charging Station ends a transaction: last transactioneventRequest: eventType = Ended. When any event in the given list is no longer valid, the Charging Station SHALL end the transaction. The Charging Station SHALL only send the Ended event once for every transaction. MaxEnergyOnInvalidId integer Maximum amount of energy in Wh delivered when an identifier is deauthorized by the CSMS after start of a transaction.")
@@ -250,6 +284,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.StopTxOnInvalidId = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -276,6 +312,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? "true"
                                                 : "false",
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.StopTxOnEVSideDisconnect = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -301,6 +339,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? ((UInt32) Math.Round(this.MaxEnergyOnInvalidId.Value.Value)).ToString()
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 0, value => this.MaxEnergyOnInvalidId = WattHour.FromWh(value)),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -317,6 +357,67 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
+
+        }
+
+        #endregion
+
+
+        #region (private static) SetInteger / SetBoolean / SetPoints (NewValue, ..., Set)
+
+        private static ValueSetterResponse SetInteger(String?        NewValue,
+                                                      Int32          Min,
+                                                      Action<Int32>  Set)
+        {
+
+            if (!Int32.TryParse(NewValue, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is not an integer!");
+
+            if (value < Min)
+                return ValueSetterResponse.Rejected(null, "ValueOutOfRange", $"The value must be at least {Min}!");
+
+            Set(value);
+
+            return ValueSetterResponse.Accepted(value.ToString(CultureInfo.InvariantCulture));
+
+        }
+
+
+        private static ValueSetterResponse SetBoolean(String?          NewValue,
+                                                      Action<Boolean>  Set)
+        {
+
+            if (NewValue is not ("true" or "false"))
+                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is neither 'true' nor 'false'!");
+
+            Set(NewValue == "true");
+
+            return ValueSetterResponse.Accepted(NewValue);
+
+        }
+
+
+        private static ValueSetterResponse SetPoints(String?                      NewValue,
+                                                     String[]                     Known,
+                                                     Action<IEnumerable<String>>  Set)
+        {
+
+            var points = (NewValue ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).
+                                          Distinct().
+                                          ToArray();
+
+            // Without any, transactions would never start or never end.
+            if (points.Length == 0)
+                return ValueSetterResponse.Rejected(null, "InvalidValue", "At least one point is needed!");
+
+            var unknown = points.Except(Known).ToArray();
+
+            if (unknown.Length > 0)
+                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{unknown[0]}' is not one of {String.Join(", ", Known)}!");
+
+            Set(points);
+
+            return ValueSetterResponse.Accepted(String.Join(",", points));
 
         }
 

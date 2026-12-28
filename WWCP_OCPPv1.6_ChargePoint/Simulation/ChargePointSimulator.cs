@@ -32,9 +32,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// </summary>
     /// <remarks>
     /// Nothing happens here by itself: a node whose simulator nobody uses behaves as if there were
-    /// none. What the charge point makes of what happens is what OCPP asks of it without any
-    /// transaction: it tells the status of a connector that changed (OCPP 1.6, 4.9), asks the central
-    /// system about an identification tag (4.1), and boots (4.2). Transactions do not follow from it yet.
+    /// none. What the charge point makes of what happens is what OCPP asks of it: it tells the status
+    /// of a connector that changed (OCPP 1.6, 4.9), asks the central system about an identification
+    /// tag (4.1), and boots (4.2). The transactions that follow from it are those of its
+    /// <see cref="ChargePointTransactions"/>.
     /// </remarks>
     public sealed class ChargePointSimulator : IChargePointSimulator,
                                                IDisposable
@@ -43,7 +44,6 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         #region Data
 
         private readonly TestChargePointNode       chargePoint;
-        private readonly Object                    hardware           = new();
         private readonly Object                    bootLock           = new();
 
         private          CancellationTokenSource?  booting;
@@ -182,10 +182,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                        connector.IsEVSuspended  = false;
 
                        if (!OnlyAtTheEV)
-                       {
-                           connector.IsPluggedIn      = false;
-                           connector.AuthorizedIdTag  = null;
-                       }
+                           connector.IsPluggedIn = false;
 
                        return true;
 
@@ -202,11 +199,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                                              CancellationToken  CancellationToken   = default)
         {
 
-            if (!await Happens(HardwareEvents.IdTokenPresented, ConnectorId, connector => true, IdTag) ||
-                !chargePoint.IsAccepted)
-            {
+            if (!await Happens(HardwareEvents.IdTokenPresented, ConnectorId, connector => true, IdTag))
                 return null;
-            }
+
+            var connector = chargePoint.Connectors.First(connector => connector.Id == ConnectorId);
+
+            // Whoever began ends it, and nobody has to be asked about that (OCPP 1.6, 4.1).
+            if (await chargePoint.Transactions.StopWith(connector, IdTag))
+                return AuthorizationStatus.Accepted;
+
+            if (!chargePoint.IsAccepted)
+                return null;
 
             var response = await chargePoint.Authorize(
                                      IdTag:              IdTag,
@@ -216,14 +219,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (response.Result.ResultCode != ResultCode.OK)
                 return null;
 
-            var connector = chargePoint.Connectors.First(connector => connector.Id == ConnectorId);
-
-            // Whom a connector is reserved for is no question of the central system alone (OCPP 1.6, 5.13).
-            if (response.IdTagInfo.Status == AuthorizationStatus.Accepted &&
-               (!connector.IsReserved || connector.IdToken == IdTag))
-            {
-                await TellWhatChanged(connector, () => connector.AuthorizedIdTag = IdTag);
-            }
+            if (response.IdTagInfo.Status == AuthorizationStatus.Accepted)
+                await chargePoint.Transactions.Authorized(connector, IdTag, response.IdTagInfo.ParentIdTag);
 
             return response.IdTagInfo.Status;
 
@@ -386,7 +383,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// <inheritdoc/>
         /// <remarks>
         /// What is plugged in, reserved, out of order or faulty stays so (OCPP 1.6, 4.9).
-        /// Who was authorized is forgotten.
+        /// Who was authorized is forgotten, and a transaction has ended: its end is told once the
+        /// central system has accepted the charge point.
         /// </remarks>
         public async Task<Boolean> Boot(Boolean            AfterAReset         = false,
                                         CancellationToken  CancellationToken   = default)
@@ -407,8 +405,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 chargePoint.ForgetRegistration();
 
-                foreach (var connector in chargePoint.Connectors)
-                    connector.AuthorizedIdTag = null;
+                chargePoint.Transactions.EndAll(AfterAReset
+                                                    ? Reasons.Reboot
+                                                    : Reasons.PowerLoss);
 
                 if (ConnectAnew is not null)
                     await ConnectAnew(thisBoot.Token);
@@ -460,7 +459,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             await SendStatus(Connector_Id.Parse(0), ChargePointStatus.Available, ChargePointErrorCodes.NoError);
 
             foreach (var connector in chargePoint.Connectors.OrderBy(connector => connector.Id))
-                await SendStatus(connector.Id, StatusOf(connector), connector.Fault ?? ChargePointErrorCodes.NoError);
+                await SendStatus(connector.Id, chargePoint.Transactions.StatusOf(connector), connector.Fault ?? ChargePointErrorCodes.NoError);
 
             await chargePoint.SendSecurityEventNotification(
                       Type:       AfterAReset
@@ -468,6 +467,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                       : SecurityEvent.StartupOfTheDevice,
                       Timestamp:  chargePoint.Now
                   );
+
+            // What waited for the central system to accept the charge point.
+            await chargePoint.Transactions.SendAll();
 
             return true;
 
@@ -504,12 +506,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         #region Dispose()
 
         /// <summary>
-        /// Stop booting.
+        /// Stop booting, and what waits for the hardware.
         /// </summary>
         public void Dispose()
         {
+
             lock (bootLock)
                 booting?.Cancel();
+
+            chargePoint.Transactions.Dispose();
+
         }
 
         #endregion
@@ -535,7 +541,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             var changed = false;
 
-            await TellWhatChanged(
+            await chargePoint.Transactions.Change(
                       connector,
                       () => changed = Change(connector),
                       () => changed
@@ -563,66 +569,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
-        #region (private) TellWhatChanged(Connector, Change, Before = null)
-
-        /// <summary>
-        /// Change something at a connector, and tell the central system its status, when it is another
-        /// one or has another reason afterwards.
-        /// </summary>
-        /// <param name="Connector">The connector.</param>
-        /// <param name="Change">What changes.</param>
-        /// <param name="Before">What to do before the central system is told.</param>
-        private async Task TellWhatChanged(ChargePointConnector  Connector,
-                                           Action                Change,
-                                           Func<Task>?           Before   = null)
-        {
-
-            (ChargePointStatus Status, ChargePointErrorCodes? Fault) before, now;
-
-            lock (hardware)
-            {
-                before  = (StatusOf(Connector), Connector.Fault);
-                Change();
-                now     = (StatusOf(Connector), Connector.Fault);
-            }
-
-            if (Before is not null)
-                await Before();
-
-            // Once the central system has accepted the charge point, it is told of every connector anyway.
-            if (now != before && chargePoint.IsAccepted)
-                await SendStatus(Connector.Id, now.Status, now.Fault ?? ChargePointErrorCodes.NoError);
-
-        }
-
-        #endregion
-
-        #region (private) StatusOf(Connector) / SendStatus(ConnectorId, Status, ErrorCode)
-
-        /// <summary>
-        /// The status of a connector without a transaction. It is Preparing as soon as somebody begins
-        /// to use it, and where it is reserved, once whom it is reserved for is there (OCPP 1.6, 4.9: A2, G2).
-        /// </summary>
-        private static ChargePointStatus StatusOf(ChargePointConnector Connector)
-        {
-
-            if (Connector.Fault.HasValue)
-                return ChargePointStatus.Faulted;
-
-            if (Connector.Availability == Availabilities.Inoperative)
-                return ChargePointStatus.Unavailable;
-
-            if (Connector.AuthorizedIdTag.HasValue)
-                return ChargePointStatus.Preparing;
-
-            if (Connector.IsReserved)
-                return ChargePointStatus.Reserved;
-
-            return Connector.IsPluggedIn || Connector.IsParkingBayOccupied
-                       ? ChargePointStatus.Preparing
-                       : ChargePointStatus.Available;
-
-        }
+        #region (private) SendStatus(ConnectorId, Status, ErrorCode)
 
         private Task SendStatus(Connector_Id           ConnectorId,
                                 ChargePointStatus      Status,

@@ -33,10 +33,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// </summary>
     /// <remarks>
     /// Nothing happens here by itself: a node whose simulator nobody uses behaves as if there
-    /// were none. What the station makes of what happens is what OCPP asks of it without any
-    /// transaction: it tells the status of a connector that changed (G01), asks the CSMS about
-    /// an identification token (C01), and boots (B01 - B03). Transactions do not follow from
-    /// it yet.
+    /// were none. The station tells the status of a connector that changed (G01), asks the CSMS
+    /// about an identification token (C01), and boots (B01 - B03). What becomes of its
+    /// transactions, see <see cref="ChargingStationTransactions"/>.
     /// </remarks>
     public sealed class ChargingStationSimulator : IChargingStationSimulator,
                                                    IDisposable
@@ -195,10 +194,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        evse.IsEVSuspended  = false;
 
                        if (!OnlyAtTheEV)
-                       {
-                           connector.IsPluggedIn   = false;
-                           evse.AuthorizedIdToken  = null;
-                       }
+                           connector.IsPluggedIn = false;
 
                        return true;
 
@@ -216,11 +212,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         {
 
             if (!await Happens(HardwareEvents.IdTokenPresented, EVSEId, evse => true, IdToken: IdToken) ||
-                !station.TryGetEVSE(EVSEId, out var evse)                                                ||
-                !station.IsAccepted)
+                !station.TryGetEVSE(EVSEId, out var evse))
             {
                 return null;
             }
+
+            // Whoever began ends it, and nobody has to be asked about that (E07.FR.01, C01.FR.03).
+            if (station.Transactions.MayStop(evse, IdToken))
+            {
+                await Stop(evse, IdToken);
+                return AuthorizationStatus.Accepted;
+            }
+
+            if (!station.IsAccepted)
+                return null;
 
             var response = await station.Authorize(
                                      IdToken:            IdToken,
@@ -232,16 +237,50 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             var groupIdToken = response.IdTokenInfo.GroupIdToken;
 
-            // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
-            if (response.IdTokenInfo.Status == AuthorizationStatus.Accepted &&
-               (station.ReservationOf(EVSEId) is not Reservation reservation ||
-                reservation.Admits(IdToken)                                  ||
-               (groupIdToken is not null && reservation.Admits(groupIdToken))))
+            if (response.IdTokenInfo.Status == AuthorizationStatus.Accepted)
             {
-                await TellWhatChanged(evse, () => evse.AuthorizedIdToken = IdToken);
+
+                // C09.FR.03
+                if (station.Transactions.MayStop(evse, IdToken, groupIdToken))
+                    await Stop(evse, IdToken);
+
+                // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
+                else if (station.ReservationOf(EVSEId) is not Reservation reservation ||
+                         reservation.Admits(IdToken)                                  ||
+                        (groupIdToken is not null && reservation.Admits(groupIdToken)))
+                {
+                    await TellWhatChanged(evse, () => station.Transactions.Authorize(evse, IdToken, groupIdToken));
+                    await station.Transactions.Send(evse);
+                }
+
             }
 
             return response.IdTokenInfo.Status;
+
+        }
+
+        #endregion
+
+        #region (private) Stop(EVSE, IdToken)
+
+        /// <summary>
+        /// The EV driver wants the charging to stop.
+        /// </summary>
+        private async Task Stop(ChargingStationEVSE  EVSE,
+                                IdToken              IdToken)
+        {
+
+            await TellWhatChanged(
+                      EVSE,
+                      () => station.Transactions.Stop(
+                                EVSE,
+                                TriggerReason.StopAuthorized,
+                                StopTransactionReason.Local,
+                                IdToken
+                            )
+                  );
+
+            await station.Transactions.Send(EVSE);
 
         }
 
@@ -406,7 +445,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <inheritdoc/>
         /// <remarks>
         /// What is plugged in, reserved, out of order or faulty stays so (B11.FR.02, B11.FR.05).
-        /// Who was authorized is forgotten.
+        /// Who was authorized is forgotten, unless a transaction is under way: that goes on.
         /// </remarks>
         public async Task<Boolean> Boot(BootReason         Reason,
                                         CancellationToken  CancellationToken   = default)
@@ -427,8 +466,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 station.ForgetRegistration();
 
-                foreach (var evse in station.EVSEs)
-                    evse.AuthorizedIdToken = null;
+                station.Transactions.ForgetAuthorizations();
 
                 if (ConnectAnew is not null)
                     await ConnectAnew(thisBoot.Token);
@@ -490,6 +528,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                       Timestamp:  station.Now
                   );
 
+            // What waited for the CSMS to accept the station.
+            await station.Transactions.SendAll();
+
             return true;
 
         }
@@ -549,13 +590,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return (new ResetResponse(ResetRequest, ResetStatus.Scheduled), null);
             }
 
-            // It would have to end the transactions first (B12.FR.04), which nothing here can yet.
-            return (new ResetResponse(
-                        ResetRequest,
-                        ResetStatus.Rejected,
-                        new StatusInfo("TxInProgress", "This charging station does not end its transactions for a reset yet.")
-                    ),
-                    null);
+            // It ends its transactions before it boots (B12.FR.04), and does not wait any more.
+            Interlocked.Exchange(ref resetOnceIdle, 0);
+
+            return (new ResetResponse(ResetRequest, ResetStatus.Accepted), BootReason.RemoteReset);
 
         }
 
@@ -575,12 +613,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region Dispose()
 
         /// <summary>
-        /// Stop booting.
+        /// Stop booting, and what waits for the hardware.
         /// </summary>
         public void Dispose()
         {
+
             lock (bootLock)
                 booting?.Cancel();
+
+            station.Transactions.Dispose();
+
         }
 
         #endregion
@@ -615,7 +657,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Something happens at an EVSE: note it, tell whoever listens, and tell the CSMS
-        /// of every connector whose status it changed.
+        /// of every connector whose status it changed, and what became of its transaction.
         /// </summary>
         private async Task<Boolean> Happens(HardwareEvents                       Event,
                                             EVSE_Id                              EVSEId,
@@ -632,7 +674,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             await TellWhatChanged(
                       evse,
-                      () => changed = Change(evse),
+                      () => {
+                          changed = Change(evse);
+                          if (changed)
+                              station.Transactions.HardwareChanged(evse, Event);
+                      },
                       () => changed
                                 ? station.LogEvent(
                                       nameof(ChargingStationSimulator),
@@ -652,6 +698,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   )
                                 : Task.CompletedTask
                   );
+
+            await station.Transactions.Send(evse);
 
             return changed;
 

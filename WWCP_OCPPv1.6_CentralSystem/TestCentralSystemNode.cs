@@ -146,6 +146,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         public NetworkingNode.OnStartTransactionDelegate?  StartTransactionProcessor    { get; set; }
 
         /// <summary>
+        /// The transactions this central system was told of, whoever answered.
+        /// </summary>
+        public CentralSystemTransactions  Transactions    { get; } = new();
+
+        /// <summary>
         /// What answers a charge point's SignCertificate request in place of
         /// the test CA of this node: a PKI the request is sent on to, say.
         /// Null for the test CA.
@@ -494,6 +499,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 // We can not say 'NO!" anyway!
 
+                Transactions.Measured(request);
+
                 return Task.FromResult(
                            new MeterValuesResponse(
                                Request:      request,
@@ -507,14 +514,23 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #region OnStartTransaction
 
-            OCPP.IN.OnStartTransaction += (timestamp,
-                                           sender,
-                                           connection,
-                                           request,
-                                           cancellationToken) => {
+            OCPP.IN.OnStartTransaction += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
 
                 if (StartTransactionProcessor is NetworkingNode.OnStartTransactionDelegate processor)
-                    return processor(timestamp, sender, connection, request, cancellationToken);
+                {
+
+                    var answered = await processor(timestamp, sender, connection, request, cancellationToken);
+
+                    if (answered.Result.ResultCode == ResultCode.OK)
+                        Transactions.Began(request, answered.TransactionId);
+
+                    return answered;
+
+                }
 
                 // ConnectorId
                 // IdTag
@@ -522,17 +538,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 // MeterStart
                 // ReservationId
 
-                return Task.FromResult(
-                           new StartTransactionResponse(
-                               Request:         request,
-                               TransactionId:   Transaction_Id.NewRandom,
-                               IdTagInfo:       idTags.TryGetValue(request.IdTag, out var idTagInfo)
-                                                    ? idTagInfo
-                                                    : new IdTagInfo(
-                                                          AuthorizationStatus.Invalid
-                                                      ),
-                               CustomData:      null
-                           )
+                return new StartTransactionResponse(
+                           Request:         request,
+                           TransactionId:   Transactions.IdFor(request),
+                           IdTagInfo:       idTags.TryGetValue(request.IdTag, out var idTagInfo)
+                                                ? idTagInfo
+                                                : new IdTagInfo(
+                                                      AuthorizationStatus.Invalid
+                                                  ),
+                           CustomData:      null
                        );
 
             };
@@ -579,6 +593,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 // IdTag
                 // Reason
                 // TransactionData
+
+                Transactions.Ended(request);
 
                 return Task.FromResult(
                            new StopTransactionResponse(

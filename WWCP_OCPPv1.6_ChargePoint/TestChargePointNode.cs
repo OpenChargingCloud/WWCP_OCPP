@@ -796,14 +796,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// <summary>
         /// Answers a RemoteStartTransaction - the owner of this node has the
         /// sessions and the transactions, and starts one of its own - or null
-        /// to leave it to this node, which starts nothing by itself.
+        /// to leave it to the <see cref="Transactions"/> of this node. Where
+        /// there is an owner without an answer, nothing starts.
         /// </summary>
         public Func<RemoteStartTransactionRequest, CancellationToken, Task<RemoteStartTransactionResponse?>>?  OnRemoteStartTransactionByOwner  { get; set; }
 
         /// <summary>
         /// Answers a RemoteStopTransaction - the owner of this node knows which
         /// of its transactions that is, and ends it - or null to leave it to
-        /// this node, which has none to stop.
+        /// the <see cref="Transactions"/> of this node. Where there is an owner
+        /// without an answer, nothing stops.
         /// </summary>
         public Func<RemoteStopTransactionRequest, CancellationToken, Task<RemoteStopTransactionResponse?>>?  OnRemoteStopTransactionByOwner  { get; set; }
 
@@ -995,7 +997,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             foreach (var configurationKey in ConfigurationKeys ?? [])
                 this.Configuration.TryAdd(configurationKey.Key, configurationKey.Value);
 
-            this.Simulator = new ChargePointSimulator(this);
+            this.Transactions  = new ChargePointTransactions(this);
+            this.Simulator     = new ChargePointSimulator   (this);
 
             WireEvents();
 
@@ -1004,17 +1007,64 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         #endregion
 
 
-        #region Simulator / (internal) IsAccepted
+        #region (private) AfterTheResponse(Request, Send) / ResponseSent(Request, SentMessageResult)
 
         /// <summary>
-        /// The Resets this node boots after, once they are answered.
+        /// What to do once the response to a request is out.
         /// </summary>
-        private readonly ConcurrentDictionary<Object, Boolean> bootAfter = new (ReferenceEqualityComparer.Instance);
+        private readonly ConcurrentDictionary<Object, Func<Task>> afterTheResponse = new (ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Do something once the response to the given request is out, and not before.
+        /// </summary>
+        private void AfterTheResponse(Object      Request,
+                                      Func<Task>  Send)
+
+            => afterTheResponse[Request] = Send;
+
+        /// <summary>
+        /// The response to the given request is out: do what waited for it.
+        /// </summary>
+        private Task ResponseSent(Object              Request,
+                                  SentMessageResults  SentMessageResult)
+        {
+
+            if (afterTheResponse.TryRemove(Request, out var send) &&
+                SentMessageResult == SentMessageResults.Success)
+            {
+
+                // Not awaited here: this runs while the response is being sent, and the
+                // answers to what is sent now come in over that same connection.
+                _ = Task.Run(async () => {
+                    try
+                    {
+                        await send();
+                    }
+                    catch (Exception e)
+                    {
+                        DebugX.LogException(e, $"What follows the response to a {Request.GetType().Name}");
+                    }
+                });
+
+            }
+
+            return Task.CompletedTask;
+
+        }
+
+        #endregion
+
+        #region Simulator / Transactions / (internal) IsAccepted / ValueOf(Key)
 
         /// <summary>
         /// The hardware of this node: cables, EVs, identification tags and the power switch.
         /// </summary>
         public ChargePointSimulator Simulator { get; }
+
+        /// <summary>
+        /// The transactions of this node, where no owner has them.
+        /// </summary>
+        public ChargePointTransactions Transactions { get; }
 
         /// <summary>
         /// Whether the central system has accepted this node, or was never asked to: only then it
@@ -1025,6 +1075,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             => !Simulator.IsBooting &&
                (LastRegistrationStatus is not RegistrationStatus status ||
                 status == RegistrationStatus.Accepted);
+
+        /// <summary>
+        /// The value of a configuration key, or null where this node does not have it.
+        /// </summary>
+        internal String? ValueOf(String Key)
+
+            => ConfigurationKeySources.Select(source => source.Get(Key)).FirstOrDefault(found => found is not null) is ConfigurationKey fromSource
+                   ? fromSource.Value
+                   : Configuration.TryGetValue(Key, out var configurationData)
+                         ? configurationData.Value
+                         : null;
 
         #endregion
 
@@ -1542,7 +1603,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 DebugX.Log($"ChargeBox[{Id}] Incoming '{request.ResetType}' reset request accepted.");
 
                 if (Simulator.BootAfterReset)
-                    bootAfter.TryAdd(request, true);
+                    AfterTheResponse(request, async () => {
+
+                        // Before the reset, a hard one too, as long as it is possible (5.14).
+                        await Transactions.StopAll(
+                                  request.ResetType == ResetType.Hard
+                                      ? Reasons.HardReset
+                                      : Reasons.SoftReset
+                              );
+
+                        await Simulator.Boot(AfterAReset: true);
+
+                    });
 
                 return new ResetResponse(
                            request,
@@ -1559,23 +1631,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                              response,
                                              runtime,
                                              sentMessageResult,
-                                             cancellationToken) => {
+                                             cancellationToken)
 
-                if (bootAfter.TryRemove(request, out _) && sentMessageResult == SentMessageResults.Success)
-                    _ = Task.Run(async () => {
-                        try
-                        {
-                            await Simulator.Boot(AfterAReset: true);
-                        }
-                        catch (Exception e)
-                        {
-                            DebugX.LogException(e, "Booting after a Reset");
-                        }
-                    }, CancellationToken.None);
-
-                return Task.CompletedTask;
-
-            };
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -1593,7 +1651,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     await owner(request, cancellationToken) is RemoteStartTransactionResponse answered)
                     return answered;
 
-                DebugX.Log($"ChargeBox[{Id}] Incoming RemoteStartTransaction for connector '{request.ConnectorId?.ToString() ?? "-"}' rejected: nothing here starts by itself.");
+                if (OnRemoteStartTransactionByOwner is null &&
+                    Transactions.ConnectorFor(request) is ChargePointConnector connector)
+                {
+
+                    AfterTheResponse(request, () => Transactions.Start(request, connector));
+
+                    return new RemoteStartTransactionResponse(
+                               request,
+                               RemoteStartStopStatus.Accepted
+                           );
+
+                }
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming RemoteStartTransaction for connector '{request.ConnectorId?.ToString() ?? "-"}' rejected.");
 
                 return new RemoteStartTransactionResponse(
                            request,
@@ -1601,6 +1672,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                        );
 
             };
+
+            OCPP.OUT.OnRemoteStartTransactionResponseSent += (timestamp,
+                                                              sender,
+                                                              connection,
+                                                              request,
+                                                              response,
+                                                              runtime,
+                                                              sentMessageResult,
+                                                              cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
 
             OCPP.IN.OnRemoteStopTransaction += async (timestamp,
                                                       sender,
@@ -1612,6 +1695,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     await owner(request, cancellationToken) is RemoteStopTransactionResponse answered)
                     return answered;
 
+                if (OnRemoteStopTransactionByOwner is null &&
+                    Transactions.ConnectorOf(request.TransactionId) is ChargePointConnector connector)
+                {
+
+                    AfterTheResponse(request, () => Transactions.Stop(connector, Reasons.Remote));
+
+                    return new RemoteStopTransactionResponse(
+                               request,
+                               RemoteStartStopStatus.Accepted
+                           );
+
+                }
+
                 DebugX.Log($"ChargeBox[{Id}] Incoming RemoteStopTransaction of transaction '{request.TransactionId}' rejected: there is none here.");
 
                 return new RemoteStopTransactionResponse(
@@ -1620,6 +1716,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                        );
 
             };
+
+            OCPP.OUT.OnRemoteStopTransactionResponseSent += (timestamp,
+                                                             sender,
+                                                             connection,
+                                                             request,
+                                                             response,
+                                                             runtime,
+                                                             sentMessageResult,
+                                                             cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 

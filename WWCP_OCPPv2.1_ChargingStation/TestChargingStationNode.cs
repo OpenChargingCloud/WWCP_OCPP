@@ -141,7 +141,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// sessions and the transactions, and starts one of its own - or null
         /// to leave it to this node, which pretends to charge on its EVSEs.
         /// </summary>
-        public Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>>?  OnRequestStartTransactionByOwner  { get; set; }
+        /// <remarks>
+        /// The TxCtrlr of this node would say nothing about the transactions of its owner, and
+        /// is taken away with this.
+        /// </remarks>
+        public Func<CSMS.RequestStartTransactionRequest, CancellationToken, Task<CS.RequestStartTransactionResponse?>>?  OnRequestStartTransactionByOwner
+        {
+            get;
+            set
+            {
+
+                field = value;
+
+                var isThere = GetComponentConfigs(nameof(TxCtrlr)).Contains(Transactions.Settings);
+
+                if (value is not null && isThere)
+                    RemoveComponent(nameof(TxCtrlr));
+
+                else if (value is null && !isThere)
+                    AddComponent(Transactions.Settings);
+
+            }
+        }
 
         /// <summary>
         /// Answers a RequestStopTransaction - the owner of this node knows
@@ -297,12 +318,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
-        #region Simulator / (internal) IsAccepted
+        #region Simulator / Transactions / (internal) IsAccepted
 
         /// <summary>
         /// The hardware of this node: cables, EVs, identification tokens and the power switch.
         /// </summary>
-        public ChargingStationSimulator Simulator { get; }
+        public ChargingStationSimulator     Simulator       { get; }
+
+        /// <summary>
+        /// The transactions of this node, where its owner does not start them.
+        /// </summary>
+        public ChargingStationTransactions  Transactions    { get; }
 
         /// <summary>
         /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
@@ -658,7 +684,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         {
 
-            this.Simulator = new ChargingStationSimulator(this);
+            this.Simulator     = new ChargingStationSimulator(this);
+            this.Transactions  = new ChargingStationTransactions(this);
+
+            AddComponent(Transactions.Settings);
 
             #region The policy table (white paper "Signed OCPP Messages and Signer Roles", chapter 5)
 
@@ -1267,7 +1296,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // where none was asked for (use case E14).
                 return new GetTransactionStatusResponse(
                            request,
-                           MessagesInQueue:    false,
+                           MessagesInQueue:    Transactions.MessagesInQueue(request.TransactionId),
                            OngoingIndicator:   request.TransactionId.HasValue
                                                    ? evses.Values.Any(evse => evse.IsCharging && evse.TransactionId == request.TransactionId)
                                                    : null
@@ -1316,118 +1345,66 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     await owner(request, ct) is CS.RequestStartTransactionResponse answered)
                     return answered;
 
-                RequestStartTransactionResponse? response = null;
-
                 // B02.FR.05
                 if (!IsAccepted)
                     return new RequestStartTransactionResponse(request, RequestStartStopStatus.Rejected);
 
                 DebugX.Log($"Charging station '{Id}': Incoming RequestStartTransaction for '{(request.EVSEId?.ToString() ?? "-")}'!");
 
-                // ToDo: lock(evses)
-
+                // Somebody may have plugged in already, and even have started a transaction with
+                // that: this one is only refused where somebody is authorized there.
                 if (request.EVSEId.HasValue &&
                     evses.TryGetValue(request.EVSEId.Value, out var evse) &&
                     evse.AdminStatus == OperationalStatus.Operative       &&
                    (ReservationOf(evse.Id) is not Reservation reservation ||
                     reservation.Admits(request.IdToken)                  ||
-                   (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))) &&
-                    !evse.IsCharging)
+                   (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))))
                 {
 
-                    evse.IsCharging              = true;
-                    evse.TransactionId           = Transaction_Id.NewRandom;
-                    evse.RemoteStartId           = request.RequestStartTransactionRequestId;
+                    var wasReserved = evse.IsReserved;
 
-                    evse.StartTimestamp          = Now;
-                    evse.MeterStartValue         = 0;
-                    evse.SignedStartMeterValue   = "0";
+                    if (Transactions.Authorize(evse, request.IdToken, request.GroupIdToken, request))
+                    {
 
-                    evse.StopTimestamp           = null;
-                    evse.MeterStopValue          = null;
-                    evse.SignedStopMeterValue    = null;
+                        AfterTheResponse(request, async () => {
 
-                    evse.IdToken                 = request.IdToken;
-                    evse.GroupIdToken            = request.GroupIdToken;
-                    evse.ChargingProfile         = request.ChargingProfile;
+                            if (wasReserved)
+                                await SendStatusOf(evse.Id);
 
-                    _ = Task.Run(async () => {
+                            await Transactions.Send(evse);
 
-                        await Task.Delay(500);
+                        });
 
-                        await this.SendTransactionEvent(
-
-                                  EventType:            TransactionEvents.Started,
-                                  Timestamp:            evse.StartTimestamp.Value,
-                                  TriggerReason:        TriggerReason.RemoteStart,
-                                  SequenceNumber:       1,
-                                  TransactionInfo:      new Transaction(
-                                                            Id:       evse.TransactionId.Value,
-                                                            ChargingState:       ChargingStates.Charging,
-                                                            TimeSpentCharging:   TimeSpan.Zero,
-                                                            StoppedReason:       null,
-                                                            RemoteStartId:       request.RequestStartTransactionRequestId,
-                                                            CustomData:          null
-                                                        ),
-
-                                  Offline:              false,
-                                  NumberOfPhasesUsed:   3,
-                                  CableMaxCurrent:      Ampere.FromA(32),
-                                  ReservationId:        evse.ReservationId,
-                                  IdToken:              evse.IdToken,
-                                  EVSE:                 new EVSE(
-                                                            Id:            evse.Id,
-                                                            ConnectorId:   evse.Connectors.First().Id,
-                                                            CustomData:    null
-                                                        ),
-                                  MeterValues:          new[] {
-                                                            new MeterValue(
-                                                                Timestamp:       evse.StartTimestamp.Value,
-                                                                SampledValues:   new[] {
-                                                                                     new SampledValue(
-                                                                                         Value:                 evse.MeterStartValue.Value,
-                                                                                         Context:               ReadingContext.TransactionBegin,
-                                                                                         Measurand:             Measurand.Current_Export,
-                                                                                         Phase:                 null,
-                                                                                         MeasurementLocation:   MeasurementLocation.Outlet,
-                                                                                         SignedMeterValue:      new SignedMeterValue(
-                                                                                                                    SignedMeterData:   evse.SignedStartMeterValue,
-                                                                                                                    SigningMethod:     "secp256r1",
-                                                                                                                    EncodingMethod:    "base64",
-                                                                                                                    PublicKey:         "04cafebabe",
-                                                                                                                    CustomData:        null
-                                                                                                                ),
-                                                                                         UnitOfMeasure:         null,
-                                                                                         CustomData:            null
-                                                                                     )
-                                                                                 }
-                                                            )
-                                                        },
-                                  CustomData:           null
-
-                              );
-
-                    },
-                    CancellationToken.None);
-
-                    response = new RequestStartTransactionResponse(
+                        // Without a transaction yet, its identification is told once it starts (F01.FR.13, F02.FR.01).
+                        return new RequestStartTransactionResponse(
                                    Request:         request,
                                    Status:          RequestStartStopStatus.Accepted,
-                                   TransactionId:   evse.TransactionId,
+                                   TransactionId:   evse.IsCharging
+                                                        ? evse.TransactionId
+                                                        : null,
                                    StatusInfo:      null,
                                    CustomData:      null
                                );
 
-                }
-                else
-                    response = new RequestStartTransactionResponse(
-                                   request,
-                                   RequestStartStopStatus.Rejected
-                               );
+                    }
 
-                return response;
+                }
+
+                return new RequestStartTransactionResponse(
+                           request,
+                           RequestStartStopStatus.Rejected
+                       );
 
             };
+
+            OCPP.OUT.OnRequestStartTransactionResponseSent += (timestamp,
+                                                               sender,
+                                                               connection,
+                                                               request,
+                                                               response,
+                                                               runtime,
+                                                               sentMessageResult,
+                                                               ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -1445,105 +1422,43 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     await owner(request, ct) is CS.RequestStopTransactionResponse answered)
                     return answered;
 
-                RequestStopTransactionResponse? response = null;
-
                 // B02.FR.05
                 if (!IsAccepted)
                     return new RequestStopTransactionResponse(request, RequestStartStopStatus.Rejected);
 
                 DebugX.Log($"Charging station '{Id}': Incoming RequestStopTransaction for '{request.TransactionId}'!");
 
-                // TransactionId
-
-                // ToDo: lock(evses)
-
                 var evse = evses.Values.FirstOrDefault(evse => evse.IsCharging && request.TransactionId == evse.TransactionId);
 
-                if (evse is not null)
-                {
+                if (evse is null)
+                    return new RequestStopTransactionResponse(
+                               request,
+                               RequestStartStopStatus.Rejected
+                           );
 
-                    evse.IsCharging             = false;
+                Transactions.Stop(
+                    evse,
+                    TriggerReason.RemoteStop,
+                    StopTransactionReason.Remote
+                );
 
-                    ClearDisplayMessagesOf(request.TransactionId);
+                AfterTheResponse(request, () => Transactions.Send(evse));
 
-                    evse.StopTimestamp          = Now;
-                    evse.MeterStopValue         = 123;
-                    evse.SignedStopMeterValue   = "123";
-
-                    _ = Task.Run(async () => {
-
-                        await this.SendTransactionEvent(
-
-                                  EventType:            TransactionEvents.Ended,
-                                  Timestamp:            evse.StopTimestamp.Value,
-                                  TriggerReason:        TriggerReason.RemoteStop,
-                                  SequenceNumber:       2,
-                                  TransactionInfo:      new Transaction(
-                                                            Id:       evse.TransactionId!.Value,
-                                                            ChargingState:       ChargingStates.Idle,
-                                                            TimeSpentCharging:   evse.StopTimestamp - evse.StartTimestamp,
-                                                            StoppedReason:       StopTransactionReason.Remote,
-                                                            RemoteStartId:       evse.RemoteStartId,
-                                                            CustomData:          null
-                                                        ),
-
-                                  Offline:              false,
-                                  NumberOfPhasesUsed:   3,
-                                  CableMaxCurrent:      Ampere.FromA(32),
-                                  ReservationId:        evse.ReservationId,
-                                  IdToken:              evse.IdToken,
-                                  EVSE:                 new EVSE(
-                                                            Id:            evse.Id,
-                                                            ConnectorId:   evse.Connectors.First().Id,
-                                                            CustomData:    null
-                                                        ),
-                                  MeterValues:          [
-                                                            new MeterValue(
-                                                                Timestamp:       evse.StopTimestamp.Value,
-                                                                SampledValues:   [
-                                                                                     new SampledValue(
-                                                                                         Value:                 evse.MeterStopValue.Value,
-                                                                                         Context:               ReadingContext.TransactionEnd,
-                                                                                         Measurand:             Measurand.Current_Export,
-                                                                                         Phase:                 null,
-                                                                                         MeasurementLocation:   MeasurementLocation.Outlet,
-                                                                                         SignedMeterValue:      new SignedMeterValue(
-                                                                                                                    SignedMeterData:   evse.SignedStopMeterValue,
-                                                                                                                    SigningMethod:     "secp256r1",
-                                                                                                                    EncodingMethod:    "base64",
-                                                                                                                    PublicKey:         "04cafebabe",
-                                                                                                                    CustomData:        null
-                                                                                                                ),
-                                                                                         UnitOfMeasure:         null,
-                                                                                         CustomData:            null
-                                                                                     )
-                                                                                 ]
-                                                            )
-                                                        ],
-                                  CustomData:           null
-
-                              );
-
-                        await Simulator.TransactionEnded();
-
-                    },
-                    CancellationToken.None);
-
-                    response = new RequestStopTransactionResponse(
-                                   request,
-                                   RequestStartStopStatus.Accepted
-                               );
-
-                }
-                else
-                    response = new RequestStopTransactionResponse(
-                                   request,
-                                   RequestStartStopStatus.Rejected
-                               );
-
-                return response;
+                return new RequestStopTransactionResponse(
+                           request,
+                           RequestStartStopStatus.Accepted
+                       );
 
             };
+
+            OCPP.OUT.OnRequestStopTransactionResponseSent += (timestamp,
+                                                              sender,
+                                                              connection,
+                                                              request,
+                                                              response,
+                                                              runtime,
+                                                              sentMessageResult,
+                                                              ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2515,7 +2430,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // TotalCost
                 // TransactionId
 
-                if (transactions.ContainsKey(request.TransactionId)) {
+                if (transactions.ContainsKey(request.TransactionId) ||
+                    evses.Values.Any(evse => evse.IsCharging && evse.TransactionId == request.TransactionId)) {
 
                     totalCosts.AddOrUpdate(request.TransactionId,
                                            request.TotalCost,
@@ -3333,7 +3249,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     var (answer, bootReason) = Simulator.AnswerTo(request);
 
                     if (bootReason is BootReason reason)
-                        AfterTheResponse(request, () => Simulator.Boot(reason));
+                        AfterTheResponse(request, async () => {
+
+                            await Transactions.EndAll(
+                                      TriggerReason.ResetCommand,
+                                      StopTransactionReason.ImmediateReset
+                                  );
+
+                            await Simulator.Boot(reason);
+
+                        });
 
                     return answer;
 

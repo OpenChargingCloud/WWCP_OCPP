@@ -120,6 +120,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// </remarks>
         public Func<TransactionEventRequest, TransactionLimits?>?  TransactionEventLimits    { get; set; }
 
+        /// <summary>
+        /// What a transaction costs, or has cost so far, given in the answer to its
+        /// TransactionEvent. Null, or null returned, for no costs in the answer, which
+        /// does not mean that the transaction is free: that would be 0 (I03.FR.04).
+        /// </summary>
+        /// <remarks>
+        /// Only the costs: the rest of the answer stays the node's own.
+        /// </remarks>
+        public Func<TransactionEventRequest, CSMSTransaction, Decimal?>?  TransactionEventTotalCost    { get; set; }
+
+        /// <summary>
+        /// The transactions this CSMS was told of.
+        /// </summary>
+        public CSMSTransactions  Transactions    { get; } = new();
+
         #endregion
 
         #region Constructor(s)
@@ -905,7 +920,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 // MeterValues
                 // PreconditioningStatus
 
-                var limits       = TransactionEventLimits?.Invoke(request);
+                var transaction  = Transactions.Add(request);
+                var limits       = TransactionEventLimits?.   Invoke(request);
+                var totalCost    = TransactionEventTotalCost?.Invoke(request, transaction);
 
                 // The CSMS verifies the card of a transaction (E01.FR.11, E02.FR.04)
                 // and says what it thinks of it. A transaction it asked for itself
@@ -941,7 +958,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 return new TransactionEventResponse(
                            Request:                  request,
-                           TotalCost:                null,
+                           TotalCost:                totalCost,
                            ChargingPriority:         null,
                            IdTokenInfo:              idTokenInfo,
                            UpdatedPersonalMessage:   null,
