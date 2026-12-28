@@ -381,7 +381,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// </summary>
         private Boolean AnyServerOverTLS()
 
-            => (Node.DNSConfigurationJSON()["servers"] as JArray ?? []).
+            => (Node.DNSConfigurationJSON(WithAvailableInterfaces: false)["servers"] as JArray ?? []).
                    Any(server => server["transport"]?.Value<String>()?.ToUpperInvariant() is String transport &&
                                  transport is not "UDP" and not "TCP");
 

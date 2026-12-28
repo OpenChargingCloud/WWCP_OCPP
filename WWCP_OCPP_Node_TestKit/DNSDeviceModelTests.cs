@@ -380,6 +380,41 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region TheMachineIsNotAskedForItsInterfacesAtEveryVariable()
+
+        /// <summary>
+        /// A node describes its name resolution anew for every variable read, so
+        /// the bridge leaves out what no variable says and the operating system
+        /// would be asked for each time, the network interfaces of the machine -
+        /// the OCPP Device Model page took 8 seconds for them - and every
+        /// variable reads as it does from the whole description.
+        /// </summary>
+        [Test]
+        public void TheMachineIsNotAskedForItsInterfacesAtEveryVariable()
+        {
+
+            var dns   = station!.Bridge.DNS;
+            var full  = station.Node.DNSConfigurationJSON();
+
+            Assert.Multiple(() => {
+
+                Assert.That(full         ["multicast"]!["available"],  Is.Not.Null);
+                Assert.That(dns.Described["multicast"],                Is.Not.Null);
+                Assert.That(dns.Described["multicast"]!["available"],  Is.Null);
+
+                foreach (var variable in DNSDeviceModel.ClientVariables)
+                    Assert.That(dns.ClientValue(variable),             Is.EqualTo(DNSDeviceModel.ClientValueIn(full, variable)), variable);
+
+                foreach (var server in DNSDeviceModel.IdsIn(full))
+                    foreach (var variable in DNSDeviceModel.ServerVariables)
+                        Assert.That(dns.ServerValue(server, variable), Is.EqualTo(DNSDeviceModel.ServerValueIn(full, server, variable)), $"{server} {variable}");
+
+            });
+
+        }
+
+        #endregion
+
         #region TheLastHandshakeReadsAsAVerdict()
 
         /// <summary>

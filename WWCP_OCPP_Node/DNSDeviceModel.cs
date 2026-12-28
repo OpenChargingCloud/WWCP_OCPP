@@ -178,6 +178,12 @@ namespace cloud.charging.open.protocols.OCPP.Node
         #region Properties
 
         /// <summary>
+        /// How the node says it resolves names, as every read asks for it.
+        /// </summary>
+        internal JObject Described
+            => section();
+
+        /// <summary>
         /// The variables of DNSClientController, in the order of the paper.
         /// </summary>
         public static IEnumerable<String>  ClientVariables

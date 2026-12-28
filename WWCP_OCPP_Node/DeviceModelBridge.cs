@@ -137,7 +137,10 @@ namespace cloud.charging.open.protocols.OCPP.Node
 
             this.NTS                  = new NTSDeviceModel(Node, sentence => Node.Log.Notice(sentence, "nts", "ocpp"));
             this.NTSRootCertificates  = new NTSRootCertificates(Node);
-            this.DNS                  = new DNSDeviceModel(Node.DNSConfigurationJSON,
+            // Read anew for every variable, so without what no variable says and
+            // the operating system would be asked for each time: the network
+            // interfaces of the machine.
+            this.DNS                  = new DNSDeviceModel(() => Node.DNSConfigurationJSON(WithAvailableInterfaces: false),
                                                            Node.TryUpdateDNSConfiguration,
                                                            (change, names, within, answeringOver, cancellationToken) => Node.ResolveWithAsync(change, names, within, cancellationToken, AnsweringOver: answeringOver),
                                                            NamesToKeepResolving,
