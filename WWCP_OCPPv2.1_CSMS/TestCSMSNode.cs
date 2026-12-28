@@ -97,6 +97,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         public OnAuthorizeDelegate?  AuthorizeProcessor    { get; set; }
 
         /// <summary>
+        /// What a charging station is told of the identification token its
+        /// TransactionEvent names, in place of what this node says itself: the
+        /// answer an Authorize of that token gets, or "Accepted" where this CSMS
+        /// started the transaction remotely. Asked only of an event that names
+        /// one. Null for the node's own answer.
+        /// </summary>
+        /// <remarks>
+        /// Only the token: the rest of the answer stays the node's own. A
+        /// property for the reason SignCertificateProcessor is one.
+        /// </remarks>
+        public Func<TransactionEventRequest, IdToken, CancellationToken, Task<IdTokenInfo>>?  TransactionEventIdTokenInfo    { get; set; }
+
+        /// <summary>
         /// The limit a charging station is to keep to from now on, given in
         /// the answer to its TransactionEvent: a limit raised while the
         /// transaction runs, as OCPP 2.1 lets the CSMS raise it there. Null,
@@ -892,14 +905,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 // MeterValues
                 // PreconditioningStatus
 
-                var limits = TransactionEventLimits?.Invoke(request);
+                var limits       = TransactionEventLimits?.Invoke(request);
 
                 // The CSMS verifies the card of a transaction (E01.FR.11, E02.FR.04)
                 // and says what it thinks of it. A transaction it asked for itself
-                // is the exception: that card it has decided on already.
+                // is the exception: that card it has decided on already. Where the operator
+                // answers for the cards of transactions, it is asked, and nobody else.
                 IdTokenInfo? idTokenInfo = null;
 
-                if (request.IdToken is not null)
+                if (request.IdToken is not null && TransactionEventIdTokenInfo is { } idTokenInfoOf)
+                    idTokenInfo = await idTokenInfoOf(request, request.IdToken, cancellationToken);
+
+                else if (request.IdToken is not null)
                     idTokenInfo = request.TriggerReason == TriggerReason.RemoteStart ||
                                   request.TransactionInfo.RemoteStartId.HasValue
                                       ? new IdTokenInfo(
