@@ -3988,9 +3988,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 var reservationId   = Reservation_Id.NewRandom;
                 var evseId          = EVSE_Id.       Parse(1);
-                // Charging station 1 is built with a cType2 connector. Asking for one it does not
+                // Charging station 1 is built with a sType2 connector. Asking for one it does not
                 // have is a reservation the simulator rejects, and rightly so.
-                var connectorType   = ConnectorType.cType2;
+                var connectorType   = ConnectorType.sType2;
 
                 var response        = await testCSMS1.ReserveNow(
                                                 Destination:     SourceRouting.To( chargingStation1.Id),

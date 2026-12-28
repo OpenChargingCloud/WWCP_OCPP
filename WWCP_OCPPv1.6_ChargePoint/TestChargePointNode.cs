@@ -834,7 +834,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// <summary>
         /// Answers a ChangeAvailability - the owner of this node knows what is in
         /// service, and whether it can change that - or null to leave it to this
-        /// node, which notes it for the connector and tells nobody.
+        /// node, which changes what it has, once no transaction is in the way.
         /// </summary>
         public Func<ChangeAvailabilityRequest, CancellationToken, Task<ChangeAvailabilityResponse?>>?  OnChangeAvailabilityByOwner  { get; set; }
 
@@ -1054,7 +1054,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
-        #region Simulator / Transactions / (internal) IsAccepted / ValueOf(Key)
+        #region Availability / Simulator / Transactions / (internal) IsAccepted / ValueOf(Key)
+
+        /// <summary>
+        /// Whether the charge point itself, connector 0, is in service. Its connectors have an
+        /// availability of their own.
+        /// </summary>
+        public Availabilities Availability { get; set; } = Availabilities.Operative;
 
         /// <summary>
         /// The hardware of this node: cables, EVs, identification tags and the power switch.
@@ -1795,23 +1801,115 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming ChangeAvailability '{request.Availability}' request for connector '{request.ConnectorId}'.");
 
-                // Only a connector this charge point actually has.
-                var connector = Connectors.FirstOrDefault(connector => connector.Id == request.ConnectorId);
+                var (status, then) = Transactions.ChangeAvailability(request.ConnectorId, request.Availability);
 
-                if (connector is null)
-                    return new ChangeAvailabilityResponse(
-                               request,
-                               AvailabilityStatus.Rejected
-                           );
-
-                connector.Availability = request.Availability;
+                if (then is not null)
+                    AfterTheResponse(request, then);
 
                 return new ChangeAvailabilityResponse(
                            request,
-                           AvailabilityStatus.Accepted
+                           status
                        );
 
             };
+
+            OCPP.OUT.OnChangeAvailabilityResponseSent += (timestamp,
+                                                          sender,
+                                                          connection,
+                                                          request,
+                                                          response,
+                                                          runtime,
+                                                          sentMessageResult,
+                                                          cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnUnlockConnector
+
+            // Whoever has a real lock listens to OnUnlockConnector, and is asked instead.
+            OCPP.IN.OnUnlockConnectorByDefault = (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming UnlockConnector request for connector '{request.ConnectorId}'.");
+
+                var (status, then) = Transactions.Unlock(request.ConnectorId);
+
+                if (then is not null)
+                    AfterTheResponse(request, then);
+
+                return Task.FromResult(
+                           new UnlockConnectorResponse(
+                               request,
+                               status
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnUnlockConnectorResponseSent += (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       response,
+                                                       runtime,
+                                                       sentMessageResult,
+                                                       cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnTriggerMessage
+
+            // The status of the connectors, and nothing else yet (5.17). Whoever knows more
+            // listens to OnTriggerMessage, and is asked instead.
+            OCPP.IN.OnTriggerMessageByDefault = (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming TriggerMessage request for '{request.RequestedMessage}'.");
+
+                var status = TriggerMessageStatus.NotImplemented;
+
+                if (request.RequestedMessage == MessageTrigger.StatusNotification)
+                {
+
+                    status = IsAccepted &&
+                            (request.ConnectorId is null || request.ConnectorId.Value.Value == 0 || Connectors.Any(connector => connector.Id == request.ConnectorId))
+                                 ? TriggerMessageStatus.Accepted
+                                 : TriggerMessageStatus.Rejected;
+
+                    if (status == TriggerMessageStatus.Accepted)
+                        AfterTheResponse(request, () => Simulator.SendStatusOf(request.ConnectorId));
+
+                }
+
+                return Task.FromResult(
+                           new TriggerMessageResponse(
+                               request,
+                               status
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnTriggerMessageResponseSent += (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      response,
+                                                      runtime,
+                                                      sentMessageResult,
+                                                      cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 

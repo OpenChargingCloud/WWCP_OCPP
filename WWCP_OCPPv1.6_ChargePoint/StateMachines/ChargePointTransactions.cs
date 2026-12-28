@@ -48,6 +48,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// A fault does not end it: the connector is Faulted, and goes on where it was once the fault
     /// is resolved (4.9, I1 - I8).
     ///
+    /// A connector that is taken out of service during a transaction is Unavailable once this has
+    /// ended (5.2, and 4.9, C8 - F8), and so is the charge point once its last one has.
+    ///
     /// The configuration keys are read whenever they matter. A charge point that does not have
     /// them behaves as the defaults here say, and does not list them.
     ///
@@ -105,6 +108,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             /// </summary>
             public Boolean                      IsFinishing     { get; set; }
 
+            /// <summary>
+            /// Whose cable stays locked although nobody is authorized any more, until whoever it
+            /// belongs to is there again (UnlockConnectorOnEVSideDisconnect).
+            /// </summary>
+            public (IdToken IdTag, IdToken? ParentIdTag)?  HeldFor  { get; set; }
+
             public ITimer?                      EVConnection    { get; set; }
             public ITimer?                      MeterValues     { get; set; }
 
@@ -116,6 +125,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         private readonly TestChargePointNode                               chargePoint;
         private readonly ConcurrentDictionary<Connector_Id, AtAConnector>  connectors   = [];
+        private readonly Object                                            chargePointLock    = new();
+        private          ChargePointStatus                                 chargePointStatus  = ChargePointStatus.Available;
         private          Boolean                                           isDisposed;
 
         private const    String                                            energy       = "Energy.Active.Import.Register";
@@ -162,11 +173,48 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         private Boolean   StopTransactionOnEVSideDisconnect
             => Is(ConfigurationKey.Keys.StopTransactionOnEVSideDisconnect, true);
 
+        private Boolean   UnlockConnectorOnEVSideDisconnect
+            => Is(ConfigurationKey.Keys.UnlockConnectorOnEVSideDisconnect, true);
+
         private Boolean   StopTransactionOnInvalidId
             => Is(ConfigurationKey.Keys.StopTransactionOnInvalidId,        true);
 
         private Boolean   AuthorizeRemoteTxRequests
             => Is(ConfigurationKey.Keys.AuthorizeRemoteTxRequests,         false);
+
+        #endregion
+
+        #region StatusOfTheChargePoint
+
+        /// <summary>
+        /// The status of the charge point itself, which is connector 0: it is no sum of the others (4.9).
+        /// </summary>
+        public ChargePointStatus StatusOfTheChargePoint
+
+            => chargePoint.Availability == Availabilities.Inoperative &&
+              !connectors.Values.Any(at => at.Transaction is not null)
+                   ? ChargePointStatus.Unavailable
+                   : ChargePointStatus.Available;
+
+
+        /// <summary>
+        /// The status of the charge point, which its central system is about to be told.
+        /// </summary>
+        /// <param name="HasChanged">Whether it was told another one before.</param>
+        internal ChargePointStatus TellTheChargePoint(out Boolean HasChanged)
+        {
+            lock (chargePointLock)
+            {
+
+                var status         = StatusOfTheChargePoint;
+
+                HasChanged         = status != chargePointStatus;
+                chargePointStatus  = status;
+
+                return status;
+
+            }
+        }
 
         #endregion
 
@@ -276,6 +324,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 if (isSame)
                     End(at, Reasons.Local, IdTag);
 
+                else
+                    isSame = Release(at, IdTag, null);
+
             });
 
             await Send(at);
@@ -307,6 +358,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                         End(at, Reasons.Local, IdTag);
                 }
 
+                else if (Release(at, IdTag, ParentIdTag))
+                { }
+
+                // It may have gone out of service, or the cable of somebody else is still locked.
+                else if (Connector.Availability == Availabilities.Inoperative ||
+                        (at.HeldFor is not null && !IsHeldFor(at, IdTag, ParentIdTag)))
+                { }
+
                 // Whom a connector is reserved for is no question of the central system alone (5.13).
                 else if (!Connector.IsReserved || Connector.IdToken == IdTag)
                 {
@@ -336,6 +395,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                    : chargePoint.Connectors.
                          Where  (connector => RemoteStart.ConnectorId is null || connector.Id == RemoteStart.ConnectorId).
                          Where  (connector => !connector.AuthorizedIdTag.HasValue                       &&
+                                              (At(connector).HeldFor is null || At(connector).HeldFor?.IdTag == RemoteStart.IdTag) &&
                                               !connector.Fault.HasValue                                 &&
                                                connector.Availability != Availabilities.Inoperative     &&
                                              (!connector.IsReserved || connector.IdToken == RemoteStart.IdTag)).
@@ -373,7 +433,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             Do(at, () => {
 
                 // Somebody may have been faster.
-                if (Connector.AuthorizedIdTag.HasValue)
+                if (Connector.AuthorizedIdTag.HasValue || Connector.Availability == Availabilities.Inoperative)
                     return;
 
                 Connector.AuthorizedIdTag  = RemoteStart.IdTag;
@@ -409,6 +469,171 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             Do(at, () => End(at, Reason));
 
             await Send(at);
+
+        }
+
+        #endregion
+
+        #region (internal) ChangeAvailability(ConnectorId, Availability)
+
+        /// <summary>
+        /// Take a connector out of service or put it into service again, or with connector 0 the
+        /// charge point and all of its connectors (5.2).
+        /// </summary>
+        /// <returns>What to answer, and what to do once this answer is out.</returns>
+        internal (AvailabilityStatus Status, Func<Task>? Then) ChangeAvailability(Connector_Id    ConnectorId,
+                                                                                  Availabilities  Availability)
+        {
+
+            var isAll      = ConnectorId.Value == 0;
+            var concerned  = chargePoint.Connectors.
+                                 Where  (connector => isAll || connector.Id == ConnectorId).
+                                 OrderBy(connector => connector.Id).
+                                 Select (At).
+                                 ToArray();
+
+            if (!isAll && concerned.Length == 0)
+                return (AvailabilityStatus.Rejected, null);
+
+            if (isAll)
+                chargePoint.Availability = Availability;
+
+            var isScheduled = false;
+
+            foreach (var at in concerned)
+                Do(at, () => {
+
+                    at.Connector.Availability = Availability;
+
+                    if (Availability != Availabilities.Inoperative)
+                        return;
+
+                    if (at.Transaction is not null)
+                        isScheduled = true;
+
+                    // Who was authorized and has not begun, has to go elsewhere.
+                    else
+                        End(at, Reasons.Other);
+
+                });
+
+            return (isScheduled
+                        ? AvailabilityStatus.Scheduled
+                        : AvailabilityStatus.Accepted,
+
+                    async () => {
+                        foreach (var at in concerned)
+                            await Send(at);
+                    });
+
+        }
+
+        #endregion
+
+        #region (internal) Unlock(ConnectorId)
+
+        /// <summary>
+        /// The central system wants a connector to be unlocked. A transaction there ends with this (5.18).
+        /// </summary>
+        /// <returns>What to answer, and what to do once this answer is out.</returns>
+        internal (UnlockStatus Status, Func<Task>? Then) Unlock(Connector_Id ConnectorId)
+        {
+
+            var connector = chargePoint.Connectors.FirstOrDefault(connector => connector.Id == ConnectorId);
+
+            if (connector?.HasLock != true)
+                return (UnlockStatus.NotSupported, null);
+
+            var at     = At(connector);
+            var works  = false;
+
+            Do(at, () => {
+
+                if (connector.AuthorizedIdTag.HasValue || at.Transaction is not null)
+                    End(at, Reasons.UnlockCommand);
+
+                works = Move(connector, false);
+
+                if (works)
+                    at.HeldFor = null;
+
+            });
+
+            return (works
+                        ? UnlockStatus.Unlocked
+                        : UnlockStatus.UnlockFailed,
+
+                    () => Send(at));
+
+        }
+
+        #endregion
+
+        #region (private) Move(Connector, Locked) / MoveTheLock(At) / IsHeldFor(...) / Release(...)
+
+        /// <summary>
+        /// Try to lock or to unlock a connector. Where this fails, the connector is faulty.
+        /// </summary>
+        private static Boolean Move(ChargePointConnector  Connector,
+                                    Boolean               Locked)
+        {
+
+            if (Connector.IsLockJammed)
+            {
+                Connector.Fault ??= ChargePointErrorCodes.ConnectorLockFailure;
+                return false;
+            }
+
+            Connector.IsLocked = Locked;
+
+            if (Connector.Fault == ChargePointErrorCodes.ConnectorLockFailure)
+                Connector.Fault = null;
+
+            return true;
+
+        }
+
+
+        /// <summary>
+        /// A cable is locked as long as somebody is authorized or it is held for somebody.
+        /// </summary>
+        private static void MoveTheLock(AtAConnector At)
+        {
+
+            var connector     = At.Connector;
+            var isToBeLocked  = connector.IsPluggedIn &&
+                               (connector.AuthorizedIdTag.HasValue || At.Transaction is not null || At.HeldFor is not null);
+
+            if (connector.HasLock && connector.IsLocked != isToBeLocked)
+                Move(connector, isToBeLocked);
+
+        }
+
+
+        private static Boolean IsHeldFor(AtAConnector  At,
+                                         IdToken       IdTag,
+                                         IdToken?      ParentIdTag)
+
+            => At.HeldFor is var (idTag, parentIdTag) &&
+              (idTag == IdTag ||
+              (ParentIdTag.HasValue && parentIdTag == ParentIdTag));
+
+
+        /// <summary>
+        /// Whoever left a locked cable behind is there again, and gets it.
+        /// </summary>
+        /// <returns>False, where no cable is locked for this identification tag.</returns>
+        private static Boolean Release(AtAConnector  At,
+                                       IdToken       IdTag,
+                                       IdToken?      ParentIdTag)
+        {
+
+            if (At.Connector.IsEVConnected || !IsHeldFor(At, IdTag, ParentIdTag))
+                return false;
+
+            At.HeldFor = null;
+
+            return true;
 
         }
 
@@ -484,9 +709,26 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                     // Whoever comes next is somebody else.
                     if (At.Transaction is null || StopTransactionOnEVSideDisconnect)
+                    {
+
+                        if (connector.IsLocked                                  &&
+                            connector.AuthorizedIdTag is IdToken whoseItIs      &&
+                           !UnlockConnectorOnEVSideDisconnect)
+                        {
+                            At.HeldFor = (whoseItIs, At.ParentIdTag);
+                        }
+
                         End(At, Reasons.EVDisconnected);
 
+                    }
+
                 }
+
+                // Whoever is authorized has got the cable back.
+                if (connector.AuthorizedIdTag.HasValue || !connector.IsPluggedIn)
+                    At.HeldFor = null;
+
+                MoveTheLock(At);
 
                 if (At.IsFinishing && !connector.IsPluggedIn && !connector.IsParkingBayOccupied)
                     At.IsFinishing = false;
@@ -508,6 +750,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 }
 
                 // Once the central system has accepted the charge point, it is told of every connector anyway.
+                if (chargePoint.IsAccepted &&
+                    TellTheChargePoint(out var itHasChanged) is var itsStatus && itHasChanged)
+                {
+
+                    var since = chargePoint.Now;
+
+                    At.ToBeSent.Enqueue(() => chargePoint.SendStatusNotification(
+                                                  ConnectorId:      Connector_Id.Parse(0),
+                                                  Status:           itsStatus,
+                                                  ErrorCode:        ChargePointErrorCodes.NoError,
+                                                  StatusTimestamp:  since
+                                              ));
+
+                }
+
                 var now          = (StatusOf(At), connector.Fault);
 
                 if (now != before && chargePoint.IsAccepted)

@@ -162,6 +162,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="RetryBackOffRepeatTimes">When the charging station is reconnecting, after a connection loss, it will use this variable for the amount of times it will double the previous back-off time. When the maximum number of increments is reached, the charging station keeps connecting with the same back-off time.</param>
         /// <param name="RetryBackOffRandomRange">When the charging station is reconnecting, after a connection loss, it will use this variable as the maximum value for the random part of the back-off time. It will add a new random value to every increasing back-off time, including the first connection attempt (with this maximum), for the amount of times it will double the previous back-off time. When the maximum number of increments is reached, the charging station will keep connecting with the same back-off time.</param>
         /// <param name="RetryBackOffWaitMinimum">When the charging station is reconnecting, after a connection loss, it will use this variable as the minimum backoff time, the first time it tries to reconnect.</param>
+        /// <param name="UnlockOnEVSideDisconnectIsFixed">Whether UnlockOnEVSideDisconnect can not be changed, as at a charging station with nothing but fixed cables.</param>
         /// <param name="WebSocketPingInterval">A value of 0 disables client side websocket ping/pong. In this case there is either no ping/pong or the server initiates the ping and client responds with Pong. Positive values are interpreted as number of seconds between pings. Negative values are not allowed, SetConfiguration is then expected to return a Rejected result. It is recommended to configure WebSocketPingInterval smaller then: MessageAttemptsTransactionEvent * MessageAttemptIntervalTransactionEvent. This will limit the chance of the resend mechanism for transactionrelated messages being triggered by connectivity issues.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
@@ -185,6 +186,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                              TimeSpan?                          RetryBackOffRandomRange            = null,
                              TimeSpan?                          RetryBackOffWaitMinimum            = null,
                              TimeSpan?                          WebSocketPingInterval              = null,
+                             Boolean                            UnlockOnEVSideDisconnectIsFixed    = false,
 
                              String?                            Instance                           = null,
                              CustomData?                        CustomData                         = null)
@@ -697,10 +699,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? "true"
                                                 : "false",
 
-                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.UnlockOnEVSideDisconnect = value),
+                    ValueSetter:      UnlockOnEVSideDisconnectIsFixed
+                                          ? null
+                                          : (newValue, oldValue) => SetBoolean(newValue, value => this.UnlockOnEVSideDisconnect = value),
 
                     Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
+                                          Mutability:  UnlockOnEVSideDisconnectIsFixed
+                                                           ? MutabilityTypes.ReadOnly
+                                                           : MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(

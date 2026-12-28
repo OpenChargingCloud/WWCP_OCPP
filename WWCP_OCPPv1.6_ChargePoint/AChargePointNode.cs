@@ -666,7 +666,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                         connectorSpec[i - 1].MaxPower,
                         connectorSpec[i - 1].MaxEnergy,
-                        connectorSpec[i - 1].EnergyMeter
+                        connectorSpec[i - 1].EnergyMeter,
+
+                        connectorSpec[i - 1].HasLock
 
                     )
 

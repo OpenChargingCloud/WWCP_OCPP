@@ -66,8 +66,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Disconnect the EV from the given EVSE.
         /// </summary>
         /// <param name="EVSEId">The EVSE.</param>
-        /// <param name="OnlyAtTheEV">Whether the cable stays in the EVSE. Otherwise it is gone altogether.</param>
+        /// <param name="OnlyAtTheEV">Whether the cable stays in the EVSE. Otherwise it is gone altogether, which a locked one can not.</param>
         Task<Boolean> UnplugCable(EVSE_Id EVSEId, Boolean OnlyAtTheEV = false);
+
+
+        /// <summary>
+        /// Let the lock of a connector fail: from now on it can neither be locked nor unlocked.
+        /// </summary>
+        /// <param name="EVSEId">The EVSE.</param>
+        /// <param name="ConnectorId">The connector, or null for the first one.</param>
+        Task<Boolean> JamLock(EVSE_Id EVSEId, Connector_Id? ConnectorId = null);
+
+        /// <summary>
+        /// The lock of a connector works again.
+        /// </summary>
+        /// <param name="EVSEId">The EVSE.</param>
+        /// <param name="ConnectorId">The connector, or null for the first one.</param>
+        Task<Boolean> RepairLock(EVSE_Id EVSEId, Connector_Id? ConnectorId = null);
 
 
         /// <summary>

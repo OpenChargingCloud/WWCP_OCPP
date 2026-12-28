@@ -182,6 +182,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         public IdToken?           AuthorizedIdToken        { get; internal set; }
 
+        /// <summary>
+        /// Whether this EVSE goes out of service once the transaction here has ended.
+        /// </summary>
+        public Boolean            IsChangeScheduled        { get; internal set; }
+
 
         public String?            WebPaymentsURL           { get; private set; }
         public DateTimeOffset?    WebPaymentsEndTime       { get; private set; }

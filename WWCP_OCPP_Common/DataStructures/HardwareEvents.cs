@@ -92,7 +92,17 @@ namespace cloud.charging.open.protocols.OCPP
         /// <summary>
         /// A connector is no longer faulty.
         /// </summary>
-        FaultCleared
+        FaultCleared,
+
+        /// <summary>
+        /// A connector can neither be locked nor unlocked.
+        /// </summary>
+        LockJammed,
+
+        /// <summary>
+        /// A connector can be locked and unlocked again.
+        /// </summary>
+        LockRepaired
 
     }
 

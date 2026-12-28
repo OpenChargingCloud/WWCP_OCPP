@@ -64,6 +64,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             /// </summary>
             public Connector_Id?                     ConnectorId      { get; set; }
 
+            /// <summary>
+            /// Whose cable stays locked although nobody is authorized any more, until whoever it
+            /// belongs to is there again (E09.FR.03, E10.FR.01).
+            /// </summary>
+            public (IdToken? IdToken, IdToken? GroupIdToken)?                                      HeldFor      { get; set; }
+
+            /// <summary>
+            /// What the CSMS was not told yet about the locks (G05.FR.02).
+            /// </summary>
+            public ConcurrentQueue<(Connector_Id ConnectorId, Boolean Problem, DateTimeOffset Since)>  LockEvents   { get; } = [];
+
         }
 
         #endregion
@@ -72,6 +83,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         private readonly TestChargingStationNode                  station;
         private readonly ConcurrentDictionary<EVSE_Id, AtAnEVSE>  evses        = [];
+        private          Int64                                    nextEventId;
         private          Boolean                                  isDisposed;
 
         #endregion
@@ -140,7 +152,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         internal void HardwareChanged(ChargingStationEVSE  EVSE,
                                       HardwareEvents       Event)
 
-            => Do(EVSE, machine => Event switch {
+            => Do(EVSE, machine => {
+
+                   // The lock moves again, and stays where it is unless there is a reason below.
+                   if (Event == HardwareEvents.LockRepaired)
+                       foreach (var connector in EVSE.Connectors)
+                           if (connector.Lock is { Problem: true, IsJammed: false } itsLock)
+                               Move(EVSE, connector.Id, itsLock, itsLock.Active);
+
+                   if (machine.Authorization == AuthorizationStates.Authorized)
+                   {
+
+                       if (Event is HardwareEvents.CablePluggedIn or HardwareEvents.LockRepaired)
+                           Lock(EVSE);
+
+                       // E09.FR.02, E09.FR.03
+                       if (Event == HardwareEvents.CableUnpluggedAtTheEV &&
+                           Settings.StopTxOnEVSideDisconnect             &&
+                          !UnlockOnEVSideDisconnect)
+                       {
+                           Hold(EVSE, machine);
+                       }
+
+                   }
+
+                   return WhatFollowsFrom(EVSE, Event, machine);
+
+               });
+
+
+        private IEnumerable<TransactionStep> WhatFollowsFrom(ChargingStationEVSE      EVSE,
+                                                             HardwareEvents           Event,
+                                                             TransactionStateMachine  machine)
+
+            => Event switch {
 
                    HardwareEvents.IdTokenPresented  => [],
                    HardwareEvents.FaultCleared      => [],
@@ -157,17 +202,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                            : [],
 
                    _                                => machine.HardwareChanged(
-                                                           new EVSEFacts(
-                                                               EVSE.IsParkingBayOccupied,
-                                                               EVSE.IsEVConnected,
-                                                               EVSE.IsEVReady,
-                                                               EVSE.IsEVSuspended,
-                                                               EVSE.IsEVSESuspended
-                                                           ),
+                                                           FactsOf(EVSE),
                                                            SignsMeterValues
                                                        )
 
-               });
+               };
+
+
+        /// <summary>
+        /// The hardware of an EVSE. There is no energy as long as the cable is not locked
+        /// although it should be (G05.FR.01).
+        /// </summary>
+        private static EVSEFacts FactsOf(ChargingStationEVSE EVSE)
+
+            => new (
+                   EVSE.IsParkingBayOccupied,
+                   EVSE.IsEVConnected,
+                   EVSE.IsEVReady,
+                   EVSE.IsEVSuspended,
+                   EVSE.IsEVSESuspended ||
+                   EVSE.Connectors.Any(connector => connector.IsPluggedIn && connector.Lock is { Active: false, Problem: true })
+               );
 
         #endregion
 
@@ -201,7 +256,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// Somebody may charge at the given EVSE. A reservation of it is used with this (H03.FR.09).
         /// </summary>
-        /// <returns>False, where somebody is authorized there already.</returns>
+        /// <returns>False, where somebody is authorized there already, or the cable of somebody else is still locked.</returns>
         internal Boolean Authorize(ChargingStationEVSE                   EVSE,
                                    IdToken                               IdToken,
                                    IdToken?                              GroupIdToken   = null,
@@ -215,6 +270,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (machine.Authorization == AuthorizationStates.Authorized)
                     return [];
 
+                if (At(EVSE).HeldFor is not null)
+                {
+
+                    if (!IsHeldFor(EVSE, IdToken, GroupIdToken))
+                        return [];
+
+                    At(EVSE).HeldFor  = null;
+
+                }
+
                 authorized            = true;
 
                 var reservation       = station.ReservationOf(EVSE.Id);
@@ -224,13 +289,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 EVSE.ChargingProfile  = RemoteStart?.ChargingProfile;
 
-                return machine.Authorize(
-                           IdToken,
-                           GroupIdToken,
-                           RemoteStart?.RequestStartTransactionRequestId,
-                           reservation?.Id,
-                           SignsMeterValues
-                       );
+                Lock(EVSE);
+
+                return [
+                           .. machine.HardwareChanged(FactsOf(EVSE)),
+                           .. machine.Authorize(
+                                  IdToken,
+                                  GroupIdToken,
+                                  RemoteStart?.RequestStartTransactionRequestId,
+                                  reservation?.Id,
+                                  SignsMeterValues
+                              )
+                       ];
 
             });
 
@@ -290,6 +360,193 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region (internal) AvailabilityChanged(EVSE)
+
+        /// <summary>
+        /// An EVSE went out of service or is in service again. Whoever is authorized there and has
+        /// not begun yet, cannot begin any more; and what waits for it, may begin.
+        /// </summary>
+        /// <returns>What tells the CSMS of it.</returns>
+        internal Func<Task> AvailabilityChanged(ChargingStationEVSE EVSE)
+        {
+
+            Do(EVSE, machine => machine.TransactionId is null && !station.IsInService(EVSE)
+                                    ? machine.StopAuthorized(TriggerReason.StopAuthorized, StopTransactionReason.Other)
+                                    : []);
+
+            return () => Send(EVSE);
+
+        }
+
+        #endregion
+
+
+        #region The lock of a cable
+
+        /// <summary>
+        /// Whether the plug at the charging station is unlocked when the cable is unplugged at the EV.
+        /// </summary>
+        private Boolean UnlockOnEVSideDisconnect
+            => station.GetComponentConfigs(nameof(OCPPCommCtrlr)).OfType<OCPPCommCtrlr>().FirstOrDefault()?.UnlockOnEVSideDisconnect ?? true;
+
+
+        /// <summary>
+        /// Lock or unlock a connector, and keep what the CSMS is to be told: when this does not
+        /// work, and when it works again.
+        /// </summary>
+        /// <returns>Whether this worked.</returns>
+        private Boolean Move(ChargingStationEVSE         EVSE,
+                             Connector_Id                ConnectorId,
+                             ConnectorPlugRetentionLock  Lock,
+                             Boolean                     Locked)
+        {
+
+            var before  = Lock.Problem;
+            var works   = Lock.Move(Locked);
+
+            if (Lock.Problem != before)
+                At(EVSE).LockEvents.Enqueue((ConnectorId, Lock.Problem, station.Now));
+
+            return works;
+
+        }
+
+
+        /// <summary>
+        /// Lock the cable at the given EVSE, where there is one.
+        /// </summary>
+        private void Lock(ChargingStationEVSE EVSE)
+        {
+            foreach (var connector in EVSE.Connectors)
+                if (connector.IsPluggedIn && connector.Lock is { Active: false } itsLock)
+                    Move(EVSE, connector.Id, itsLock, true);
+        }
+
+
+        /// <summary>
+        /// The authorization is about to end, and the cable stays locked without it.
+        /// </summary>
+        private void Hold(ChargingStationEVSE      EVSE,
+                          TransactionStateMachine  Machine)
+        {
+            if (EVSE.Connectors.Any(connector => connector.Lock?.Active == true))
+                At(EVSE).HeldFor = (Machine.IdToken, Machine.GroupIdToken);
+        }
+
+
+        private Boolean IsHeldFor(ChargingStationEVSE  EVSE,
+                                  IdToken              IdToken,
+                                  IdToken?             GroupIdToken)
+
+            => At(EVSE).HeldFor is var (idToken, groupIdToken) &&
+              (IsSame(idToken,      IdToken) ||
+               IsSame(groupIdToken, GroupIdToken));
+
+
+        /// <summary>
+        /// Whoever left a locked cable behind is there again, and gets it (E09.FR.03).
+        /// </summary>
+        /// <returns>False, where no cable is locked for this identification token.</returns>
+        internal Boolean Release(ChargingStationEVSE  EVSE,
+                                 IdToken              IdToken,
+                                 IdToken?             GroupIdToken   = null)
+        {
+
+            if (EVSE.IsEVConnected || !IsHeldFor(EVSE, IdToken, GroupIdToken))
+                return false;
+
+            Do(EVSE, machine => {
+                At(EVSE).HeldFor = null;
+                return [];
+            });
+
+            return true;
+
+        }
+
+
+        /// <summary>
+        /// The CSMS wants a connector to be unlocked (F05).
+        /// </summary>
+        /// <returns>What came of it, or null where the connector has no lock.</returns>
+        internal UnlockStatus? Unlock(EVSE_Id       EVSEId,
+                                      Connector_Id  ConnectorId)
+        {
+
+            // F05.FR.03
+            if (!station.TryGetEVSE(EVSEId,      out var evse) ||
+                !evse.TryGetConnector(ConnectorId, out var connector))
+            {
+                return UnlockStatus.UnknownConnector;
+            }
+
+            // F05.FR.02
+            if (connector.IsPluggedIn && IsAuthorized(EVSEId))
+                return UnlockStatus.OngoingAuthorizedTransaction;
+
+            if (connector.Lock is not ConnectorPlugRetentionLock itsLock)
+                return null;
+
+            var works = false;
+
+            // Whether there is a cable or not (F05.FR.06).
+            Do(evse, machine => {
+
+                works = Move(evse, ConnectorId, itsLock, false);
+
+                if (works)
+                    At(evse).HeldFor = null;
+
+                return [];
+
+            });
+
+            return works
+                       ? UnlockStatus.Unlocked
+                       : UnlockStatus.UnlockFailed;
+
+        }
+
+        #endregion
+
+        #region (private) SendLockEvent(EVSE, ConnectorId, Problem, Since)
+
+        /// <summary>
+        /// Tell the CSMS that a connector could not be locked or unlocked, or can be again (G05.FR.02).
+        /// </summary>
+        private async Task SendLockEvent(ChargingStationEVSE  EVSE,
+                                         Connector_Id         ConnectorId,
+                                         Boolean              Problem,
+                                         DateTimeOffset       Since)
+        {
+
+            var response = await station.NotifyEvent(
+                                     GeneratedAt:     station.Now,
+                                     SequenceNumber:  0,
+                                     EventData:       [
+                                                          new EventData(
+                                                              EventId:                Event_Id.Parse((UInt64) Interlocked.Increment(ref nextEventId)),
+                                                              Timestamp:              Since,
+                                                              Trigger:                EventTriggers.Delta,
+                                                              ActualValue:            Problem ? "true" : "false",
+                                                              EventNotificationType:  EventNotificationType.HardWiredNotification,
+                                                              Component:              new Component(
+                                                                                          Name:  nameof(ConnectorPlugRetentionLock),
+                                                                                          EVSE:  new EVSE(EVSE.Id, ConnectorId)
+                                                                                      ),
+                                                              Variable:               new Variable(nameof(ConnectorPlugRetentionLock.Problem))
+                                                          )
+                                                      ]
+                                 );
+
+            if (response.Result.ResultCode != ResultCode.OK)
+                DebugX.Log($"Charging station '{station.Id}': The CSMS does not know about the lock of connector {ConnectorId} of EVSE {EVSE.Id}: {response.Result.Description}");
+
+        }
+
+        #endregion
+
+
         #region (internal) Send(EVSE) / SendAll()
 
         /// <summary>
@@ -312,10 +569,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 try
                 {
 
-                    if (isDisposed || !station.IsAccepted || !at.ToBeSent.TryDequeue(out var step))
+                    if (isDisposed || !station.IsAccepted)
                         return;
 
-                    await Send(at, step);
+                    if (at.ToBeSent.TryDequeue(out var step))
+                        await Send(at, step);
+
+                    else if (at.LockEvents.TryDequeue(out var lockEvent))
+                        await SendLockEvent(EVSE, lockEvent.ConnectorId, lockEvent.Problem, lockEvent.Since);
+
+                    else
+                        return;
 
                 }
                 catch (Exception e)
@@ -396,8 +660,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return;
 
                 // Transactions before the CSMS has accepted the station, see B02.FR.03 - B02.FR.05.
-                Take(at, at.Machine.MayStartNow(station.IsAccepted || Settings.TxBeforeAcceptedEnabled == true));
+                var mayStart = (station.IsAccepted || Settings.TxBeforeAcceptedEnabled == true) &&
+                                station.IsInService(EVSE);
+
+                // Where the hardware has just changed, this comes first: a cable that is gone
+                // begins nothing.
+                if (!mayStart || at.Machine.Facts == FactsOf(EVSE))
+                    Take(at, at.Machine.MayStartNow(mayStart));
+
                 Take(at, What(at.Machine));
+                Take(at, at.Machine.MayStartNow(mayStart));
+
+                if (at.Machine.Authorization != AuthorizationStates.Authorized && at.HeldFor is null)
+                    foreach (var connector in EVSE.Connectors)
+                        if (connector.Lock is { Active: true } itsLock)
+                            Move(EVSE, connector.Id, itsLock, false);
 
                 EVSE.AuthorizedIdToken = at.Machine.Authorization == AuthorizationStates.Authorized
                                              ? at.Machine.IdToken
@@ -411,7 +688,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 else
                     at.EVConnection ??= station.Clock.CreateTimer(
-                                            _ => InTheBackground(EVSE, machine => machine.EVDidNotConnect()),
+                                            _ => InTheBackground(EVSE, machine => {
+
+                                                     // E10.FR.01
+                                                     if (machine.AwaitsTheEV)
+                                                         Hold(EVSE, machine);
+
+                                                     return machine.EVDidNotConnect();
+
+                                                 }),
                                             null,
                                             Settings.EVConnectionTimeOut,
                                             Timeout.InfiniteTimeSpan
@@ -562,9 +847,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                         : []);
             }
 
-            // A Reset may have waited for it.
+            // A ChangeAvailability or a Reset may have waited for it.
             if (Step.EventType == TransactionEvents.Ended)
-                await station.Simulator.TransactionEnded();
+            {
+                await station.Availability.TransactionEnded(evse);
+                await station.Simulator.   TransactionEnded();
+            }
 
         }
 

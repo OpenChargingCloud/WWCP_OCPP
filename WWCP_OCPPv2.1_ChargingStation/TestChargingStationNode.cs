@@ -30,6 +30,7 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
+using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -102,14 +103,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// Answers an UnlockConnector - the owner of this node knows what is
         /// plugged in where, and whether somebody is charging there - or null
-        /// to leave it to this node, which says "Unlocked" and does nothing.
+        /// to leave it to this node and the locks of its simulated connectors.
         /// </summary>
         public Func<CSMS.UnlockConnectorRequest, CancellationToken, Task<CS.UnlockConnectorResponse?>>?  OnUnlockConnectorByOwner  { get; set; }
 
         /// <summary>
         /// Answers a ChangeAvailability - the owner of this node knows what is in
         /// service, and whether it can change that - or null to leave it to this
-        /// node, which accepts it for every EVSE it has and changes nothing.
+        /// node, which changes what it has, once no transaction is in the way.
         /// </summary>
         public Func<CSMS.ChangeAvailabilityRequest, CancellationToken, Task<CS.ChangeAvailabilityResponse?>>?  OnChangeAvailabilityByOwner  { get; set; }
 
@@ -331,6 +332,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public ChargingStationTransactions  Transactions    { get; }
 
         /// <summary>
+        /// What of this node is in service.
+        /// </summary>
+        public ChargingStationAvailability  Availability    { get; }
+
+        /// <summary>
         /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
         /// something by itself (B01.FR.08, B02.FR.02, B03.FR.02).
         /// </summary>
@@ -433,7 +439,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (Connector.Fault.HasValue)
                 return ConnectorStatus.Faulted;
 
-            if (EVSE.AdminStatus != OperationalStatus.Operative)
+            if (Availability.IsUnavailable(EVSE, Connector))
                 return ConnectorStatus.Unavailable;
 
             if (Connector.IsPluggedIn && (!EVSE.IsReserved || EVSE.AuthorizedIdToken is not null))
@@ -686,6 +692,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             this.Simulator     = new ChargingStationSimulator(this);
             this.Transactions  = new ChargingStationTransactions(this);
+            this.Availability  = new ChargingStationAvailability(this);
 
             AddComponent(Transactions.Settings);
 
@@ -1355,7 +1362,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // that: this one is only refused where somebody is authorized there.
                 if (request.EVSEId.HasValue &&
                     evses.TryGetValue(request.EVSEId.Value, out var evse) &&
-                    evse.AdminStatus == OperationalStatus.Operative       &&
+                    Availability.MayBeUsed(evse)                          &&
                    (ReservationOf(evse.Id) is not Reservation reservation ||
                     reservation.Admits(request.IdToken)                  ||
                    (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))))
@@ -1571,46 +1578,46 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                 request,
                                                 ct) => {
 
-                // The owner's to answer, where it has an answer: this node
-                // has no lock to let go of.
+                // The owner's to answer, where it has an answer: it knows
+                // its locks, this node only those of its simulator.
                 if (OnUnlockConnectorByOwner is Func<CSMS.UnlockConnectorRequest, CancellationToken, Task<CS.UnlockConnectorResponse?>> owner &&
                     await owner(request, ct) is CS.UnlockConnectorResponse answered)
                     return answered;
 
-                UnlockConnectorResponse? response = null;
-
                 DebugX.Log($"Charging station '{Id}': Incoming UnlockConnector request for EVSE '{request.EVSEId}' and connector '{request.ConnectorId}'!");
 
-                // EVSEId
-                // ConnectorId
+                // Without a lock this is answered with a CALLERROR (F05.FR.07).
+                if (Transactions.Unlock(request.EVSEId, request.ConnectorId) is not UnlockStatus status)
+                    return new UnlockConnectorResponse(
+                               Request:      request,
+                               Status:       UnlockStatus.NotSupported,
+                               Result:       Result.FromErrorResponse(
+                                                 ResultCode.NotSupported,
+                                                 $"Connector {request.ConnectorId} of EVSE {request.EVSEId} has no lock!"
+                                             )
+                           );
 
-                // ToDo: lock(connectors)
+                // Why it may not have worked (G05.FR.02).
+                if (evses.TryGetValue(request.EVSEId, out var evse))
+                    AfterTheResponse(request, () => Transactions.Send(evse));
 
-                if (evses.TryGetValue    (request.EVSEId,      out var evse) &&
-                    evse. TryGetConnector(request.ConnectorId, out var connector))
-                {
-
-                    // What to do here?!
-
-                    response = new UnlockConnectorResponse(
-                                   Request:      request,
-                                   Status:       UnlockStatus.Unlocked,
-                                   StatusInfo:   null,
-                                   CustomData:   null
-                               );
-
-                }
-                else
-                    response = new UnlockConnectorResponse(
-                                   Request:      request,
-                                   Status:       UnlockStatus.UnlockFailed,
-                                   StatusInfo:   null,
-                                   CustomData:   null
-                               );
-
-                return response;
+                return new UnlockConnectorResponse(
+                           Request:      request,
+                           Status:       status,
+                           StatusInfo:   null,
+                           CustomData:   null
+                       );
 
             };
+
+            OCPP.OUT.OnUnlockConnectorResponseSent += (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       response,
+                                                       runtime,
+                                                       sentMessageResult,
+                                                       ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2943,73 +2950,29 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     await owner(request, ct) is CS.ChangeAvailabilityResponse answered)
                     return answered;
 
-                ChangeAvailabilityResponse? response = null;
-
                 DebugX.Log($"Charging station '{Id}': Incoming ChangeAvailability request {request.OperationalStatus.AsText()}{(request.EVSE is not null ? $" for EVSE '{request.EVSE.Id}'{(request.EVSE.ConnectorId.HasValue ? $"/{request.EVSE.ConnectorId}" : "")}" : "")}!");
 
-                // OperationalStatus
-                // EVSE
+                var (status, then) = Availability.Change(request);
 
-                // Operational status of the entire charging station
-                if (request.EVSE is null)
-                {
+                if (then is not null)
+                    AfterTheResponse(request, then);
 
-                    response = new ChangeAvailabilityResponse(
-                                   Request:      request,
-                                   Status:       ChangeAvailabilityStatus.Accepted,
-                                   CustomData:   null
-                               );
-
-                }
-
-                // Operational status for an EVSE and maybe a connector
-                else
-                {
-
-                    if (!evses.TryGetValue(request.EVSE.Id, out var evse))
-                    {
-
-                        // Unknown EVSE identification
-                        response = new ChangeAvailabilityResponse(
-                                       Request:      request,
-                                       Status:       ChangeAvailabilityStatus.Rejected,
-                                       CustomData:   null
-                                   );
-
-                    }
-                    else
-                    {
-
-                        if (request.EVSE.ConnectorId.HasValue &&
-                           !evse.Connectors.Any(connector => connector.Id == request.EVSE.ConnectorId.Value))
-                        {
-
-                            // Unknown connector identification
-                            response = new ChangeAvailabilityResponse(
-                                           Request:      request,
-                                           Status:       ChangeAvailabilityStatus.Rejected,
-                                           CustomData:   null
-                                       );
-
-                        }
-                        else
-                        {
-
-                            response = new ChangeAvailabilityResponse(
-                                           Request:      request,
-                                           Status:       ChangeAvailabilityStatus.Accepted,
-                                           CustomData:   null
-                                       );
-
-                        }
-
-                    }
-
-                }
-
-                return response;
+                return new ChangeAvailabilityResponse(
+                           Request:      request,
+                           Status:       status,
+                           CustomData:   null
+                       );
 
             };
+
+            OCPP.OUT.OnChangeAvailabilityResponseSent += (timestamp,
+                                                          sender,
+                                                          connection,
+                                                          request,
+                                                          response,
+                                                          runtime,
+                                                          sentMessageResult,
+                                                          ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 

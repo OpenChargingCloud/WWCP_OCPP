@@ -63,6 +63,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         public FaultType?     Fault            { get; internal set; }
 
+        /// <summary>
+        /// Whether this connector is in service, as far as it alone is concerned: its EVSE and
+        /// its charging station have an operational status of their own.
+        /// </summary>
+        public OperationalStatus  AdminStatus          { get; set; } = OperationalStatus.Operative;
+
+        /// <summary>
+        /// Whether this connector goes out of service once the transaction here has ended.
+        /// </summary>
+        public Boolean            IsChangeScheduled    { get; internal set; }
+
+        /// <summary>
+        /// What keeps a plug in this connector, or null where nothing does: a cable that is
+        /// attached to the charging station has no lock here, and neither has a socket for
+        /// household or industrial plugs.
+        /// </summary>
+        public ConnectorPlugRetentionLock?  Lock       { get; }
+
         #endregion
 
         #region Controllers
@@ -97,10 +115,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.Id             = Id;
             this.ConnectorType  = ConnectorType;
 
+            if (HasLock(ConnectorType))
+            {
+                this.Lock       = new ConnectorPlugRetentionLock(new EVSE(ParentEVSE.Id, Id));
+                ParentEVSE.AddComponent(this.Lock);
+            }
+
         }
 
         #endregion
 
+
+        #region (static) HasLock(ConnectorType)
+
+        /// <summary>
+        /// Whether a connector of the given type locks the plug of a cable.
+        /// </summary>
+        public static Boolean HasLock(ConnectorType ConnectorType)
+
+            => ConnectorType == ConnectorType.sType2 ||
+               ConnectorType == ConnectorType.sType3;
+
+        #endregion
 
 
         public JObject ToJSON()

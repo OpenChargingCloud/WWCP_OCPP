@@ -222,7 +222,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation
                                    EVSEs:                   [
                                                                 new EVSESpec(
                                                                     AdminStatus:         OperationalStatus.Operative,
-                                                                    ConnectorTypes:      [ ConnectorType.cType2 ],
+                                                                    ConnectorTypes:      [ ConnectorType.sType2 ],
                                                                     MeterType:           "MT1",
                                                                     MeterSerialNumber:   "MSN1",
                                                                     MeterPublicKey:      "MPK1"

@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnUnlockConnectorDelegate?                 OnUnlockConnector;
 
+        /// <summary>
+        /// Who answers a UnlockConnector request as long as nobody listens to OnUnlockConnector.
+        /// </summary>
+        public OnUnlockConnectorDelegate?                       OnUnlockConnectorByDefault    { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnUnlockConnector,
+                                           OnUnlockConnector ?? OnUnlockConnectorByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

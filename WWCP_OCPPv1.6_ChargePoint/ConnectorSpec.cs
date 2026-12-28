@@ -47,6 +47,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         public WattHour?         MaxEnergy            { get; }
         public IEnergyMeter?     EnergyMeter          { get; }
 
+        /// <summary>
+        /// Whether this connector is a socket that locks the plug of a cable. A cable that is
+        /// attached to the charge point has no lock here.
+        /// </summary>
+        public Boolean           HasLock              { get; }
+
 
         public ConnectorSpec(Availabilities  Availability,
 
@@ -54,7 +60,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                              Watt?           MaxPower            = null,
                              WattHour?       MaxEnergy           = null,
-                             IEnergyMeter?   EnergyMeter         = null)
+                             IEnergyMeter?   EnergyMeter         = null,
+                             Boolean         HasLock             = false)
 
         {
 
@@ -65,6 +72,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             this.MaxPower           = MaxPower ?? Watt.FromKW(11m);
             this.MaxEnergy          = MaxEnergy;
             this.EnergyMeter        = EnergyMeter;
+            this.HasLock            = HasLock;
 
         }
 

@@ -189,6 +189,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        if (!connector.IsPluggedIn || (OnlyAtTheEV && !evse.IsEVConnected))
                            return false;
 
+                       if (!OnlyAtTheEV && connector.Lock?.Active == true)
+                           return false;
+
                        evse.IsEVConnected  = false;
                        evse.IsEVReady      = false;
                        evse.IsEVSuspended  = false;
@@ -196,6 +199,48 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        if (!OnlyAtTheEV)
                            connector.IsPluggedIn = false;
 
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
+        #region The lock of a cable
+
+        /// <inheritdoc/>
+        public Task<Boolean> JamLock(EVSE_Id        EVSEId,
+                                     Connector_Id?  ConnectorId   = null)
+
+            => HappensAt(
+                   HardwareEvents.LockJammed,
+                   EVSEId,
+                   ConnectorId,
+                   (evse, connector) => {
+
+                       if (connector.Lock is not { IsJammed: false } itsLock)
+                           return false;
+
+                       itsLock.IsJammed = true;
+                       return true;
+
+                   }
+               );
+
+        /// <inheritdoc/>
+        public Task<Boolean> RepairLock(EVSE_Id        EVSEId,
+                                        Connector_Id?  ConnectorId   = null)
+
+            => HappensAt(
+                   HardwareEvents.LockRepaired,
+                   EVSEId,
+                   ConnectorId,
+                   (evse, connector) => {
+
+                       if (connector.Lock is not { IsJammed: true } itsLock)
+                           return false;
+
+                       itsLock.IsJammed = false;
                        return true;
 
                    }
@@ -224,7 +269,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return AuthorizationStatus.Accepted;
             }
 
-            if (!station.IsAccepted)
+            // Whoever left a cable behind gets it (E09.FR.03).
+            if (station.Transactions.Release(evse, IdToken))
+            {
+                await station.Transactions.Send(evse);
+                return AuthorizationStatus.Accepted;
+            }
+
+            // Nobody can charge at an EVSE that is out of service.
+            if (!station.IsAccepted || !station.Availability.MayBeUsed(evse))
                 return null;
 
             var response = await station.Authorize(
@@ -243,6 +296,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // C09.FR.03
                 if (station.Transactions.MayStop(evse, IdToken, groupIdToken))
                     await Stop(evse, IdToken);
+
+                else if (station.Transactions.Release(evse, IdToken, groupIdToken))
+                    await station.Transactions.Send(evse);
+
+                // It may have gone out of service meanwhile.
+                else if (!station.Availability.MayBeUsed(evse))
+                    return null;
 
                 // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
                 else if (station.ReservationOf(EVSEId) is not Reservation reservation ||
@@ -721,35 +781,102 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                            Func<Task>?          Before   = null)
         {
 
-            (ChargingStationConnector Connector, ConnectorStatus Status)[] changed;
-
-            lock (hardware)
-            {
-
-                var before  = EVSE.Connectors.ToDictionary(connector => connector.Id,
-                                                           connector => station.StatusOf(EVSE, connector));
-
-                Change();
-
-                changed     = [.. EVSE.Connectors.
-                                       OrderBy(connector => connector.Id).
-                                       Select (connector => (connector, station.StatusOf(EVSE, connector))).
-                                       Where  (now       => now.Item2 != before[now.connector.Id]) ];
-
-            }
+            var tell = this.Change(EVSE, Change);
 
             if (Before is not null)
                 await Before();
 
-            // Once the CSMS has accepted the station, it is told of every connector anyway.
-            if (station.IsAccepted)
-                foreach (var (connector, status) in changed)
-                    await station.SendStatusNotification(
-                              EVSEId:        EVSE.Id,
-                              ConnectorId:   connector.Id,
-                              Timestamp:     station.Now,
-                              Status:        status
-                          );
+            await tell();
+
+        }
+
+        #endregion
+
+        #region (internal) Change(EVSE, What)
+
+        /// <summary>
+        /// Change something at an EVSE.
+        /// </summary>
+        /// <param name="EVSE">The EVSE.</param>
+        /// <param name="What">What changes.</param>
+        /// <returns>How to tell the CSMS what this did to its connectors and to its reservation.</returns>
+        internal Func<Task> Change(ChargingStationEVSE  EVSE,
+                                   Action               What)
+            => Change([ EVSE ], What);
+
+
+        /// <summary>
+        /// Let something change at several EVSEs at once, and return what tells the CSMS of it.
+        /// </summary>
+        internal Func<Task> Change(IReadOnlyCollection<ChargingStationEVSE>  EVSEs,
+                                   Action                                    What)
+        {
+
+            var whatToTell = new List<(ChargingStationEVSE                                             EVSE,
+                                       (ChargingStationConnector Connector, ConnectorStatus Status)[]  Changed,
+                                       Reservation?                                                    Removed)>();
+
+            lock (hardware)
+            {
+
+                var before = EVSEs.ToDictionary(evse => evse,
+                                                evse => evse.Connectors.ToDictionary(connector => connector.Id,
+                                                                                     connector => station.StatusOf(evse, connector)));
+
+                What();
+
+                foreach (var evse in EVSEs)
+                {
+
+                    Reservation? removed = null;
+
+                    // A reservation nobody could use is none (H01.FR.18, H01.FR.19).
+                    if (station.ReservationOf(evse.Id) is Reservation reservation &&
+                        evse.Connectors.Any() &&
+                        evse.Connectors.All(connector => station.StatusOf(evse, connector) is var status &&
+                                                        (status == ConnectorStatus.Unavailable || status == ConnectorStatus.Faulted)) &&
+                        station.CancelReservation(reservation.Id))
+                    {
+                        removed = reservation;
+                    }
+
+                    whatToTell.Add((evse,
+                                    [.. evse.Connectors.
+                                             OrderBy(connector => connector.Id).
+                                             Select (connector => (Connector: connector, Status: station.StatusOf(evse, connector))).
+                                             Where  (now       => now.Status != before[evse][now.Connector.Id]) ],
+                                    removed));
+
+                }
+
+            }
+
+            return async () => {
+
+                // Once the CSMS has accepted the station, it is told of every connector anyway.
+                if (!station.IsAccepted)
+                    return;
+
+                foreach (var (evse, changed, removed) in whatToTell)
+                {
+
+                    foreach (var (connector, status) in changed)
+                        await station.SendStatusNotification(
+                                  EVSEId:        evse.Id,
+                                  ConnectorId:   connector.Id,
+                                  Timestamp:     station.Now,
+                                  Status:        status
+                              );
+
+                    if (removed is not null)
+                        await station.SendReservationStatusUpdate(
+                                  removed.Id,
+                                  ReservationUpdateStatus.Removed
+                              );
+
+                }
+
+            };
 
         }
 
