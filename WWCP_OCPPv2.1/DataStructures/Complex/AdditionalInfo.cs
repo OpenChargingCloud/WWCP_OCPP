@@ -518,8 +518,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             unchecked
             {
 
-                return AdditionalIdToken.GetHashCode() * 5 ^
-                       Type.             GetHashCode() * 3 ^
+                return StringComparer.OrdinalIgnoreCase.GetHashCode(AdditionalIdToken) * 5 ^
+                       StringComparer.OrdinalIgnoreCase.GetHashCode(Type)              * 3 ^
 
                        base.             GetHashCode();
 

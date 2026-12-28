@@ -2504,7 +2504,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                         else
                             response = new DataTransferResponse(
                                            request,
-                                           DataTransferStatus.Rejected
+                                           DataTransferStatus.UnknownVendorId
                                        );
 
                     }

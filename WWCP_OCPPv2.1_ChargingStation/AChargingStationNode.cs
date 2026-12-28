@@ -123,6 +123,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region Properties
 
         /// <summary>
+        /// What the CSMS answered the last BootNotification of this node with,
+        /// or null while it answered none.
+        /// </summary>
+        public RegistrationStatus?  LastRegistrationStatus    { get; private set; }
+
+        /// <summary>
         /// Where the root certificates a CSMS installs, lists and deletes are
         /// kept: in memory, and by a source of their own for the types one was
         /// added for (<see cref="CertificateSources.Add"/>).
@@ -783,7 +789,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region Register Component Configurations
 
-            AddComponent(new OCPPCommCtrlr(
+            var commCtrlr = AddComponentX(new OCPPCommCtrlr(
                              DefaultMessageTimeout:              TimeSpan.FromSeconds(30),
                              FileTransferProtocols:              [ FileTransferProtocol.HTTPS ],
                              NetworkConfigurationPriority:       [ "1" ],
@@ -793,6 +799,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              MessageAttemptInterval:             TimeSpan.FromSeconds(30),
                              UnlockOnEVSideDisconnect:           true,
                              ResetRetries:                       3
+                         ));
+
+            commCtrlr.OnHeartbeatIntervalSet += interval => {
+
+                this.SendHeartbeatsEvery = interval;
+
+                if (!this.DisableSendHeartbeats)
+                    this.SendHeartbeatsTimer.Change(interval, interval);
+
+            };
+
+            AddComponent(new ReservationCtrlr(
+                             Enabled:                            true,
+                             Available:                          true,
+                             NonEvseSpecific:                    true
                          ));
 
             AddComponent(new SecurityCtrlr(
@@ -821,11 +842,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (!ComesFromItsCSMS(connection))
                     return Task.CompletedTask;
 
+                this.LastRegistrationStatus     = response.Status;
+
                 if (response.Status == RegistrationStatus.Accepted)
                 {
                     this.DisableSendHeartbeats  = false;
                     this.SendHeartbeatsEvery    = response.Interval >= TimeSpan.FromSeconds(5) ? response.Interval : TimeSpan.FromSeconds(5);
                     this.SendHeartbeatsTimer.Change(this.SendHeartbeatsEvery, this.SendHeartbeatsEvery);
+                    commCtrlr.HeartbeatInterval = this.SendHeartbeatsEvery;
                     this.CSMSTime               = response.CurrentTime;
                 }
 
@@ -1127,6 +1151,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (Message.EndTimestamp.HasValue && Message.EndTimestamp.Value <= Now)
                 return DisplayMessageStatus.Rejected;
 
+            // Only one message is always in front: a new one takes the place of
+            // the old one (O01.FR.16) - on the same display.
+            if (Message.Priority == MessagePriority.AlwaysFront)
+                foreach (var other in displayMessages.Values.
+                                          Where(other => other.Id               != Message.Id                  &&
+                                                         other.Priority         == MessagePriority.AlwaysFront &&
+                                                         other.Display?.EVSE?.Id == Message.Display?.EVSE?.Id).
+                                          ToArray())
+                {
+                    displayMessages.TryRemove(other.Id, out _);
+                }
+
             displayMessages[Message.Id] = Message;
 
             return DisplayMessageStatus.Accepted;
@@ -1139,6 +1175,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Boolean ClearDisplayMessage(DisplayMessage_Id DisplayMessageId)
 
             => displayMessages.TryRemove(DisplayMessageId, out _);
+
+        /// <summary>
+        /// Take the messages of a transaction off the screen, as it has ended (O02.FR.02).
+        /// </summary>
+        public void ClearDisplayMessagesOf(Transaction_Id TransactionId)
+        {
+            foreach (var message in displayMessages.Values.Where(message => message.TransactionId == TransactionId).ToArray())
+                displayMessages.TryRemove(message.Id, out _);
+        }
 
         /// <summary>
         /// The messages to put in front of somebody standing at the given

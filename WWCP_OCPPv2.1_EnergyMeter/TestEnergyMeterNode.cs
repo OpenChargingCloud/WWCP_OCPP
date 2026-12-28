@@ -470,7 +470,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.EnergyMeter
                                     : new DataTransferResponse(
                                           Request:       request,
                                           NetworkPath:   NetworkPath.From(Id),
-                                          Status:        DataTransferStatus.Rejected,
+                                          Status:        DataTransferStatus.UnknownVendorId,
                                           Data:          null,
                                           StatusInfo:    null,
                                           CustomData:    null

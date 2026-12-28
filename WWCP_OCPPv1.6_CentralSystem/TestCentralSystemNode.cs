@@ -526,9 +526,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                            new StartTransactionResponse(
                                Request:         request,
                                TransactionId:   Transaction_Id.NewRandom,
-                               IdTagInfo:       new IdTagInfo(
-                                                    AuthorizationStatus.Accepted
-                                                ),
+                               IdTagInfo:       idTags.TryGetValue(request.IdTag, out var idTagInfo)
+                                                    ? idTagInfo
+                                                    : new IdTagInfo(
+                                                          AuthorizationStatus.Invalid
+                                                      ),
                                CustomData:      null
                            )
                        );
@@ -661,7 +663,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                     : new DataTransferResponse(
                                           Request:       request,
                                           NetworkPath:   NetworkPath.From(Id),
-                                          Status:        DataTransferStatus.Rejected,
+                                          Status:        DataTransferStatus.UnknownVendorId,
                                           Data:          null,
                                           CustomData:    null
                                       );

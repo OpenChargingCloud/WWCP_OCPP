@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Globalization;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.WWCP;
@@ -296,6 +298,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? ((UInt32) Math.Round(this.HeartbeatInterval.Value.TotalSeconds)).ToString()
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 1, value => {
+                                                                  this.HeartbeatInterval = value;
+                                                                  OnHeartbeatIntervalSet?.Invoke(value);
+                                                              }),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -324,6 +331,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Instance:         "TransactionEvent",
                     ValueGetter:      () => this.MessageAttempts.ToString(),
 
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 0, Int16.MaxValue, value => this.MessageAttempts = (Int16) value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -350,6 +359,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "MessageAttemptInterval",
                     Instance:         "TransactionEvent",
                     ValueGetter:      () => ((UInt32) Math.Round(this.MessageAttemptInterval.TotalSeconds)).ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 0, value => this.MessageAttemptInterval = value),
 
                     Attributes:       new VariableAttribute(
                                           Type:        AttributeTypes.Actual,
@@ -400,7 +411,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Name:             "NetworkConfigurationPriority",
                     ValueGetter:      () => this.NetworkConfigurationPriority.Any()
-                                                ? this.FileTransferProtocols.AggregateWith(',')
+                                                ? this.NetworkConfigurationPriority.AggregateWith(',')
                                                 : null,
 
                     Attributes:       new VariableAttribute(
@@ -432,6 +443,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "NetworkProfileConnectionAttempts",
                     ValueGetter:      () => this.NetworkProfileConnectionAttempts.ToString(),
 
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 1, Int16.MaxValue, value => this.NetworkProfileConnectionAttempts = (Int16) value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -454,6 +467,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Name:             "OfflineThreshold",
                     ValueGetter:      () => ((UInt32) Math.Round(this.OfflineThreshold.TotalSeconds)).ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 0, value => this.OfflineThreshold = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -484,6 +499,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.PublicKeyWithSignedMeterValue.HasValue
                                                 ? this.PublicKeyWithSignedMeterValue.Value.AsText()
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => {
+
+                                                                  foreach (var choice in Enum.GetValues<PublicKeyWithSignedMeterValues>())
+                                                                  {
+                                                                      if (choice.AsText() == newValue)
+                                                                      {
+                                                                          this.PublicKeyWithSignedMeterValue = choice;
+                                                                          return ValueSetterResponse.Accepted(newValue);
+                                                                      }
+                                                                  }
+
+                                                                  return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is none of the values of this variable!");
+
+                                                              },
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -518,6 +548,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.QueueAllMessages = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -544,6 +576,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "ResetRetries",
                     ValueGetter:      () => this.ResetRetries.ToString(),
 
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 0, Byte.MaxValue, value => this.ResetRetries = (Byte) value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -566,6 +600,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Name:             "RetryBackOffRepeatTimes",
                     ValueGetter:      () => this.RetryBackOffRepeatTimes?.ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => SetInteger(newValue, 0, UInt16.MaxValue, value => this.RetryBackOffRepeatTimes = (UInt16) value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -595,6 +631,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.RetryBackOffRandomRange.HasValue
                                                 ? ((UInt32) Math.Round(this.RetryBackOffRandomRange.Value.TotalSeconds)).ToString()
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 0, value => this.RetryBackOffRandomRange = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -628,6 +666,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? ((UInt32) Math.Round(this.RetryBackOffWaitMinimum.Value.TotalSeconds)).ToString()
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 0, value => this.RetryBackOffWaitMinimum = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -656,6 +696,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.UnlockOnEVSideDisconnect
                                                 ? "true"
                                                 : "false",
+
+                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.UnlockOnEVSideDisconnect = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -686,6 +728,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? ((UInt32) Math.Round(this.WebSocketPingInterval.Value.TotalSeconds)).ToString()
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => SetSeconds(newValue, 0, value => this.WebSocketPingInterval = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -711,6 +755,60 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
+
+        }
+
+        #endregion
+
+
+        /// <summary>
+        /// Called when the CSMS has set another heartbeat interval.
+        /// </summary>
+        public event Action<TimeSpan>? OnHeartbeatIntervalSet;
+
+
+        #region (private static) SetInteger / SetSeconds / SetBoolean (NewValue, ..., Set)
+
+        private static ValueSetterResponse SetInteger(String?        NewValue,
+                                                      Int64          Min,
+                                                      Int64          Max,
+                                                      Action<Int64>  Set)
+        {
+
+            if (!Int64.TryParse(NewValue, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is not an integer!");
+
+            if (value < Min || value > Max)
+                return ValueSetterResponse.Rejected(null, "ValueOutOfRange", $"The value must be between {Min} and {Max}!");
+
+            Set(value);
+
+            return ValueSetterResponse.Accepted(value.ToString(CultureInfo.InvariantCulture));
+
+        }
+
+        // A timer waits for Int32.MaxValue milliseconds at most.
+        private static ValueSetterResponse SetSeconds(String?           NewValue,
+                                                      Int64             Min,
+                                                      Action<TimeSpan>  Set)
+
+            => SetInteger(
+                   NewValue,
+                   Min,
+                   Int32.MaxValue / 1000,
+                   value => Set(TimeSpan.FromSeconds(value))
+               );
+
+        private static ValueSetterResponse SetBoolean(String?          NewValue,
+                                                      Action<Boolean>  Set)
+        {
+
+            if (NewValue is not ("true" or "false"))
+                return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{NewValue}' is neither 'true' nor 'false'!");
+
+            Set(NewValue == "true");
+
+            return ValueSetterResponse.Accepted(NewValue);
 
         }
 

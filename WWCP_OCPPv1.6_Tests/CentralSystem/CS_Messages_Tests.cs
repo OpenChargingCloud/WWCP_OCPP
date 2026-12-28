@@ -1324,7 +1324,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CentralSystem
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                      Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                 Is.EqualTo(DataTransferStatus.Rejected));
+                    Assert.That(response.Status,                                 Is.EqualTo(DataTransferStatus.UnknownVendorId));
                     Assert.That(response.Data,                                   Is.Null);
 
                     Assert.That(dataTransferRequests.Count,                      Is.EqualTo(1));

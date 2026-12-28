@@ -2726,7 +2726,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(DataTransferStatus.Rejected));
+                    Assert.That(response.Status,                                             Is.EqualTo(DataTransferStatus.UnknownVendorId));
 
                     Assert.That(dataTransferRequests.Count,                                  Is.EqualTo(1));
                     Assert.That(dataTransferRequests.First().VendorId,                       Is.EqualTo(vendorId));
@@ -4026,6 +4026,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                             );
 
 
+                // The charging station answers first, and reports the connector Reserved after that.
+                await FollowUpExchanged(1);
                 await EveryMessageHandled();
 
                 Assert.Multiple(() => {
@@ -4039,13 +4041,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                     Assert.That(csms1WebSocketJSONRequestErrorsReceived.            Count,   Is.EqualTo(0));
                     Assert.That(csms1WebSocketJSONResponsesReceived.                Count,   Is.EqualTo(1));
 
-                    Assert.That(csms1WebSocketJSONRequestsReceived.                 Count,   Is.EqualTo(0));
-                    Assert.That(csms1WebSocketJSONResponsesSent.                    Count,   Is.EqualTo(0));
+                    Assert.That(csms1WebSocketJSONRequestsReceived.                 Count,   Is.EqualTo(1));
+                    Assert.That(csms1WebSocketJSONResponsesSent.                    Count,   Is.EqualTo(1));
                     Assert.That(csms1WebSocketJSONResponseErrorsReceived.           Count,   Is.EqualTo(0));
 
-                    Assert.That(chargingStation1WebSocketJSONRequestsSent.          Count,   Is.EqualTo(0));
+                    Assert.That(chargingStation1WebSocketJSONRequestsSent.          Count,   Is.EqualTo(1));
                     Assert.That(chargingStation1WebSocketJSONRequestErrorsReceived. Count,   Is.EqualTo(0));
-                    Assert.That(chargingStation1WebSocketJSONResponsesReceived.     Count,   Is.EqualTo(0));
+                    Assert.That(chargingStation1WebSocketJSONResponsesReceived.     Count,   Is.EqualTo(1));
 
                     Assert.That(chargingStation1WebSocketJSONRequestsReceived.      Count,   Is.EqualTo(1));
                     Assert.That(chargingStation1WebSocketJSONResponsesSent.         Count,   Is.EqualTo(1));
@@ -4110,7 +4112,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(CancelReservationStatus.Accepted));
+                    Assert.That(response.Status,                                             Is.EqualTo(CancelReservationStatus.Rejected));
 
                     Assert.That(cancelReservationRequests.Count,                             Is.EqualTo(1));
 
@@ -5327,7 +5329,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                                  Destination:   SourceRouting.To( chargingStation1.Id),
                                                  Message:       new MessageInfo(
                                                                     Id:               messageIds[i-1],
-                                                                    Priority:         i > 7 ? MessagePriority.AlwaysFront : MessagePriority.NormalCycle,
+                                                                    Priority:         i > 7 ? MessagePriority.InFront : MessagePriority.NormalCycle,
                                                                     Messages:         new MessageContents(
                                                                                           Content:      $"{i}:{setMessage}",
                                                                                           Format:       MessageFormat.UTF8,
@@ -5472,7 +5474,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                               Destination:                   SourceRouting.To(chargingStation1.Id),
                                               GetDisplayMessagesRequestId:   4,
                                               Ids:                           null,
-                                              Priority:                      MessagePriority.AlwaysFront,
+                                              Priority:                      MessagePriority.InFront,
                                               State:                         null,
                                               CustomData:                    null
                                           );
@@ -5548,7 +5550,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                               Destination:   SourceRouting.To( chargingStation1.Id),
                                               Message:       new MessageInfo(
                                                                  Id:               messageId1,
-                                                                 Priority:         MessagePriority.AlwaysFront,
+                                                                 Priority:         MessagePriority.InFront,
                                                                  Messages:         new MessageContents(
                                                                                        Content:      message1,
                                                                                        Format:       MessageFormat.UTF8,
@@ -5577,7 +5579,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                               Destination:   SourceRouting.To( chargingStation1.Id),
                                               Message:       new MessageInfo(
                                                                  Id:               messageId2,
-                                                                 Priority:         MessagePriority.AlwaysFront,
+                                                                 Priority:         MessagePriority.InFront,
                                                                  Messages:         new MessageContents(
                                                                                        Content:      message2,
                                                                                        Format:       MessageFormat.UTF8,

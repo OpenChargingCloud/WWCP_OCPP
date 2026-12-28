@@ -266,7 +266,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   SourceRouting?     Destination         = null,
                                   CancellationToken  CancellationToken   = default)
 
-            => this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        {
+
+            lastLogStatus = (Status, LogRequestId);
+
+            return this.SendLogStatusNotification(Status, LogRequestId, Destination: Destination, CancellationToken: CancellationToken);
+
+        }
+
+        private (UploadLogStatus Status, Int32? RequestId)? lastLogStatus;
 
         /// <summary>
         /// Tell the CSMS how the download of a firmware image goes.
@@ -276,10 +284,122 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                        SourceRouting?     Destination         = null,
                                        CancellationToken  CancellationToken   = default)
 
-            => this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, Destination: Destination, CancellationToken: CancellationToken);
+        {
+
+            lastFirmwareStatus = (Status, UpdateFirmwareRequestId);
+
+            return this.SendFirmwareStatusNotification(Status, UpdateFirmwareRequestId, Destination: Destination, CancellationToken: CancellationToken);
+
+        }
+
+        private (FirmwareStatus Status, Int32? RequestId)? lastFirmwareStatus;
 
         #endregion
 
+
+        #region (private) AfterTheResponse(Request, Send) / ResponseSent(Request, SentMessageResult)
+
+        /// <summary>
+        /// What to send once the response to a request is out.
+        /// </summary>
+        private readonly ConcurrentDictionary<Object, Func<Task>> afterTheResponse = new (ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Send something once the response to the given request is out, and not before.
+        /// </summary>
+        private void AfterTheResponse(Object      Request,
+                                      Func<Task>  Send)
+
+            => afterTheResponse[Request] = Send;
+
+        /// <summary>
+        /// The response to the given request is out: send what waited for it.
+        /// </summary>
+        private Task ResponseSent(Object              Request,
+                                  SentMessageResults  SentMessageResult)
+        {
+
+            if (afterTheResponse.TryRemove(Request, out var send) &&
+                SentMessageResult == SentMessageResults.Success)
+            {
+
+                // Not awaited here: this runs while the response is being sent, and the
+                // answers to what is sent now come in over that same connection.
+                _ = Task.Run(async () => {
+                    try
+                    {
+                        await send();
+                    }
+                    catch (Exception e)
+                    {
+                        DebugX.LogException(e, $"What follows the response to a {Request.GetType().Name}");
+                    }
+                });
+
+            }
+
+            return Task.CompletedTask;
+
+        }
+
+        #endregion
+
+        #region (private) IsOngoing(TransactionId, CancellationToken)
+
+        /// <summary>
+        /// Whether the given transaction is under way here: as this node knows it,
+        /// or as its owner says. Null where the owner has transactions of its own,
+        /// but does not tell this node about them.
+        /// </summary>
+        private async Task<Boolean?> IsOngoing(Transaction_Id     TransactionId,
+                                               CancellationToken  CancellationToken)
+        {
+
+            if (evses.Values.Any(evse => evse.IsCharging && evse.TransactionId == TransactionId))
+                return true;
+
+            if (OnGetTransactionStatusByOwner is Func<CSMS.GetTransactionStatusRequest, CancellationToken, Task<CS.GetTransactionStatusResponse?>> owner &&
+                await owner(new CSMS.GetTransactionStatusRequest(SourceRouting.To(Id), TransactionId), CancellationToken) is CS.GetTransactionStatusResponse answered)
+                return answered.OngoingIndicator;
+
+            return OnRequestStartTransactionByOwner is null
+                       ? false
+                       : null;
+
+        }
+
+        #endregion
+
+        #region (private) StatusOf(EVSE) / SendStatusOf(EVSEId)
+
+        /// <summary>
+        /// The status of the connectors of the given EVSE: all of them are reserved
+        /// where the EVSE is (H01.FR.23).
+        /// </summary>
+        private static ConnectorStatus StatusOf(ChargingStationEVSE EVSE)
+
+            => EVSE.IsReserved && EVSE.Status == ConnectorStatus.Available
+                   ? ConnectorStatus.Reserved
+                   : EVSE.Status;
+
+        /// <summary>
+        /// Tell the CSMS the status of every connector of the given EVSE.
+        /// </summary>
+        private async Task SendStatusOf(EVSE_Id EVSEId)
+        {
+
+            if (evses.TryGetValue(EVSEId, out var evse))
+                foreach (var connector in evse.Connectors)
+                    await this.SendStatusNotification(
+                              EVSEId:        evse.Id,
+                              ConnectorId:   connector.Id,
+                              Timestamp:     Now,
+                              Status:        StatusOf(evse)
+                          );
+
+        }
+
+        #endregion
 
         #region (private) SendPendingReport(Request, ReportRequestId, Destination, SentMessageResult)
 
@@ -735,11 +855,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnSetChargingProfile
 
-            OCPP.IN.OnSetChargingProfile += (timestamp,
-                                             sender,
-                                             connection,
-                                             request,
-                                             ct) => {
+            OCPP.IN.OnSetChargingProfile += async (timestamp,
+                                                   sender,
+                                                   connection,
+                                                   request,
+                                                   ct) => {
 
                 SetChargingProfileResponse? response = null;
 
@@ -749,6 +869,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // ChargingProfile
 
                 // ToDo: lock(connectors)
+
+                // The profile of a transaction is for the one EVSE its transaction is at,
+                // and for a transaction there is (K01.FR.03, .09, .16).
+                if (request.ChargingProfile.ChargingProfilePurpose == ChargingProfilePurpose.TxProfile &&
+                   (request.EVSEId.Value == 0                                                          ||
+                    request.ChargingProfile.TransactionId is not Transaction_Id transactionId          ||
+                    await IsOngoing(transactionId, ct) == false                                        ||
+                    evses.Values.Any(other => other.IsCharging                     &&
+                                              other.TransactionId == transactionId &&
+                                              other.Id            != request.EVSEId)))
+                {
+                    return new SetChargingProfileResponse(
+                               request,
+                               ChargingProfileStatus.Rejected
+                           );
+                }
 
                 if (request.EVSEId.Value == 0)
                 {
@@ -787,7 +923,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                  ChargingProfileStatus.Rejected
                              );
 
-                return Task.FromResult(response);
+                return response;
 
             };
 
@@ -1034,9 +1170,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                             request,
                                             ct) => {
 
-                var success = reservations.ContainsKey(request.ReservationId)
-                                  ? CancelReservation(request.ReservationId)
-                                  : true;
+                var evseId   = Reservations.FirstOrDefault(reservation => reservation.Id == request.ReservationId)?.EVSEId;
+                var success  = CancelReservation(request.ReservationId);
+
+                // How the EVSEs stand is the owner's to tell, where there is one.
+                if (success && evseId.HasValue && OnTriggerMessageByOwner is null)
+                    AfterTheResponse(request, () => SendStatusOf(evseId.Value));
 
                 DebugX.Log($"Charging station '{Id}': Incoming CancelReservation request for reservation id '{request.ReservationId}': {(success ? "accepted" : "rejected")}!");
 
@@ -1054,6 +1193,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        );
 
             };
+
+            OCPP.OUT.OnCancelReservationResponseSent += (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         response,
+                                                         runtime,
+                                                         sentMessageResult,
+                                                         ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -1137,6 +1285,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (request.EVSEId.HasValue &&
                     evses.TryGetValue(request.EVSEId.Value, out var evse) &&
+                    evse.AdminStatus == OperationalStatus.Operative       &&
+                   (ReservationOf(evse.Id) is not Reservation reservation ||
+                    reservation.Admits(request.IdToken)                  ||
+                   (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))) &&
                     !evse.IsCharging)
                 {
 
@@ -1258,12 +1410,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 // ToDo: lock(evses)
 
-                var evse = evses.Values.FirstOrDefault(evse => request.TransactionId == evse.TransactionId);
+                var evse = evses.Values.FirstOrDefault(evse => evse.IsCharging && request.TransactionId == evse.TransactionId);
 
                 if (evse is not null)
                 {
 
                     evse.IsCharging             = false;
+
+                    ClearDisplayMessagesOf(request.TransactionId);
 
                     evse.StopTimestamp          = Now;
                     evse.MeterStopValue         = 123;
@@ -1352,7 +1506,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      request,
                                      ct) => {
 
-                var status = Reserve(request, Now);
+                var controller  = GetComponentConfigs(nameof(ReservationCtrlr)).OfType<ReservationCtrlr>().FirstOrDefault();
+
+                // Not where reservations are switched off, and without an EVSE only
+                // where this is offered (H01.FR.18, H01.FR.19).
+                var status      = controller?.Enabled == true &&
+                                  (request.EVSEId.HasValue || controller.NonEvseSpecific == true)
+                                      ? Reserve(request, Now)
+                                      : ReservationStatus.Rejected;
+
+                // How the EVSEs stand is the owner's to tell, where there is one.
+                if (status == ReservationStatus.Accepted && request.EVSEId.HasValue && OnTriggerMessageByOwner is null)
+                    AfterTheResponse(request, () => SendStatusOf(request.EVSEId.Value));
 
                 DebugX.Log($"Charging station '{Id}': Incoming ReserveNow request (reservation id: {request.Id}, idToken: '{request.IdToken.Value}'{(request.EVSEId.HasValue ? $", evseId: '{request.EVSEId.Value}'" : "")}): {status}!");
 
@@ -1366,6 +1531,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        );
 
             };
+
+            OCPP.OUT.OnReserveNowResponseSent += (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  response,
+                                                  runtime,
+                                                  sentMessageResult,
+                                                  ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2072,7 +2246,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                     : new DataTransferResponse(
                                           Request:       request,
                                           NetworkPath:   NetworkPath.From(Id),
-                                          Status:        DataTransferStatus.Rejected,
+                                          Status:        DataTransferStatus.UnknownVendorId,
                                           Data:          null,
                                           StatusInfo:    null,
                                           CustomData:    null
@@ -2390,60 +2564,81 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                     DebugX.Log($"Charging station '{Id}': Incoming GetDisplayMessages request ({request.GetDisplayMessagesRequestId})!");
 
-                    // GetDisplayMessagesRequestId
-                    // Ids
-                    // Priority
-                    // State
+                    var found = DisplayMessages.
+                                    Where(displayMessage =>  request.Ids is null || !request.Ids.Any() || request.Ids.Contains(displayMessage.Id)).
+                                    Where(displayMessage => !request.State.   HasValue || displayMessage.State    == request.State).
+                                    Where(displayMessage => !request.Priority.HasValue || displayMessage.Priority == request.Priority.Value).
+                                    ToArray();
 
-                    _ = Task.Run(async () => {
-
-                        var filteredDisplayMessages = displayMessages.Values.
-                                                          Where(displayMessage =>  request.Ids is null || !request.Ids.Any() || request.Ids.Contains(displayMessage.Id)).
-                                                          Where(displayMessage => !request.State.   HasValue || (displayMessage.State.HasValue && displayMessage.State.Value == request.State.   Value)).
-                                                          Where(displayMessage => !request.Priority.HasValue ||  displayMessage.Priority                                     == request.Priority.Value).
-                                                          ToArray();
-
-                        await this.NotifyDisplayMessages(
-                                  NotifyDisplayMessagesRequestId:   request.GetDisplayMessagesRequestId,
-                                  MessageInfos:                     filteredDisplayMessages,
-                                  ToBeContinued:                    false,
-                                  CustomData:                       null
-                              );
-
-                    },
-                    CancellationToken.None);
+                    if (found.Length > 0)
+                        AfterTheResponse(
+                            request,
+                            () => this.NotifyDisplayMessages(
+                                      NotifyDisplayMessagesRequestId:   request.GetDisplayMessagesRequestId,
+                                      MessageInfos:                     found,
+                                      ToBeContinued:                    false,
+                                      CustomData:                       null
+                                  )
+                        );
 
                     return Task.FromResult(
                                new GetDisplayMessagesResponse(
                                    request,
-                                   GetDisplayMessagesStatus.Accepted
+                                   found.Length > 0
+                                       ? GetDisplayMessagesStatus.Accepted
+                                       : GetDisplayMessagesStatus.Unknown
                                )
                            );
 
             };
 
+            OCPP.OUT.OnGetDisplayMessagesResponseSent += (timestamp,
+                                                          sender,
+                                                          connection,
+                                                          request,
+                                                          response,
+                                                          runtime,
+                                                          sentMessageResult,
+                                                          ct) => ResponseSent(request, sentMessageResult);
+
             #endregion
 
             #region OnSetDisplayMessage
 
-            OCPP.IN.OnSetDisplayMessage += (timestamp,
-                                            sender,
-                                            connection,
-                                            request,
-                                            ct) => {
+            OCPP.IN.OnSetDisplayMessage += async (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  ct) => {
 
-                var status = SetDisplayMessage(request.Message, Now);
+                var status = request.Message.TransactionId is Transaction_Id transactionId &&
+                             await IsOngoing(transactionId, ct) == false
+                                 ? DisplayMessageStatus.UnknownTransaction
+                                 : SetDisplayMessage(request.Message, Now);
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetDisplayMessage '{request.Message.Messages.First().Content}': {status}!");
 
-                return Task.FromResult(
-                           new SetDisplayMessageResponse(
-                               Request:      request,
-                               Status:       status,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
+                return new SetDisplayMessageResponse(
+                           Request:      request,
+                           Status:       status,
+                           StatusInfo:   null,
+                           CustomData:   null
                        );
+
+            };
+
+            // The transactions of the owner end with a TransactionEvent as well.
+            OCPP.OUT.OnTransactionEventRequestSent += (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       sentMessageResult,
+                                                       ct) => {
+
+                if (request.EventType == TransactionEvents.Ended)
+                    ClearDisplayMessagesOf(request.TransactionInfo.Id);
+
+                return Task.CompletedTask;
 
             };
 
@@ -2942,98 +3137,94 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return asked;
                 }
 
-                TriggerMessageResponse? response = null;
-
                 DebugX.Log($"Charging station '{Id}': Incoming TriggerMessage request for '{request.RequestedMessage}'{(request.EVSE is not null ? $" at EVSE '{request.EVSE.Id}'" : "")}!");
 
-                // RequestedMessage
-                // EVSE
+                // What is accepted is sent (F06.FR.10), and after the answer (F06.FR.04).
+                TriggerMessageResponse Accept(Func<Task> Send)
+                {
+                    AfterTheResponse(request, Send);
+                    return new TriggerMessageResponse(request, TriggerMessageStatus.Accepted);
+                }
 
-                _ = Task.Run(async () => {
+                var evse      = request.EVSE is not null && evses.TryGetValue(request.EVSE.Id, out var knownEVSE)
+                                    ? knownEVSE
+                                    : null;
 
-                    if (request.RequestedMessage == MessageTrigger.BootNotification)
-                    {
-                        await this.SendBootNotification(
-                                  BootReason: BootReason.Triggered,
-                                  CustomData: null
-                              );
-                    }
-
-                    // OCPP 2.0.1 and 2.1 list Heartbeat in MessageTriggerEnumType, and
-                    // F06 has the station answer a trigger for it as for any other.
-                    else if (request.RequestedMessage == MessageTrigger.Heartbeat)
-                    {
-                        await this.SendHeartbeat(
-                                  CustomData: null
-                              );
-                    }
-
-                        // LogStatusNotification
-                        // DiagnosticsStatusNotification
-                        // FirmwareStatusNotification
-
-                        // MeterValues
-                        // SignChargingStationCertificate
-
-                    else if (request.RequestedMessage == MessageTrigger.StatusNotification &&
-                             request.EVSE is not null)
-                    {
-                        await this.SendStatusNotification(
-                                  EVSEId:        request.EVSE.Id,
-                                  ConnectorId:   Connector_Id.Parse(1),
-                                  Timestamp:     Now,
-                                  Status:        evses[request.EVSE.Id].Status,
-                                  CustomData:    null
-                              );
-                    }
-
-                },
-                CancellationToken.None);
+                var rejected  = new TriggerMessageResponse(request, TriggerMessageStatus.Rejected);
 
 
-                if (request.RequestedMessage == MessageTrigger.BootNotification           ||
-                    request.RequestedMessage == MessageTrigger.LogStatusNotification      ||
-                    request.RequestedMessage == MessageTrigger.FirmwareStatusNotification ||
-                    request.RequestedMessage == MessageTrigger.Heartbeat                  ||
-                    request.RequestedMessage == MessageTrigger.SignChargingStationCertificate)
+                // Not once the CSMS has accepted one (F06.FR.17).
+                if (request.RequestedMessage == MessageTrigger.BootNotification)
+                    return LastRegistrationStatus == RegistrationStatus.Accepted
+                               ? rejected
+                               : Accept(() => this.SendBootNotification(BootReason: BootReason.Triggered));
+
+                // OCPP 2.0.1 and 2.1 list Heartbeat in MessageTriggerEnumType, and
+                // F06 has the station answer a trigger for it as for any other.
+                if (request.RequestedMessage == MessageTrigger.Heartbeat)
+                    return Accept(() => this.SendHeartbeat());
+
+                if (request.RequestedMessage == MessageTrigger.StatusNotification)
                 {
 
-                    response = new TriggerMessageResponse(
-                                   request,
-                                   TriggerMessageStatus.Accepted
-                               );
+                    var connectorId = request.EVSE?.ConnectorId ?? evse?.Connectors.FirstOrDefault()?.Id;
+
+                    return evse is not null && connectorId.HasValue && evse.TryGetConnector(connectorId.Value, out _)
+                               ? Accept(() => this.SendStatusNotification(
+                                                  EVSEId:        evse.Id,
+                                                  ConnectorId:   connectorId.Value,
+                                                  Timestamp:     Now,
+                                                  Status:        StatusOf(evse)
+                                              ))
+                               : rejected;
 
                 }
 
+                // The last value this node pretended to have metered.
+                if (request.RequestedMessage == MessageTrigger.MeterValues)
+                    return evse is not null
+                               ? Accept(() => this.SendMeterValues(
+                                                  EVSEId:        evse.Id,
+                                                  MeterValues:   [
+                                                                     new MeterValue(
+                                                                         Timestamp:       Now,
+                                                                         SampledValues:   [
+                                                                                              new SampledValue(
+                                                                                                  Value:       (evse.IsCharging ? evse.MeterStartValue : evse.MeterStopValue) ?? 0,
+                                                                                                  Context:     ReadingContext.Trigger,
+                                                                                                  Measurand:   Measurand.Energy_Active_Import_Register
+                                                                                              )
+                                                                                          ]
+                                                                     )
+                                                                 ]
+                                              ))
+                               : rejected;
 
+                // Idle, unless a log is on its way.
+                if (request.RequestedMessage == MessageTrigger.LogStatusNotification)
+                    return Accept(() => lastLogStatus is { Status: UploadLogStatus.Uploading } uploading
+                                            ? this.SendLogStatusNotification(uploading.Status, uploading.RequestId)
+                                            : this.SendLogStatusNotification(UploadLogStatus.Idle));
 
-                if (response == null &&
-                   (request.RequestedMessage == MessageTrigger.MeterValues ||
-                    request.RequestedMessage == MessageTrigger.StatusNotification))
-                {
+                // Idle, unless a firmware update began and did not end with "Installed".
+                if (request.RequestedMessage == MessageTrigger.FirmwareStatusNotification)
+                    return Accept(() => lastFirmwareStatus is { } updating && updating.Status != FirmwareStatus.Installed
+                                            ? this.SendFirmwareStatusNotification(updating.Status, updating.RequestId)
+                                            : this.SendFirmwareStatusNotification(FirmwareStatus.Idle));
 
-                    response = request.EVSE is not null
-
-                                   ? new TriggerMessageResponse(
-                                         request,
-                                         TriggerMessageStatus.Accepted
-                                     )
-
-                                   : new TriggerMessageResponse(
-                                         request,
-                                         TriggerMessageStatus.Rejected
-                                     );
-
-                }
-
-                response ??= new TriggerMessageResponse(
-                                 request,
-                                 TriggerMessageStatus.Rejected
-                             );
-
-                return response;
+                // Everything else - a certificate nobody here has the key of, say.
+                return new TriggerMessageResponse(request, TriggerMessageStatus.NotImplemented);
 
             };
+
+            OCPP.OUT.OnTriggerMessageResponseSent += (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      response,
+                                                      runtime,
+                                                      sentMessageResult,
+                                                      ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 

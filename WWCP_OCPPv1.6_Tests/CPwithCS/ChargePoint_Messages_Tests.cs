@@ -755,6 +755,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.CPwithCS
                 var meterStart      = WattHour.FromWh(1234);
                 var reservationId   = Reservation_Id.NewRandom;
 
+                await centralSystem.RegisterToken(idToken, new IdTagInfo(AuthorizationStatus.Accepted));
+
                 var response        = await chargePoint.SendStartTransactionNotification(
                                                 connectorId,
                                                 idToken,

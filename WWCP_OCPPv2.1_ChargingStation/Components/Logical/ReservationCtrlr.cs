@@ -95,6 +95,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => {
+
+                                                                  if (newValue is not ("true" or "false"))
+                                                                      return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is neither 'true' nor 'false'!");
+
+                                                                  this.Enabled = newValue == "true";
+                                                                  return ValueSetterResponse.Accepted(newValue);
+
+                                                              },
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),

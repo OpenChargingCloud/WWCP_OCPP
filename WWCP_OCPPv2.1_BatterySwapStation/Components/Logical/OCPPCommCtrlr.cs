@@ -400,7 +400,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.BSS
 
                     Name:             "NetworkConfigurationPriority",
                     ValueGetter:      () => this.NetworkConfigurationPriority.Any()
-                                                ? this.FileTransferProtocols.AggregateWith(',')
+                                                ? this.NetworkConfigurationPriority.AggregateWith(',')
                                                 : null,
 
                     Attributes:       new VariableAttribute(

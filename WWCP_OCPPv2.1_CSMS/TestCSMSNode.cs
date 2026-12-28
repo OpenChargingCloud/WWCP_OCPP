@@ -38,6 +38,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.SMTP;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 using org.GraphDefined.Vanaheimr.Norn.NTS;
 
@@ -485,13 +486,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             #region Charging
 
-            #region OnAuthorize
+            #region Authorize(...)
 
-            OCPP.IN.OnAuthorize += (timestamp,
-                                    sender,
-                                    connection,
-                                    request,
-                                    cancellationToken) => {
+            // What this CSMS says of a card, whether it is asked with an
+            // Authorize or with the TransactionEvent of a transaction.
+            Task<AuthorizeResponse> Authorize(DateTimeOffset      timestamp,
+                                              IEventSender        sender,
+                                              IMessageConnection  connection,
+                                              AuthorizeRequest    request,
+                                              CancellationToken   cancellationToken)
+            {
 
                 if (AuthorizeProcessor is OnAuthorizeDelegate processor)
                     return processor(timestamp, sender, connection, request, cancellationToken);
@@ -558,6 +562,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                  )
 
                        );
+
+            }
+
+            #endregion
+
+            #region OnAuthorize
+
+            OCPP.IN.OnAuthorize += (timestamp,
+                                    sender,
+                                    connection,
+                                    request,
+                                    cancellationToken) => {
+
+                return Authorize(timestamp, sender, connection, request, cancellationToken);
 
             };
 
@@ -849,11 +867,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             #region OnTransactionEvent
 
-            OCPP.IN.OnTransactionEvent += (timestamp,
-                                           sender,
-                                           connection,
-                                           request,
-                                           cancellationToken) => {
+            OCPP.IN.OnTransactionEvent += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
 
                 DebugX.Log("OnTransactionEvent: " + request.DestinationId + ", " +
                                                     request.IdToken);
@@ -876,34 +894,42 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 var limits = TransactionEventLimits?.Invoke(request);
 
-                return Task.FromResult(
-                           // Plugfest 2024-04 fixes...
-                           request.TriggerReason == TriggerReason.Authorized ||
-                           request.TriggerReason == TriggerReason.RemoteStart
+                // The CSMS verifies the card of a transaction (E01.FR.11, E02.FR.04)
+                // and says what it thinks of it. A transaction it asked for itself
+                // is the exception: that card it has decided on already.
+                IdTokenInfo? idTokenInfo = null;
 
-                               ? new TransactionEventResponse(
-                                     Request:                  request,
-                                     TotalCost:                null,
-                                     ChargingPriority:         null,
-                                     IdTokenInfo:              new IdTokenInfo(
-                                                                   Status:                AuthorizationStatus.Accepted,
-                                                                   CacheExpiryDateTime:   Now + TimeSpan.FromDays(1)
-                                                               ),
-                                     UpdatedPersonalMessage:   null,
-                                     TransactionLimits:        limits,
-                                     CustomData:               null
-                                 )
+                if (request.IdToken is not null)
+                    idTokenInfo = request.TriggerReason == TriggerReason.RemoteStart ||
+                                  request.TransactionInfo.RemoteStartId.HasValue
+                                      ? new IdTokenInfo(
+                                            Status:                AuthorizationStatus.Accepted,
+                                            CacheExpiryDateTime:   Now + TimeSpan.FromDays(1)
+                                        )
+                                      : (await Authorize(
+                                                   timestamp,
+                                                   sender,
+                                                   connection,
+                                                   new AuthorizeRequest(
+                                                       Destination:        request.Destination,
+                                                       IdToken:            request.IdToken,
+                                                       RequestId:          request.RequestId,
+                                                       RequestTimestamp:   request.RequestTimestamp,
+                                                       RequestTimeout:     request.RequestTimeout,
+                                                       EventTrackingId:    request.EventTrackingId,
+                                                       NetworkPath:        request.NetworkPath
+                                                   ),
+                                                   cancellationToken
+                                               )).IdTokenInfo;
 
-                               : new TransactionEventResponse(
-                                     Request:                  request,
-                                     TotalCost:                null,
-                                     ChargingPriority:         null,
-                                     IdTokenInfo:              null,
-                                     UpdatedPersonalMessage:   null,
-                                     TransactionLimits:        limits,
-                                     CustomData:               null
-                                 )
-
+                return new TransactionEventResponse(
+                           Request:                  request,
+                           TotalCost:                null,
+                           ChargingPriority:         null,
+                           IdTokenInfo:              idTokenInfo,
+                           UpdatedPersonalMessage:   null,
+                           TransactionLimits:        limits,
+                           CustomData:               null
                        );
 
             };
@@ -1612,7 +1638,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                     : new DataTransferResponse(
                                           Request:       request,
                                           NetworkPath:   NetworkPath.From(Id),
-                                          Status:        DataTransferStatus.Rejected,
+                                          Status:        DataTransferStatus.UnknownVendorId,
                                           Data:          null,
                                           StatusInfo:    null,
                                           CustomData:    null

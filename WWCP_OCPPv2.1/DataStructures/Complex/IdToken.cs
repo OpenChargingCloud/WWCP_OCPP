@@ -103,7 +103,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             unchecked
             {
 
-                hashCode = this.Value.          GetHashCode()  * 7 ^
+                hashCode = StringComparer.OrdinalIgnoreCase.GetHashCode(this.Value) * 7 ^
                            this.Type.           GetHashCode()  * 5 ^
                            this.AdditionalInfos.CalcHashCode() * 3 ^
                            base.                GetHashCode();
