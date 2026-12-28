@@ -96,6 +96,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         public OnAuthorizeDelegate?  AuthorizeProcessor    { get; set; }
 
         /// <summary>
+        /// What a charging station is told of the identification token its
+        /// TransactionEvent names, in place of this node's stand-in answer,
+        /// which accepts every token - and none at all - a transaction is
+        /// authorized or remotely started with: what the operator says of the
+        /// token, say. Asked only of an event that names one. Null for the
+        /// stand-in.
+        /// </summary>
+        /// <remarks>
+        /// Only the token: the rest of the answer stays the node's own. A
+        /// property for the reason SignCertificateProcessor is one.
+        /// </remarks>
+        public Func<TransactionEventRequest, IdToken, CancellationToken, Task<IdTokenInfo>>?  TransactionEventIdTokenInfo    { get; set; }
+
+        /// <summary>
         /// The limit a charging station is to keep to from now on, given in
         /// the answer to its TransactionEvent: a limit raised while the
         /// transaction runs, as OCPP 2.1 lets the CSMS raise it there. Null,
@@ -849,11 +863,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             #region OnTransactionEvent
 
-            OCPP.IN.OnTransactionEvent += (timestamp,
-                                           sender,
-                                           connection,
-                                           request,
-                                           cancellationToken) => {
+            OCPP.IN.OnTransactionEvent += async (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken) => {
 
                 DebugX.Log("OnTransactionEvent: " + request.DestinationId + ", " +
                                                     request.IdToken);
@@ -874,36 +888,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 // MeterValues
                 // PreconditioningStatus
 
-                var limits = TransactionEventLimits?.Invoke(request);
+                var limits       = TransactionEventLimits?.Invoke(request);
 
-                return Task.FromResult(
-                           // Plugfest 2024-04 fixes...
-                           request.TriggerReason == TriggerReason.Authorized ||
-                           request.TriggerReason == TriggerReason.RemoteStart
+                var idTokenInfo  = TransactionEventIdTokenInfo is { } idTokenInfoOf
 
-                               ? new TransactionEventResponse(
-                                     Request:                  request,
-                                     TotalCost:                null,
-                                     ChargingPriority:         null,
-                                     IdTokenInfo:              new IdTokenInfo(
-                                                                   Status:                AuthorizationStatus.Accepted,
-                                                                   CacheExpiryDateTime:   Now + TimeSpan.FromDays(1)
-                                                               ),
-                                     UpdatedPersonalMessage:   null,
-                                     TransactionLimits:        limits,
-                                     CustomData:               null
-                                 )
+                                       ? request.IdToken is { } idToken
+                                             ? await idTokenInfoOf(request, idToken, cancellationToken)
+                                             : null
 
-                               : new TransactionEventResponse(
-                                     Request:                  request,
-                                     TotalCost:                null,
-                                     ChargingPriority:         null,
-                                     IdTokenInfo:              null,
-                                     UpdatedPersonalMessage:   null,
-                                     TransactionLimits:        limits,
-                                     CustomData:               null
-                                 )
+                                       // Plugfest 2024-04 fixes...
+                                       : request.TriggerReason == TriggerReason.Authorized ||
+                                         request.TriggerReason == TriggerReason.RemoteStart
+                                             ? new IdTokenInfo(
+                                                   Status:                AuthorizationStatus.Accepted,
+                                                   CacheExpiryDateTime:   Now + TimeSpan.FromDays(1)
+                                               )
+                                             : null;
 
+                return new TransactionEventResponse(
+                           Request:                  request,
+                           TotalCost:                null,
+                           ChargingPriority:         null,
+                           IdTokenInfo:              idTokenInfo,
+                           UpdatedPersonalMessage:   null,
+                           TransactionLimits:        limits,
+                           CustomData:               null
                        );
 
             };
