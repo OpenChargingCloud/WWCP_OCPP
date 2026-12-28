@@ -171,6 +171,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public Func<IMessageConnection, String, JObject?, String?>?  LoginGate    { get; set; }
 
         /// <summary>
+        /// Asked after both gates, with the connection a request came over, its
+        /// action and its JSON payload - none for a binary one: a sentence, why
+        /// this node does not do what is asked, or null where it does. The asker
+        /// is answered with a NotSupported that says so.
+        /// </summary>
+        /// <remarks>
+        /// For a node built on one that answers more than its owner can do: an
+        /// "Accepted" that nothing follows is worse than a refusal, as whoever
+        /// asked relies on it. After the gates, so that somebody who may not ask
+        /// is told that, and not what this node can do.
+        /// </remarks>
+        public Func<IMessageConnection, String, JObject?, String?>?  NotSupportedHere  { get; set; }
+
+        /// <summary>
         /// Asked for every request for this node, with the connection it came
         /// over: what that connection may carry, whoever signed the request -
         /// the permissions of its role, and the requests the rights profile of
@@ -544,15 +558,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         /// <summary>
         /// Why the <see cref="RequestGate"/> or the <see cref="LoginGate"/> keeps
-        /// a request from being processed - or null, where there is no gate or
-        /// both let it through. A gate that fails keeps it, rather than let
-        /// through what it was there to stop.
+        /// a request from being processed, as a SecurityError, or why this node
+        /// does not support it (<see cref="NotSupportedHere"/>), as a
+        /// NotSupported - or null, where nothing speaks against it. A gate that
+        /// fails keeps it, rather than let through what it was there to stop.
         /// </summary>
-        private String? RefusalOf(IMessageConnection  Connection,
-                                  String              Action,
-                                  JObject?            Payload)
+        private (ResultCode Code, String Why)? RefusalOf(IMessageConnection  Connection,
+                                                         String              Action,
+                                                         JObject?            Payload)
 
-            => RefusalBy([ RequestGate, LoginGate ], Connection, Action, Payload);
+            => RefusalBy([ RequestGate, LoginGate ], Connection, Action, Payload) is String forbidden
+                   ? (ResultCode.SecurityError, forbidden)
+                   : RefusalBy([ NotSupportedHere ], Connection, Action, Payload) is String notSupported
+                         ? (ResultCode.NotSupported, notSupported)
+                         : null;
 
         /// <summary>
         /// Why the <see cref="LoginGate"/> keeps a send message for this node
@@ -802,7 +821,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'...
 
-                        if (RefusalOf(WebSocketConnection, jsonRequestMessage.Action, jsonRequestMessage.Payload) is String refusal)
+                        if (RefusalOf(WebSocketConnection, jsonRequestMessage.Action, jsonRequestMessage.Payload) is { } refusal)
                             await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
                                       new OCPP_JSONRequestErrorMessage(
                                           Now,
@@ -811,8 +830,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.To(jsonRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           jsonRequestMessage.RequestId,
-                                          ResultCode.SecurityError,
-                                          refusal,
+                                          refusal.Code,
+                                          refusal.Why,
                                           new JObject()
                                       ),
                                       WebSocketConnection
@@ -1496,7 +1515,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                         #region Try to call the matching 'incoming message processor'
 
-                        if (RefusalOf(WebSocketConnection, binaryRequestMessage.Action, null) is String refusal)
+                        if (RefusalOf(WebSocketConnection, binaryRequestMessage.Action, null) is { } refusal)
                             await parentNetworkingNode.OCPP.OUT.SendJSONRequestError(
                                       new OCPP_JSONRequestErrorMessage(
                                           Now,
@@ -1505,8 +1524,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                           SourceRouting.To(binaryRequestMessage.NetworkPath.Source),
                                           NetworkPath.From(parentNetworkingNode.Id),
                                           binaryRequestMessage.RequestId,
-                                          ResultCode.SecurityError,
-                                          refusal,
+                                          refusal.Code,
+                                          refusal.Why,
                                           new JObject()
                                       ),
                                       WebSocketConnection

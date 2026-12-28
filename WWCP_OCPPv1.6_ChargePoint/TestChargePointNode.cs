@@ -827,6 +827,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// </summary>
         public Func<DataTransferRequest, CancellationToken, Task<DataTransferResponse?>>?  OnDataTransferByOwner  { get; set; }
 
+        /// <summary>
+        /// Answers a ChangeAvailability - the owner of this node knows what is in
+        /// service, and whether it can change that - or null to leave it to this
+        /// node, which notes it for the connector and tells nobody.
+        /// </summary>
+        public Func<ChangeAvailabilityRequest, CancellationToken, Task<ChangeAvailabilityResponse?>>?  OnChangeAvailabilityByOwner  { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -1611,11 +1618,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #region OnChangeAvailability
 
-            OCPP.IN.OnChangeAvailability += (timestamp,
-                                             sender,
-                                             connection,
-                                             request,
-                                             cancellationToken) => {
+            OCPP.IN.OnChangeAvailability += async (timestamp,
+                                                   sender,
+                                                   connection,
+                                                   request,
+                                                   cancellationToken) => {
+
+                // The owner's to answer, where it has an answer.
+                if (OnChangeAvailabilityByOwner is Func<ChangeAvailabilityRequest, CancellationToken, Task<ChangeAvailabilityResponse?>> owner &&
+                    await owner(request, cancellationToken) is ChangeAvailabilityResponse answered)
+                    return answered;
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming ChangeAvailability '{request.Availability}' request for connector '{request.ConnectorId}'.");
 
@@ -1623,20 +1635,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 var connector = Connectors.FirstOrDefault(connector => connector.Id == request.ConnectorId);
 
                 if (connector is null)
-                    return Task.FromResult(
-                               new ChangeAvailabilityResponse(
-                                   request,
-                                   AvailabilityStatus.Rejected
-                               )
+                    return new ChangeAvailabilityResponse(
+                               request,
+                               AvailabilityStatus.Rejected
                            );
 
                 connector.Availability = request.Availability;
 
-                return Task.FromResult(
-                           new ChangeAvailabilityResponse(
-                               request,
-                               AvailabilityStatus.Accepted
-                           )
+                return new ChangeAvailabilityResponse(
+                           request,
+                           AvailabilityStatus.Accepted
                        );
 
             };

@@ -107,6 +107,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public Func<CSMS.UnlockConnectorRequest, CancellationToken, Task<CS.UnlockConnectorResponse?>>?  OnUnlockConnectorByOwner  { get; set; }
 
         /// <summary>
+        /// Answers a ChangeAvailability - the owner of this node knows what is in
+        /// service, and whether it can change that - or null to leave it to this
+        /// node, which accepts it for every EVSE it has and changes nothing.
+        /// </summary>
+        public Func<CSMS.ChangeAvailabilityRequest, CancellationToken, Task<CS.ChangeAvailabilityResponse?>>?  OnChangeAvailabilityByOwner  { get; set; }
+
+        /// <summary>
+        /// Answers a GetTransactionStatus - the owner of this node has the
+        /// transactions, and the messages about them that still wait - or null to
+        /// leave it to this node, which knows the EVSEs it pretends to charge on.
+        /// </summary>
+        public Func<CSMS.GetTransactionStatusRequest, CancellationToken, Task<CS.GetTransactionStatusResponse?>>?  OnGetTransactionStatusByOwner  { get; set; }
+
+        /// <summary>
         /// Answers a NotifyWebPaymentStarted - the owner of this node shows
         /// that somebody is paying at an EVSE, and lets nobody else start
         /// there meanwhile - or null to leave it to this node, which only
@@ -787,32 +801,50 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                               request,
                                               ct) => {
 
-                GetChargingProfilesResponse? response = null;
-
                 DebugX.Log($"Charging station '{Id}': Incoming GetChargingProfiles request ({request.GetChargingProfilesRequestId}) for '{request.EVSEId}'!");
 
-                // GetChargingProfilesRequestId
-                // ChargingProfile
-                // EVSEId
+                // Every profile this node has was set by the CSMS.
+                var source    = ChargingLimitSource.CSO;
+                var criterion = request.ChargingProfile;
 
-                if (request.EVSEId.HasValue && evses.ContainsKey(request.EVSEId.Value))
-                {
+                var reports   = criterion.ChargingLimitSources.Any() && !criterion.ChargingLimitSources.Contains(source)
+                                    ? []
+                                    : evses.Values.
+                                          Where  (evse => !request.EVSEId.HasValue || request.EVSEId.Value == evse.Id).
+                                          Where  (evse => evse.ChargingProfile is ChargingProfile profile &&
+                                                          (criterion.ChargingProfileIds.Any()
+                                                               ? criterion.ChargingProfileIds.Contains(profile.Id)
+                                                               : (!criterion.ChargingProfilePurpose.HasValue || criterion.ChargingProfilePurpose.Value == profile.ChargingProfilePurpose) &&
+                                                                 (!criterion.StackLevel.            HasValue || criterion.StackLevel.            Value == profile.StackLevel))).
+                                          OrderBy(evse => evse.Id).
+                                          Select (evse => (EVSEId: evse.Id, Profile: evse.ChargingProfile!)).
+                                          ToArray();
 
-                    //evses[Request.EVSEId.Value].ChargingProfile = Request.ChargingProfile;
+                if (reports.Length > 0)
+                    _ = Task.Run(async () => {
 
-                    response = new GetChargingProfilesResponse(
-                                   request,
-                                   GetChargingProfileStatus.Accepted
-                               );
+                        for (var i = 0; i < reports.Length; i++)
+                            await this.ReportChargingProfiles(
+                                      ReportChargingProfilesRequestId:   (Int32) request.GetChargingProfilesRequestId,
+                                      ChargingLimitSource:               source,
+                                      EVSEId:                            reports[i].EVSEId,
+                                      ChargingProfiles:                  [ reports[i].Profile ],
+                                      ToBeContinued:                     i < reports.Length - 1
+                                  );
 
-                }
-                else
-                   response = new GetChargingProfilesResponse(
-                                  request,
-                                  GetChargingProfileStatus.Unknown
-                              );
+                    },
+                    CancellationToken.None);
 
-                return Task.FromResult(response);
+                // "NoProfiles" where nothing is reported: a CSMS told "Accepted"
+                // waits for a ReportChargingProfiles (use case K09).
+                return Task.FromResult(
+                           new GetChargingProfilesResponse(
+                               request,
+                               reports.Length > 0
+                                   ? GetChargingProfileStatus.Accepted
+                                   : GetChargingProfileStatus.NoProfiles
+                           )
+                       );
 
             };
 
@@ -828,13 +860,41 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming ClearChargingProfile request for charging profile identification '{request.ChargingProfileId}'!");
 
-                // ChargingProfileId
-                // ChargingProfileCriteria
+                // By its id, or by whatever else is given, all of it together;
+                // those of the external constraints and of the local generation
+                // are not the CSMS's to clear (K10.FR.03, K10.FR.04, K10.FR.08).
+                var cleared   = 0;
+                var criteria  = request.ChargingProfileCriteria;
+
+                foreach (var evse in evses.Values)
+                {
+
+                    if (evse.ChargingProfile is not ChargingProfile profile                                       ||
+                        profile.ChargingProfilePurpose == ChargingProfilePurpose.ChargingStationExternalConstraints ||
+                        profile.ChargingProfilePurpose == ChargingProfilePurpose.LocalGeneration)
+                    {
+                        continue;
+                    }
+
+                    if (request.ChargingProfileId.HasValue
+                            ? request.ChargingProfileId.Value == profile.Id
+                            : criteria is not null &&
+                              (!criteria.EVSEId.                HasValue || criteria.EVSEId.                Value.Value == 0 || criteria.EVSEId.Value == evse.Id) &&
+                              (!criteria.ChargingProfilePurpose.HasValue || criteria.ChargingProfilePurpose.Value == profile.ChargingProfilePurpose)              &&
+                              (!criteria.StackLevel.            HasValue || criteria.StackLevel.            Value == profile.StackLevel))
+                    {
+                        evse.ChargingProfile = null;
+                        cleared++;
+                    }
+
+                }
 
                 return Task.FromResult(
                            new ClearChargingProfileResponse(
                                Request:      request,
-                               Status:       ClearChargingProfileStatus.Accepted,
+                               Status:       cleared > 0
+                                                 ? ClearChargingProfileStatus.Accepted
+                                                 : ClearChargingProfileStatus.Unknown,
                                StatusInfo:   null,
                                CustomData:   null
                            )
@@ -999,57 +1059,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnGetTransactionStatus
 
-            OCPP.IN.OnGetTransactionStatus += (timestamp,
-                                               sender,
-                                               connection,
-                                               request,
-                                               ct) => {
+            OCPP.IN.OnGetTransactionStatus += async (timestamp,
+                                                     sender,
+                                                     connection,
+                                                     request,
+                                                     ct) => {
 
-                GetTransactionStatusResponse? response = null;
+                // The owner's to answer, where it has an answer: the transactions
+                // are its own.
+                if (OnGetTransactionStatusByOwner is Func<CSMS.GetTransactionStatusRequest, CancellationToken, Task<CS.GetTransactionStatusResponse?>> owner &&
+                    await owner(request, ct) is CS.GetTransactionStatusResponse answered)
+                    return answered;
 
                 DebugX.Log($"Charging station '{Id}': Incoming GetTransactionStatus for '{request.TransactionId}'!");
 
                 // TransactionId
 
-                if (request.TransactionId.HasValue)
-                {
-
-                    var foundEVSE =  evses.Values.FirstOrDefault(evse => request.TransactionId == evse.TransactionId);
-
-                    if (foundEVSE is not null)
-                    {
-
-                        response = new GetTransactionStatusResponse(
-                                       request,
-                                       MessagesInQueue:    false,
-                                       OngoingIndicator:   true
-                                   );
-
-                    }
-                    else
-                    {
-
-                        response = new GetTransactionStatusResponse(
-                                       request,
-                                       MessagesInQueue:    false,
-                                       OngoingIndicator:   true
-                                   );
-
-                    }
-
-                }
-                else
-                {
-
-                    response = new GetTransactionStatusResponse(
-                                   request,
-                                   MessagesInQueue:    false,
-                                   OngoingIndicator:   true
-                               );
-
-                }
-
-                return Task.FromResult(response);
+                // Ongoing where a transaction was asked for and is charging here, not
+                // ongoing where this node knows none like it, and nothing said of it
+                // where none was asked for (use case E14).
+                return new GetTransactionStatusResponse(
+                           request,
+                           MessagesInQueue:    false,
+                           OngoingIndicator:   request.TransactionId.HasValue
+                                                   ? evses.Values.Any(evse => evse.IsCharging && evse.TransactionId == request.TransactionId)
+                                                   : null
+                       );
 
             };
 
@@ -2736,11 +2771,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnChangeAvailability
 
-            OCPP.IN.OnChangeAvailability += (timestamp,
-                                             sender,
-                                             connection,
-                                             request,
-                                             ct) => {
+            OCPP.IN.OnChangeAvailability += async (timestamp,
+                                                   sender,
+                                                   connection,
+                                                   request,
+                                                   ct) => {
+
+                // The owner's to answer, where it has an answer: it knows what is
+                // in service, and this node only what it has.
+                if (OnChangeAvailabilityByOwner is Func<CSMS.ChangeAvailabilityRequest, CancellationToken, Task<CS.ChangeAvailabilityResponse?>> owner &&
+                    await owner(request, ct) is CS.ChangeAvailabilityResponse answered)
+                    return answered;
 
                 ChangeAvailabilityResponse? response = null;
 
@@ -2806,7 +2847,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 }
 
-                return Task.FromResult(response);
+                return response;
 
             };
 
@@ -3247,10 +3288,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 // none
 
+                // This node keeps no authorization cache, and so has none it could
+                // clear (C11.FR.04).
                 return Task.FromResult(
                            new ClearCacheResponse(
                                Request:      request,
-                               Status:       ClearCacheStatus.Accepted,
+                               Status:       ClearCacheStatus.Rejected,
                                CustomData:   null
                            )
                        );

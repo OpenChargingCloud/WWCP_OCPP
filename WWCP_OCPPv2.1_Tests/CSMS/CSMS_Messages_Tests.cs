@@ -3835,7 +3835,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(ClearCacheStatus.Accepted));
+                    Assert.That(response.Status,                                             Is.EqualTo(ClearCacheStatus.Rejected));
 
                     Assert.That(clearCacheRequests.Count,                                    Is.EqualTo(1));
 
@@ -4559,7 +4559,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(GetChargingProfileStatus.Accepted));
+                    Assert.That(response.Status,                                             Is.EqualTo(GetChargingProfileStatus.NoProfiles));
 
                     Assert.That(getChargingProfilesRequests.Count,                           Is.EqualTo(1));
 
@@ -4643,7 +4643,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(ClearChargingProfileStatus.Accepted));
+                    Assert.That(response.Status,                                             Is.EqualTo(ClearChargingProfileStatus.Unknown));
 
                     Assert.That(getChargingProfilesRequests.Count,                           Is.EqualTo(1));
 
