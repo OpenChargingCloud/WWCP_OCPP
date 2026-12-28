@@ -63,6 +63,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         public OCPPAdapter  OCPP    { get; }
 
+        /// <summary>
+        /// Whether to sign in with the octets the AuthorizationKey stands for (OCPP-J 1.6, 6.2.2),
+        /// and not with the AuthorizationKey itself (security whitepaper, edition 3, 2.3).
+        /// </summary>
+        /// <remarks>
+        /// Asked whenever a connection to a central system is made: the password of its HTTP Basic
+        /// Authentication then has to be 32 up to 40 hexadecimal digits.
+        /// </remarks>
+        public Boolean      SendAuthorizationKeyAsOctets    { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -207,6 +217,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         {
 
             NextHopNetworkingNodeId ??= NetworkingNode_Id.CentralSystem;
+
+            if (SendAuthorizationKeyAsOctets &&
+                HTTPAuthentication is HTTPBasicAuthentication basicAuthentication)
+            {
+                HTTPAuthentication = new AuthorizationKeyAuthentication(
+                                         basicAuthentication.Username,
+                                         basicAuthentication.Password
+                                     );
+            }
 
             #region Create new OCPP WebSocket client
 
