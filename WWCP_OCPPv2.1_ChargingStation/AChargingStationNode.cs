@@ -1004,7 +1004,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             var hasACertificate = LocalCertificateSelector is not null ||
                                   ClientCertificateContext is not null ||
-                                  ClientCertificates?.Any() == true;
+                                  ClientCertificates?.    Any() == true ||
+                                  ClientCertificateChain?.Any() == true;
 
             async Task<(HTTPResponse, IWWCPWebSocketClient?)>
 
