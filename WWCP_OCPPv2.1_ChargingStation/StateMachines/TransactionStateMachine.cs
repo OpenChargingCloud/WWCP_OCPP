@@ -374,16 +374,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region MeterValuesAreDue(TriggerReason = null)
+        #region MeterValuesAreDue(TriggerReason = null, OperationMode = null)
 
         /// <summary>
         /// It is time to tell the CSMS the meter values of the transaction.
         /// </summary>
-        /// <param name="TriggerReason">MeterValueClock where the clock says so, and MeterValuePeriodic otherwise.</param>
-        public IEnumerable<TransactionStep> MeterValuesAreDue(TriggerReason? TriggerReason = null)
+        /// <param name="TriggerReason">Why it is: MeterValuePeriodic where nothing is said.</param>
+        /// <param name="OperationMode">The operation mode, where this is another one now.</param>
+        public IEnumerable<TransactionStep> MeterValuesAreDue(TriggerReason?  TriggerReason   = null,
+                                                              OperationMode?  OperationMode   = null)
 
             => TransactionId.HasValue && !isInterrupted
-                   ? [ Step(TransactionEvents.Updated, TriggerReason ?? OCPPv2_1.TriggerReason.MeterValuePeriodic) ]
+                   ? [ Step(TransactionEvents.Updated, TriggerReason ?? OCPPv2_1.TriggerReason.MeterValuePeriodic) with { OperationMode = OperationMode } ]
                    : [];
 
         #endregion

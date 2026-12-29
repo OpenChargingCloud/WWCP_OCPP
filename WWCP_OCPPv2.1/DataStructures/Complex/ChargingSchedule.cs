@@ -616,7 +616,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                        ChargingRateUnit,
                                        // Its numbers are written without a unit, in its chargingRateUnit.
                                        ChargingSchedulePeriods.Select(chargingSchedulePeriod => chargingSchedulePeriod.WithUnit(ChargingRateUnit)),
-                                       StartSchedule,
+                                       // A local time is the one of the charging station, and not of the computer this
+                                       // runs on, whether it is written with a "Z" or without (K01.FR.90).
+                                       UseLocalTime == true && StartSchedule.HasValue
+                                           ? new DateTimeOffset(
+                                                 StartSchedule.Value.Kind == DateTimeKind.Local
+                                                     ? StartSchedule.Value.ToUniversalTime()
+                                                     : StartSchedule.Value,
+                                                 TimeSpan.Zero
+                                             )
+                                           : StartSchedule,
                                        Duration,
                                        MinChargingRate?.WithUnit(ChargingRateUnit),
                                        UseLocalTime,

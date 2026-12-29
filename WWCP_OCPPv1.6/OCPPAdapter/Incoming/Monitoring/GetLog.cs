@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnGetLogDelegate?                 OnGetLog;
 
+        /// <summary>
+        /// Who answers a GetLog request as long as nobody listens to OnGetLog.
+        /// </summary>
+        public OnGetLogDelegate?  OnGetLogByDefault  { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -222,7 +227,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnGetLog,
+                                           OnGetLog ?? OnGetLogByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

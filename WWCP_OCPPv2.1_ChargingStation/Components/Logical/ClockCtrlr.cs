@@ -17,6 +17,10 @@
 
 #region Usings
 
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPP;
@@ -33,6 +37,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// </summary>
     public class ClockCtrlr : ALogicalComponentConfig
     {
+
+        #region Properties
+
+        /// <summary>
+        /// The time zone the station is in. It is universal time where nobody has said so.
+        /// </summary>
+        public   TimeZoneInfo  TimeZone           { get; private set; } = TimeZoneInfo.Utc;
+
+        /// <summary>
+        /// Who is to know of another time zone.
+        /// </summary>
+        internal Action?       TimeZoneChanged    { get; set; }
+
+        #endregion
 
         #region Constructor(s)
 
@@ -100,6 +118,89 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             );
 
             #endregion
+
+            #region TimeZone
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "TimeZone",
+                    ValueGetter:      () => TimeZone.Id,
+                    ValueSetter:      (newValue, oldValue) => {
+
+                                          if (!TryFindTimeZone(newValue, out var timeZone))
+                                              return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is no time zone this charging station knows!");
+
+                                          TimeZone = timeZone;
+                                          TimeZoneChanged?.Invoke();
+
+                                          return ValueSetterResponse.Accepted(newValue);
+
+                                      },
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  MutabilityTypes.ReadWrite
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          DataType:    DataTypes.String
+                                      ),
+
+                    Description:      I18NString.Create("Configured current local time zone in the format: 'Europe/Oslo', 'Asia/Singapore' etc. For display purposes, and for charging schedules in local time.")
+
+                )
+            );
+
+            #endregion
+
+        }
+
+        #endregion
+
+
+        #region (private static) TryFindTimeZone(Text, out TimeZone)
+
+        /// <summary>
+        /// The time zone with the given name, or one that is always the same time ahead of the
+        /// universal time or behind it, as 'UTC+2:00'.
+        /// </summary>
+        private static Boolean TryFindTimeZone(String?                                Text,
+                                               [NotNullWhen(true)] out TimeZoneInfo?  TimeZone)
+        {
+
+            TimeZone = null;
+
+            if (Text is null)
+                return false;
+
+            if (TimeZoneInfo.TryFindSystemTimeZoneById(Text, out TimeZone))
+                return true;
+
+            var offset = Regex.Match(Text, "^UTC([+-])([0-9]{1,2}):([0-5][0-9])$");
+
+            if (!offset.Success)
+                return false;
+
+            var ahead  = new TimeSpan(
+                             Int32.Parse(offset.Groups[2].Value, CultureInfo.InvariantCulture),
+                             Int32.Parse(offset.Groups[3].Value, CultureInfo.InvariantCulture),
+                             0
+                         );
+
+            // There is no place on earth with more.
+            if (ahead > TimeSpan.FromHours(14))
+                return false;
+
+            TimeZone = TimeZoneInfo.CreateCustomTimeZone(
+                           Text,
+                           offset.Groups[1].Value == "-"
+                               ? -ahead
+                               :  ahead,
+                           Text,
+                           Text
+                       );
+
+            return true;
 
         }
 

@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnSetChargingProfileDelegate?                 OnSetChargingProfile;
 
+        /// <summary>
+        /// Who answers a SetChargingProfile request as long as nobody listens to OnSetChargingProfile.
+        /// </summary>
+        public OnSetChargingProfileDelegate?  OnSetChargingProfileByDefault  { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -224,7 +229,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnSetChargingProfile,
+                                           OnSetChargingProfile ?? OnSetChargingProfileByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

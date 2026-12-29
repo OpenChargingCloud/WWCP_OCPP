@@ -286,6 +286,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    HardwareEvents.FaultCleared      => [],
                    HardwareEvents.EVSEReset         => [],
                    HardwareEvents.PowerChanged      => [],
+                   HardwareEvents.StateOfChargeChanged  => [],
 
                    HardwareEvents.MeterChanged      => machine.MeterChanged(EVSE.MeterReading?.Value ?? 0),
 
@@ -310,16 +311,41 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// The hardware of an EVSE. There is no energy as long as the cable is not locked
         /// although it should be (G05.FR.01).
         /// </summary>
-        private static EVSEFacts FactsOf(ChargingStationEVSE EVSE)
+        private EVSEFacts FactsOf(ChargingStationEVSE EVSE)
 
             => new (
                    EVSE.IsParkingBayOccupied,
                    EVSE.IsEVConnected,
                    EVSE.IsEVReady,
                    EVSE.IsEVSuspended,
-                   EVSE.IsEVSESuspended ||
+                   EVSE.IsEVSESuspended                ||
+                   station.SmartCharging.IsStopped(EVSE) ||
                    EVSE.Connectors.Any(connector => connector.IsPluggedIn && connector.Lock is { Active: false, Problem: true })
                );
+
+        #endregion
+
+        #region (internal) LimitsChanged(EVSE, IsAnotherPower, NewMode)
+
+        /// <summary>
+        /// The charging profiles allow something else than before.
+        /// </summary>
+        /// <param name="EVSE">The EVSE.</param>
+        /// <param name="IsAnotherPower">Whether the power changed that much that the CSMS is to be told (SC.03).</param>
+        /// <param name="NewMode">The operation mode, where this is another one (K01.FR.110).</param>
+        internal void LimitsChanged(ChargingStationEVSE  EVSE,
+                                    Boolean              IsAnotherPower,
+                                    OperationMode?       NewMode)
+
+            => Do(EVSE, machine => [
+                   .. machine.HardwareChanged(FactsOf(EVSE), SignsMeterValues),
+                   .. NewMode.HasValue
+                          ? machine.MeterValuesAreDue(TriggerReason.OperationModeChanged, NewMode)
+                          : [],
+                   .. IsAnotherPower
+                          ? machine.MeterValuesAreDue(TriggerReason.ChargingRateChanged)
+                          : []
+               ]);
 
         #endregion
 
@@ -405,7 +431,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (reservation is not null)
                     station.CancelReservation(reservation.Id);
 
-                EVSE.ChargingProfile  = RemoteStart?.ChargingProfile;
+                station.SmartCharging.BeginsWith(EVSE, RemoteStart?.ChargingProfile);
 
                 Lock(EVSE);
 
@@ -1009,6 +1035,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                             Timeout.InfiniteTimeSpan
                                         );
 
+                station.SmartCharging.Follow(EVSE, at.Machine);
+
                 station.Memory?.Note(EVSE, at.UnderWay);
 
             }
@@ -1114,7 +1142,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                           ChargingState:       Step.ChargingState,
                                                           TimeSpentCharging:   Step.TimeSpentCharging,
                                                           StoppedReason:       Step.StoppedReason,
-                                                          RemoteStartId:       Step.RemoteStartId
+                                                          RemoteStartId:       Step.RemoteStartId,
+                                                          OperationMode:       Step.OperationMode
                                                       ),
 
                                 Offline:              !isOnline,

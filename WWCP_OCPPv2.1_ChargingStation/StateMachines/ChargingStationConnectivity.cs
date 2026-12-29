@@ -97,6 +97,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region (internal) Expect(Client)
+
+        /// <summary>
+        /// This client is about to connect to the CSMS: the station is online the moment the connection
+        /// is there, and before the first request of the CSMS is read. What the CSMS has missed is told
+        /// later, when there is a way to it (see Watch).
+        /// </summary>
+        /// <param name="Client">A client that is not connected yet.</param>
+        internal void Expect(IWWCPWebSocketClient Client)
+        {
+            if (Client is WebSocketClient client)
+                client.OnWebSocketConnectionAccepted += (timestamp, sender, connection, httpResponse, cancellationToken) => {
+                    HasConnected(Client);
+                    return Task.CompletedTask;
+                };
+        }
+
+        #endregion
+
         #region (internal) Watch(Client, IsConnected)
 
         /// <summary>
@@ -158,11 +177,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private) WentOnline(Client) / WentOffline(Client)
+        #region (private) HasConnected(Client) / WentOnline(Client) / WentOffline(Client)
 
-        private void WentOnline(IWWCPWebSocketClient Client)
+        private void HasConnected(IWWCPWebSocketClient Client)
         {
-
             lock (changes)
             {
 
@@ -170,13 +188,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return;
 
                 if (OfflineSince is DateTimeOffset since)
+                {
+
                     wasOffline  = station.Now - since;
+
+                    // At once: the CSMS may ask before anything else is done.
+                    station.SmartCharging.WasOffline(wasOffline.Value);
+
+                }
 
                 current         = Client;
                 connection      = new CancellationTokenSource();
                 OfflineSince    = null;
 
             }
+        }
+
+        private void WentOnline(IWWCPWebSocketClient Client)
+        {
+
+            HasConnected(Client);
 
             // Whoever connects sees to the rest once it is done.
             if (!station.NetworkConfigurations.IsConnecting)
@@ -210,7 +241,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
-            station.Transactions.WentOffline();
+            station.Transactions. WentOffline();
+            station.SmartCharging.WentOffline();
 
             // Not here and now: whoever waits goes on, and this is the middle of closing a connection.
             _ = ended?.CancelAsync();
@@ -247,6 +279,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (offline is null)
                 return;
 
+            station.SmartCharging.Apply();
+
             // It says everything once the CSMS has accepted it.
             if (station.Simulator.IsBooting)
             {
@@ -266,6 +300,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 await station.TellOfMonitors();
 
             }
+
+            await station.SmartCharging.BackOnline();
 
             if (station.Simulator.HasBooted || station.Transactions.MessagesInQueue())
                 await station.Transactions.SendAll();

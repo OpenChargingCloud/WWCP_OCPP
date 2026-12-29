@@ -691,6 +691,39 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         #endregion
 
+        #region (private) NotSupportedErrorFor(Result, EventTrackingId, NetworkPath, RequestId)
+
+        /// <summary>
+        /// The answer to a request about something this node does not have at all, as smart charging
+        /// (K01.FR.29): a CALLERROR NotSupported, and not the response of its action. Null for any
+        /// other request, which is answered as its handler says.
+        /// </summary>
+        /// <param name="Result">The result of the response the request would be answered with.</param>
+        /// <param name="EventTrackingId">The event tracking identification of the request.</param>
+        /// <param name="NetworkPath">The network path of the request.</param>
+        /// <param name="RequestId">The identification of the request.</param>
+        private OCPP_Response? NotSupportedErrorFor(Result            Result,
+                                                    EventTracking_Id  EventTrackingId,
+                                                    NetworkPath       NetworkPath,
+                                                    Request_Id        RequestId)
+
+            => Result.ResultCode == ResultCode.NotSupported
+
+                   ? OCPP_Response.JSONRequestError(
+                         EventTrackingId,
+                         SourceRouting.To(NetworkPath.Source),
+                         NetworkPath.From(parentNetworkingNode.Id),
+                         RequestId,
+                         null,
+                         ResultCode.NotSupported,
+                         Result.Description,
+                         new JObject()
+                     )
+
+                   : null;
+
+        #endregion
+
         #region (private) SenderRefused(Connection, Node, Path, Action)
 
         /// <summary>

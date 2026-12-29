@@ -195,9 +195,30 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public WattHour?          MeterReading             { get; internal set; }
 
         /// <summary>
-        /// The power it provides now, where the simulator was told.
+        /// The power it provides now, where the simulator was told, and never more than allowed.
         /// </summary>
         public Watt?              Power                    { get; internal set; }
+
+        /// <summary>
+        /// The power the simulator was told: what the EV would take.
+        /// </summary>
+        public Watt?              RequestedPower           { get; internal set; }
+
+        /// <summary>
+        /// The most power the charging profiles allow now, or null where there are none.
+        /// </summary>
+        public Watt?              AllowedPower             { get; internal set; }
+
+        /// <summary>
+        /// The number of phases the charging profiles allow now, 0 for direct current, or null
+        /// where there are none.
+        /// </summary>
+        public Byte?              AllowedPhases            { get; internal set; }
+
+        /// <summary>
+        /// How full the battery of the EV is, where the EV says so.
+        /// </summary>
+        public PercentageByte?    StateOfCharge            { get; internal set; }
 
         /// <summary>
         /// Who was presented here and accepted by the CSMS, and has not left since.

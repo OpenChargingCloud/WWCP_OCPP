@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnGetCompositeScheduleDelegate?                 OnGetCompositeSchedule;
 
+        /// <summary>
+        /// Who answers a GetCompositeSchedule request as long as nobody listens to OnGetCompositeSchedule.
+        /// </summary>
+        public OnGetCompositeScheduleDelegate?  OnGetCompositeScheduleByDefault  { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnGetCompositeSchedule,
+                                           OnGetCompositeSchedule ?? OnGetCompositeScheduleByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

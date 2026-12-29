@@ -836,6 +836,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             public const String ReserveConnectorZeroSupported               = "ReserveConnectorZeroSupported";
 
 
+            /// <summary>
+            /// The protocols the Charge Point transfers files with: FTP, FTPS, HTTP, HTTPS (chapter 8).
+            /// optional, R, CSL
+            /// </summary>
+            public const String SupportedFileTransferProtocols              = "SupportedFileTransferProtocols";
+
+
 
 
             /// <summary>

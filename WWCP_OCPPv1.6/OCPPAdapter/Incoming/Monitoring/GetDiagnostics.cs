@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnGetDiagnosticsDelegate?                 OnGetDiagnostics;
 
+        /// <summary>
+        /// Who answers a GetDiagnostics request as long as nobody listens to OnGetDiagnostics.
+        /// </summary>
+        public OnGetDiagnosticsDelegate?  OnGetDiagnosticsByDefault  { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnGetDiagnostics,
+                                           OnGetDiagnostics ?? OnGetDiagnosticsByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

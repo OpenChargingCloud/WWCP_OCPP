@@ -26,6 +26,7 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using ResultCode    = cloud.charging.open.protocols.OCPP.ResultCode;
 
+using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.SSH;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -74,6 +75,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         #endregion
 
         #region Properties
+
+        /// <summary>
+        /// What this node notes down about itself: its security log, and its diagnostics.
+        /// </summary>
+        public StationLog StationLog
+            => stationLog ?? Interlocked.CompareExchange(ref stationLog, new StationLog(() => Now), null) ?? stationLog;
+
+        private StationLog? stationLog;
 
         /// <summary>
         /// The security events not yet taken by the central system: in memory,
@@ -534,6 +543,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             if (TechInfo is not null)
                 payload["techInfo"] = TechInfo.Length > MaxTechInfoLength ? TechInfo[..MaxTechInfoLength] : TechInfo;
+
+            StationLog.AddSecurityEvent(Type.ToString(), TechInfo, Timestamp);
 
             if (MayQueue(Destination ?? Queues.Primary, securityEventKind, payload))
                 Queues.QueueFor(Destination ?? Queues.Primary).Enqueue(securityEventKind, payload, Class: QueuedMessageClass.Evidence);

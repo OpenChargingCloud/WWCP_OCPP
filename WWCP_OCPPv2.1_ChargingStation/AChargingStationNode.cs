@@ -655,6 +655,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         internal SecurityCtrlr       SecurityCtrlr          { get; }
 
         /// <summary>
+        /// The clock of this station, and its time zone.
+        /// </summary>
+        internal ClockCtrlr          ClockSettings          { get; }
+
+        /// <summary>
         /// How the station was connected to its CSMS, or null as long as it was not.
         /// </summary>
         internal ConnectionToACSMS?  ConnectionToItsCSMS    { get; private set; }
@@ -834,7 +839,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             var commCtrlr = AddComponentX(new OCPPCommCtrlr(
                              DefaultMessageTimeout:              TimeSpan.FromSeconds(30),
-                             FileTransferProtocols:              [ FileTransferProtocol.HTTPS ],
+                             FileTransferProtocols:              [ FileTransferProtocol.HTTPS, FileTransferProtocol.HTTP ],
                              NetworkConfigurationPriority:       [ "1" ],
                              NetworkProfileConnectionAttempts:   3,
                              OfflineThreshold:                   TimeSpan.FromSeconds(30),
@@ -877,7 +882,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             AddComponent(DeviceDataCtrlr.ForNode(this));
 
-            AddComponent(new ClockCtrlr(() => Now));
+            ClockSettings = new ClockCtrlr(() => Now);
+            AddComponent(ClockSettings);
 
             // A CSMS can request a report of the CustomizationCtrlr component to get a list of all customizations that are supported by the charging station.
 
@@ -1033,79 +1039,98 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             {
 
                 var before    = WWCPWebSocketClients.ToArray();
+                var isTheCSMS = (NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS;
 
-                var response  = await
-                    base.ConnectOCPPWebSocketClient(
+                // Before the connection is there: the CSMS may ask something the moment it is.
+                void IsConnecting(DateTimeOffset timestamp, AWWCPNetworkingNode sender, IWWCPWebSocketClient newClient)
+                {
+                    if (isTheCSMS && newClient.RemoteURL == ToURL && !before.Contains(newClient))
+                        WillConnectToItsCSMS(newClient);
+                }
 
-                        ToURL,
-                        Description,
+                OnWebSocketClientConnecting += IsConnecting;
 
-                        NetworkingMode,
+                try
+                {
 
-                        VirtualHostname,
-                        HTTPUserAgent,
-                        WithLogin,
-                        SecWebSocketProtocols,
-                        RequestTimeout,
+                    var response  = await
+                        base.ConnectOCPPWebSocketClient(
 
-                        NextHopNetworkingNodeId,
-                        RoutingNetworkingNodeIds,
+                            ToURL,
+                            Description,
 
-                        DisableWebSocketPings,
-                        WebSocketPingEvery,
-                        SlowNetworkSimulationDelay,
+                            NetworkingMode,
 
-                        DisableMaintenanceTasks,
-                        MaintenanceEvery,
+                            VirtualHostname,
+                            HTTPUserAgent,
+                            WithLogin,
+                            SecWebSocketProtocols,
+                            RequestTimeout,
 
-                        ToURL.Host == RemoteURL.Host ? TLSHostname : null,
-                        RemoteCertificateValidator,
-                        WithCertificate ? LocalCertificateSelector : null,
-                        WithCertificate ? ClientCertificates       : null,
-                        WithCertificate ? ClientCertificateContext : null,
-                        WithCertificate ? ClientCertificateChain   : null,
-                        TLSProtocols,
-                        CipherSuitesPolicy,
-                        Trusting(CertificateChainPolicy, Roots),
-                        CertificateRevocationCheckMode,
-                        EnforceTLS,
-                        ApplicationProtocols,
-                        WebSocketOver,
-                        AllowRenegotiation,
-                        AllowTLSResume,
-                        TOTPConfig,
-                        TOTPLogin,
+                            NextHopNetworkingNodeId,
+                            RoutingNetworkingNodeIds,
 
-                        IPVersionPreference,
-                        ConnectTimeout,
-                        ReceiveTimeout,
-                        SendTimeout,
-                        TransmissionRetryDelay,
-                        MaxNumberOfRetries,
-                        InternalBufferSize,
+                            DisableWebSocketPings,
+                            WebSocketPingEvery,
+                            SlowNetworkSimulationDelay,
 
-                        DisableLogging,
-                        LoggingPath,
-                        LoggingContext,
-                        LogfileCreator,
-                        HTTPLogger,
+                            DisableMaintenanceTasks,
+                            MaintenanceEvery,
 
-                        DNSClient,
-                        Logger,
-                        LoggerFactory,
+                            ToURL.Host == RemoteURL.Host ? TLSHostname : null,
+                            RemoteCertificateValidator,
+                            WithCertificate ? LocalCertificateSelector : null,
+                            WithCertificate ? ClientCertificates       : null,
+                            WithCertificate ? ClientCertificateContext : null,
+                            WithCertificate ? ClientCertificateChain   : null,
+                            TLSProtocols,
+                            CipherSuitesPolicy,
+                            Trusting(CertificateChainPolicy, Roots),
+                            CertificateRevocationCheckMode,
+                            EnforceTLS,
+                            ApplicationProtocols,
+                            WebSocketOver,
+                            AllowRenegotiation,
+                            AllowTLSResume,
+                            TOTPConfig,
+                            TOTPLogin,
 
-                        EventTrackingId,
-                        Cancellation,
-                        HandshakeTimeout
+                            IPVersionPreference,
+                            ConnectTimeout,
+                            ReceiveTimeout,
+                            SendTimeout,
+                            TransmissionRetryDelay,
+                            MaxNumberOfRetries,
+                            InternalBufferSize,
 
-                    );
+                            DisableLogging,
+                            LoggingPath,
+                            LoggingContext,
+                            LogfileCreator,
+                            HTTPLogger,
 
-                var client    = WWCPWebSocketClients.Except(before).LastOrDefault();
+                            DNSClient,
+                            Logger,
+                            LoggerFactory,
 
-                if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS && client is not null)
-                    ConnectsToItsCSMS(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+                            EventTrackingId,
+                            Cancellation,
+                            HandshakeTimeout
 
-                return (response, client);
+                        );
+
+                    var client    = WWCPWebSocketClients.Except(before).LastOrDefault();
+
+                    if (isTheCSMS && client is not null)
+                        ConnectsToItsCSMS(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+
+                    return (response, client);
+
+                }
+                finally
+                {
+                    OnWebSocketClientConnecting -= IsConnecting;
+                }
 
             }
 
@@ -1138,7 +1163,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private static) Trusting(Policy, Roots) / (protected virtual) ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
+        #region (private static) Trusting(Policy, Roots) / (protected virtual) WillConnectToItsCSMS(Client) / ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
 
         /// <summary>
         /// The given policy, which trusts these root certificates as well.
@@ -1160,6 +1185,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             return policy;
 
         }
+
+        /// <summary>
+        /// The station has a client that is about to connect to its CSMS, and is not connected yet.
+        /// </summary>
+        /// <param name="Client">The client.</param>
+        protected virtual void WillConnectToItsCSMS(IWWCPWebSocketClient Client)
+        { }
 
         /// <summary>
         /// The station has a client that connects to its CSMS.

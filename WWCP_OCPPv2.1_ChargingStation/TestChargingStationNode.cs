@@ -162,12 +162,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 {
                     RemoveComponent(nameof(TxCtrlr));
                     RemoveComponent(nameof(AlignedDataCtrlr));
+                    RemoveComponent(nameof(SmartChargingCtrlr));
                 }
 
                 else if (value is null && !isThere)
                 {
                     AddComponent(Transactions.Settings);
                     AddComponent(Transactions.AlignedSettings);
+                    AddComponent(SmartCharging.Settings);
                 }
 
                 if (value is not null)
@@ -287,8 +289,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// What answers a GetLog request: whoever moves the files of the WWCP
-        /// node this station runs in. Without one, a GetLog is answered as it
-        /// always was here: Accepted, and nothing is uploaded.
+        /// node this station runs in. Without one, this station uploads its own
+        /// log: see <see cref="LogUploads"/>.
         /// </summary>
         public OnGetLogDelegate? GetLogProcessor { get; set; }
 
@@ -412,6 +414,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// What this node says about itself, its EVSEs and their connectors in its device model.
         /// </summary>
         public ChargingInfrastructure        Infrastructure   { get; }
+
+        /// <summary>
+        /// The charging profiles of this node, and what they allow at its EVSEs.
+        /// </summary>
+        public ChargingStationSmartCharging  SmartCharging    { get; }
+
+        private static readonly Result NoSmartCharging = Result.FromErrorResponse(
+                                                             ResultCode.NotSupported,
+                                                             "This charging station has no smart charging!"
+                                                         );
 
         /// <summary>
         /// Whether the CSMS has accepted this node, or was never asked to: only then it may send
@@ -820,6 +832,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.Availability   = new ChargingStationAvailability (this);
             this.Authorization  = new ChargingStationAuthorization(this);
             this.Infrastructure = new ChargingInfrastructure      (this);
+            this.SmartCharging  = new ChargingStationSmartCharging(this);
+
+            // The file server may well be the CSMS (N01.FR.15).
+            this.LogUploads     = new LogUploads(
+                                      this.Clock,
+                                      () => CertificateSources.
+                                                Installed([ InstallCertificateUse.CSMSRootCertificate.ToString() ]).
+                                                Select   (installed => installed.Certificate)
+                                  );
+
+            NoteDownWhatIsSaid();
 
             this.MonitoringSettings = new MonitoringCtrlr(
                                           new MonitoringCtrlr.ItemsPerMessageClass { SetVariableMonitoring = 100,   ClearVariableMonitoring = 100   },
@@ -833,6 +856,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             AddComponent(Transactions.Settings);
             AddComponent(Transactions.AlignedSettings);
             AddComponent(MonitoringSettings);
+            AddComponent(SmartCharging.Settings);
             Authorization. AddComponents();
             Infrastructure.AddComponents();
 
@@ -1073,128 +1097,85 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region OnSetChargingProfile
 
-            OCPP.IN.OnSetChargingProfile += async (timestamp,
-                                                   sender,
-                                                   connection,
-                                                   request,
-                                                   ct) => {
-
-                SetChargingProfileResponse? response = null;
+            OCPP.IN.OnSetChargingProfile += (timestamp,
+                                            sender,
+                                            connection,
+                                            request,
+                                            ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetChargingProfile for '{request.EVSEId}'!");
 
-                // EVSEId
-                // ChargingProfile
-
-                // ToDo: lock(connectors)
-
-                // The profile of a transaction is for the one EVSE its transaction is at,
-                // and for a transaction there is (K01.FR.03, .09, .16).
-                if (request.ChargingProfile.ChargingProfilePurpose == ChargingProfilePurpose.TxProfile &&
-                   (request.EVSEId.Value == 0                                                          ||
-                    request.ChargingProfile.TransactionId is not Transaction_Id transactionId          ||
-                    await IsOngoing(transactionId, ct) == false                                        ||
-                    evses.Values.Any(other => other.IsCharging                     &&
-                                              other.TransactionId == transactionId &&
-                                              other.Id            != request.EVSEId)))
-                {
-                    return new SetChargingProfileResponse(
-                               request,
-                               ChargingProfileStatus.Rejected
+                // Without smart charging this is answered with a CALLERROR (K01.FR.29).
+                if (!SmartCharging.IsEnabled)
+                    return Task.FromResult(
+                               new SetChargingProfileResponse(
+                                   request,
+                                   ChargingProfileStatus.Rejected,
+                                   Result:  NoSmartCharging
+                               )
                            );
-                }
 
-                if (request.EVSEId.Value == 0)
-                {
-
-                    foreach (var evse in evses.Values)
-                    {
-
-                        if (!request.ChargingProfile.TransactionId.HasValue)
-                            evse.ChargingProfile = request.ChargingProfile;
-
-                        else if (evse.TransactionId == request.ChargingProfile.TransactionId.Value)
-                            evse.ChargingProfile = request.ChargingProfile;
-
-                    }
-
-                    response = new SetChargingProfileResponse(
+                if (SmartCharging.Set(request.EVSEId, request.ChargingProfile) is StatusInfo reason)
+                    return Task.FromResult(
+                               new SetChargingProfileResponse(
                                    request,
-                                   ChargingProfileStatus.Accepted
-                               );
+                                   ChargingProfileStatus.Rejected,
+                                   reason
+                               )
+                           );
 
-                }
-                else if (evses.TryGetValue(request.EVSEId, out var evse))
-                {
+                AfterTheResponse(request, SmartCharging.ApplyAndTell);
 
-                    evse.ChargingProfile = request.ChargingProfile;
-
-                    response = new SetChargingProfileResponse(
-                                   request,
-                                   ChargingProfileStatus.Accepted
-                               );
-
-                }
-
-                response ??= new SetChargingProfileResponse(
-                                 request,
-                                 ChargingProfileStatus.Rejected
-                             );
-
-                return response;
+                return Task.FromResult(
+                           new SetChargingProfileResponse(
+                               request,
+                               ChargingProfileStatus.Accepted
+                           )
+                       );
 
             };
+
+            OCPP.OUT.OnSetChargingProfileResponseSent += (timestamp,
+                                                        sender,
+                                                        connection,
+                                                        request,
+                                                        response,
+                                                        runtime,
+                                                        sentMessageResult,
+                                                        ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
             #region OnGetChargingProfiles
 
             OCPP.IN.OnGetChargingProfiles += (timestamp,
-                                              sender,
-                                              connection,
-                                              request,
-                                              ct) => {
+                                             sender,
+                                             connection,
+                                             request,
+                                             ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming GetChargingProfiles request ({request.GetChargingProfilesRequestId}) for '{request.EVSEId}'!");
 
-                // Every profile this node has was set by the CSMS.
-                var source    = ChargingLimitSource.CSO;
-                var criterion = request.ChargingProfile;
+                var reports = SmartCharging.Find(request.EVSEId, request.ChargingProfile);
 
-                var reports   = criterion.ChargingLimitSources.Any() && !criterion.ChargingLimitSources.Contains(source)
-                                    ? []
-                                    : evses.Values.
-                                          Where  (evse => !request.EVSEId.HasValue || request.EVSEId.Value == evse.Id).
-                                          Where  (evse => evse.ChargingProfile is ChargingProfile profile &&
-                                                          (criterion.ChargingProfileIds.Any()
-                                                               ? criterion.ChargingProfileIds.Contains(profile.Id)
-                                                               : (!criterion.ChargingProfilePurpose.HasValue || criterion.ChargingProfilePurpose.Value == profile.ChargingProfilePurpose) &&
-                                                                 (!criterion.StackLevel.            HasValue || criterion.StackLevel.            Value == profile.StackLevel))).
-                                          OrderBy(evse => evse.Id).
-                                          Select (evse => (EVSEId: evse.Id, Profile: evse.ChargingProfile!)).
-                                          ToArray();
-
-                if (reports.Length > 0)
-                    _ = Task.Run(async () => {
-
-                        for (var i = 0; i < reports.Length; i++)
+                if (reports.Count > 0)
+                    AfterTheResponse(request, async () => {
+                        for (var i = 0; i < reports.Count; i++)
                             await this.ReportChargingProfiles(
                                       ReportChargingProfilesRequestId:   (Int32) request.GetChargingProfilesRequestId,
-                                      ChargingLimitSource:               source,
+                                      ChargingLimitSource:               reports[i].Source,
                                       EVSEId:                            reports[i].EVSEId,
-                                      ChargingProfiles:                  [ reports[i].Profile ],
-                                      ToBeContinued:                     i < reports.Length - 1
+                                      ChargingProfiles:                  reports[i].Profiles,
+                                      ToBeContinued:                     i < reports.Count - 1
                                   );
-
-                    },
-                    CancellationToken.None);
+                    });
 
                 // "NoProfiles" where nothing is reported: a CSMS told "Accepted"
                 // waits for a ReportChargingProfiles (use case K09).
                 return Task.FromResult(
                            new GetChargingProfilesResponse(
                                request,
-                               reports.Length > 0
+                               reports.Count > 0
                                    ? GetChargingProfileStatus.Accepted
                                    : GetChargingProfileStatus.NoProfiles
                            )
@@ -1202,51 +1183,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             };
 
+            OCPP.OUT.OnGetChargingProfilesResponseSent += (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         response,
+                                                         runtime,
+                                                         sentMessageResult,
+                                                         ct) => ResponseSent(request, sentMessageResult);
+
             #endregion
 
             #region OnClearChargingProfile
 
             OCPP.IN.OnClearChargingProfile += (timestamp,
-                                               sender,
-                                               connection,
-                                               request,
-                                               ct) => {
+                                              sender,
+                                              connection,
+                                              request,
+                                              ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming ClearChargingProfile request for charging profile identification '{request.ChargingProfileId}'!");
 
-                // By its id, or by whatever else is given, all of it together;
-                // those of the external constraints and of the local generation
-                // are not the CSMS's to clear (K10.FR.03, K10.FR.04, K10.FR.08).
-                var cleared   = 0;
-                var criteria  = request.ChargingProfileCriteria;
+                // By its id, or by whatever else is given, all of it together.
+                var hasCleared = request.ChargingProfileId.HasValue
+                                     ? SmartCharging.Clear(request.ChargingProfileId.Value)
+                                     : request.ChargingProfileCriteria is not null &&
+                                       SmartCharging.Clear(request.ChargingProfileCriteria);
 
-                foreach (var evse in evses.Values)
-                {
-
-                    if (evse.ChargingProfile is not ChargingProfile profile                                       ||
-                        profile.ChargingProfilePurpose == ChargingProfilePurpose.ChargingStationExternalConstraints ||
-                        profile.ChargingProfilePurpose == ChargingProfilePurpose.LocalGeneration)
-                    {
-                        continue;
-                    }
-
-                    if (request.ChargingProfileId.HasValue
-                            ? request.ChargingProfileId.Value == profile.Id
-                            : criteria is not null &&
-                              (!criteria.EVSEId.                HasValue || criteria.EVSEId.                Value.Value == 0 || criteria.EVSEId.Value == evse.Id) &&
-                              (!criteria.ChargingProfilePurpose.HasValue || criteria.ChargingProfilePurpose.Value == profile.ChargingProfilePurpose)              &&
-                              (!criteria.StackLevel.            HasValue || criteria.StackLevel.            Value == profile.StackLevel))
-                    {
-                        evse.ChargingProfile = null;
-                        cleared++;
-                    }
-
-                }
+                if (hasCleared)
+                    AfterTheResponse(request, SmartCharging.ApplyAndTell);
 
                 return Task.FromResult(
                            new ClearChargingProfileResponse(
                                Request:      request,
-                               Status:       cleared > 0
+                               Status:       hasCleared
                                                  ? ClearChargingProfileStatus.Accepted
                                                  : ClearChargingProfileStatus.Unknown,
                                StatusInfo:   null,
@@ -1255,6 +1225,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        );
 
             };
+
+            OCPP.OUT.OnClearChargingProfileResponseSent += (timestamp,
+                                                          sender,
+                                                          connection,
+                                                          request,
+                                                          response,
+                                                          runtime,
+                                                          sentMessageResult,
+                                                          ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -1512,6 +1491,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    (request.GroupIdToken is not null && reservation.Admits(request.GroupIdToken))))
                 {
 
+                    // Without smart charging the profile is ignored (F01.FR.12), and otherwise it has to
+                    // be one a transaction can begin with (F01.FR.09, F01.FR.11).
+                    if (request.ChargingProfile is not null &&
+                        SmartCharging.IsEnabled             &&
+                        SmartCharging.WhyNot(evse.Id, request.ChargingProfile, IsForARemoteStart: true) is StatusInfo reason)
+                    {
+                        return new RequestStartTransactionResponse(
+                                   Request:         request,
+                                   Status:          RequestStartStopStatus.Rejected,
+                                   StatusInfo:      reason
+                               );
+                    }
+
                     var wasReserved = evse.IsReserved;
 
                     // The CSMS has not made sure of who this is, and wants the station to do so (F01.FR.01).
@@ -1683,23 +1675,52 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnGetCompositeSchedule
 
             OCPP.IN.OnGetCompositeSchedule += (timestamp,
-                                               sender,
-                                               connection,
-                                               request,
-                                               ct) => {
+                                              sender,
+                                              connection,
+                                              request,
+                                              ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming GetCompositeSchedule request for the next {request.Duration.TotalMinutes} minutes of EVSE '{request.EVSEId}'!");
 
-                // Duration,
-                // EVSEId,
-                // ChargingRateUnit
+                if (!SmartCharging.IsEnabled)
+                    return Task.FromResult(
+                               new GetCompositeScheduleResponse(
+                                   Request:      request,
+                                   Status:       GenericStatus.Rejected,
+                                   Result:       NoSmartCharging
+                               )
+                           );
 
+                // K08.FR.07
+                if (request.ChargingRateUnit.HasValue &&
+                   !SmartCharging.Settings.RateUnit.Contains(request.ChargingRateUnit.Value))
+                {
+                    return Task.FromResult(
+                               new GetCompositeScheduleResponse(
+                                   Request:      request,
+                                   Status:       GenericStatus.Rejected,
+                                   StatusInfo:   new StatusInfo("UnsupportedRateUnit", "The chargingRateUnit is not supported!")
+                               )
+                           );
+                }
+
+                var schedule = SmartCharging.CompositeSchedule(
+                                   request.EVSEId,
+                                   request.Duration,
+                                   request.ChargingRateUnit
+                               );
+
+                // K08.FR.05
                 return Task.FromResult(
                            new GetCompositeScheduleResponse(
                                Request:      request,
-                               Status:       GenericStatus.Accepted,
-                               Schedule:     null,
-                               StatusInfo:   null,
+                               Status:       schedule is not null
+                                                 ? GenericStatus.Accepted
+                                                 : GenericStatus.Rejected,
+                               Schedule:     schedule,
+                               StatusInfo:   schedule is not null
+                                                 ? null
+                                                 : new StatusInfo("UnknownEvse", $"There is no EVSE {request.EVSEId}!"),
                                CustomData:   null
                            )
                        );
@@ -1787,67 +1808,94 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #region OnUpdateDynamicSchedule
 
             OCPP.IN.OnUpdateDynamicSchedule += (timestamp,
-                                                sender,
-                                                connection,
-                                                request,
-                                                ct) => {
+                                               sender,
+                                               connection,
+                                               request,
+                                               ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming UpdateDynamicSchedule request for charging profile '{request.ChargingProfileId}'!");
 
-                // ChargingProfileId
+                if (!SmartCharging.IsEnabled)
+                    return Task.FromResult(
+                               new UpdateDynamicScheduleResponse(
+                                   Request:      request,
+                                   Status:       ChargingProfileStatus.Rejected,
+                                   Result:       NoSmartCharging
+                               )
+                           );
 
-                // Limit
-                // Limit_L2
-                // Limit_L3
+                var reason = SmartCharging.Update(request.ChargingProfileId, request.ScheduleUpdate);
 
-                // DischargeLimit
-                // DischargeLimit_L2
-                // DischargeLimit_L3
-
-                // Setpoint
-                // Setpoint_L2
-                // Setpoint_L3
-
-                // SetpointReactive
-                // SetpointReactive_L2
-                // SetpointReactive_L3
+                if (reason is null)
+                    AfterTheResponse(request, SmartCharging.ApplyAndTell);
 
                 return Task.FromResult(
                            new UpdateDynamicScheduleResponse(
                                Request:      request,
-                               Status:       ChargingProfileStatus.Accepted,
-                               StatusInfo:   null,
+                               Status:       reason is null
+                                                 ? ChargingProfileStatus.Accepted
+                                                 : ChargingProfileStatus.Rejected,
+                               StatusInfo:   reason,
                                CustomData:   null
                            )
                        );
 
             };
+
+            OCPP.OUT.OnUpdateDynamicScheduleResponseSent += (timestamp,
+                                                           sender,
+                                                           connection,
+                                                           request,
+                                                           response,
+                                                           runtime,
+                                                           sentMessageResult,
+                                                           ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
             #region OnUsePriorityCharging
 
             OCPP.IN.OnUsePriorityCharging += (timestamp,
-                                              sender,
-                                              connection,
-                                              request,
-                                              ct) => {
+                                             sender,
+                                             connection,
+                                             request,
+                                             ct) => {
 
                 DebugX.Log($"Charging station '{Id}': Incoming UsePriorityCharging request for transaction '{request.TransactionId}': {(request.Activate ? "active" : "disabled")}!");
 
-                // TransactionId
-                // Activate
+                if (!SmartCharging.IsEnabled)
+                    return Task.FromResult(
+                               new UsePriorityChargingResponse(
+                                   Request:      request,
+                                   Status:       PriorityChargingStatus.Rejected,
+                                   Result:       NoSmartCharging
+                               )
+                           );
+
+                var (status, info) = SmartCharging.UsePriorityCharging(request.TransactionId, request.Activate);
+
+                if (status == PriorityChargingStatus.Accepted)
+                    AfterTheResponse(request, () => SmartCharging.TellOfPriority(request.TransactionId, request.Activate));
 
                 return Task.FromResult(
                            new UsePriorityChargingResponse(
                                Request:      request,
-                               Status:       PriorityChargingStatus.Accepted,
-                               StatusInfo:   null,
+                               Status:       status,
+                               StatusInfo:   info,
                                CustomData:   null
                            )
                        );
 
             };
+
+            OCPP.OUT.OnUsePriorityChargingResponseSent += (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         response,
+                                                         runtime,
+                                                         sentMessageResult,
+                                                         ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -3189,24 +3237,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (GetLogProcessor is OnGetLogDelegate processor)
                     return processor(timestamp, sender, connection, request, ct);
 
-                DebugX.Log($"Charging station '{Id}': Incoming GetLog request ({request.LogRequestId}) accepted.");
+                DebugX.Log($"Charging station '{Id}': Incoming GetLog request ({request.LogRequestId}) for the {request.LogType}.");
 
-                // LogType
-                // LogRequestId
-                // Log
-                // Retries
-                // RetryInterval
-
-                return Task.FromResult(
-                           new GetLogResponse(
-                               Request:      request,
-                               Status:       LogStatus.Accepted,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
-                       );
+                return Task.FromResult(AnswerTo(request));
 
             };
+
+            OCPP.OUT.OnGetLogResponseSent += (timestamp,
+                                              sender,
+                                              connection,
+                                              request,
+                                              response,
+                                              runtime,
+                                              sentMessageResult,
+                                              ct)
+
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 

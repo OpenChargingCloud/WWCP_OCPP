@@ -58,6 +58,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                          StopTransactionReason?  StoppedReason   = null,
                                          RemoteStart_Id?         RemoteStartId   = null,
                                          IdToken?                IdToken         = null,
-                                         Reservation_Id?         ReservationId   = null);
+                                         Reservation_Id?         ReservationId   = null,
+                                         OperationMode?          OperationMode   = null);
 
 }

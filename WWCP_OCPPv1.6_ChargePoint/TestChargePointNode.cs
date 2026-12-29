@@ -657,8 +657,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #region File transfers: the four requests are answered once somebody answers them
 
-        // A request has a handler only once it has a processor: without one,
-        // a charge point answers it as it always did - not at all.
+        // A request has a handler only once it has a processor: without one, a
+        // charge point uploads its own logs, and does not know the firmware.
 
         private OnGetLogDelegate?                getLogProcessor;
         private OnGetDiagnosticsDelegate?        getDiagnosticsProcessor;
@@ -685,7 +685,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     OCPP.IN.OnGetLog += (timestamp, sender, connection, request, cancellationToken)
                                             => getLogProcessor is OnGetLogDelegate processor
                                                    ? processor(timestamp, sender, connection, request, cancellationToken)
-                                                   : Task.FromResult(new GetLogResponse(request, LogStatus.Rejected));
+                                                   : Task.FromResult(AnswerTo(request));
 
                 getLogProcessor = value;
 
@@ -705,7 +705,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     OCPP.IN.OnGetDiagnostics += (timestamp, sender, connection, request, cancellationToken)
                                                     => getDiagnosticsProcessor is OnGetDiagnosticsDelegate processor
                                                            ? processor(timestamp, sender, connection, request, cancellationToken)
-                                                           : Task.FromResult(new GetDiagnosticsResponse(request));
+                                                           : Task.FromResult(AnswerTo(request));
 
                 getDiagnosticsProcessor = value;
 
@@ -1020,7 +1020,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             this.Connectivity   = new ChargePointConnectivity (this);
             this.Transactions   = new ChargePointTransactions (this);
             this.Authorization  = new ChargePointAuthorization(this);
+            this.SmartCharging  = new ChargePointSmartCharging(this);
             this.Simulator      = new ChargePointSimulator    (this);
+
+            // The file server may well be the central system (security white paper, N01).
+            this.LogUploads     = new LogUploads(
+                                      this.Clock,
+                                      () => CertificateSources.
+                                                Installed([ CertificateUse.CentralSystemRootCertificate.ToString() ]).
+                                                Select   (installed => installed.Certificate)
+                                  );
 
             // The interval of the central system goes before the one that was configured.
             OnRegistered       += (status, interval) => {
@@ -1031,6 +1040,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 }
             };
 
+            NoteDownWhatIsSaid();
             WireEvents();
 
         }
@@ -1198,6 +1208,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// Who may charge at this node: its authorization cache and its local authorization list.
         /// </summary>
         public ChargePointAuthorization Authorization { get; }
+
+        /// <summary>
+        /// The charging profiles of this node, and what they allow at its connectors.
+        /// </summary>
+        public ChargePointSmartCharging  SmartCharging  { get; }
 
         /// <summary>
         /// Whether the central system has accepted this node, or was never asked to: only then it
@@ -1917,7 +1932,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     await owner(request, cancellationToken) is RemoteStartTransactionResponse answered)
                     return answered;
 
-                if (OnRemoteStartTransactionByOwner is null &&
+                if (OnRemoteStartTransactionByOwner is null                        &&
+                    ChargePointSmartCharging.CanBeginWith(request.ChargingProfile) &&
                     Transactions.ConnectorFor(request) is ChargePointConnector connector)
                 {
 
@@ -2088,6 +2104,117 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             #endregion
 
+            #region OnSetChargingProfile
+
+            OCPP.IN.OnSetChargingProfileByDefault = (timestamp,
+                                                     sender,
+                                                     connection,
+                                                     request,
+                                                     cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming SetChargingProfile request for connector '{request.ConnectorId}'.");
+
+                // The transactions of an owner are not limited here.
+                var status = OnRemoteStartTransactionByOwner is not null
+                                 ? ChargingProfileStatus.NotSupported
+                                 : SmartCharging.Set(request.ConnectorId, request.ChargingProfile)
+                                       ? ChargingProfileStatus.Accepted
+                                       : ChargingProfileStatus.Rejected;
+
+                if (status == ChargingProfileStatus.Accepted)
+                    AfterTheResponse(request, SmartCharging.ApplyAndTell);
+
+                return Task.FromResult(
+                           new SetChargingProfileResponse(
+                               request,
+                               status
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnSetChargingProfileResponseSent += (timestamp,
+                                                          sender,
+                                                          connection,
+                                                          request,
+                                                          response,
+                                                          runtime,
+                                                          sentMessageResult,
+                                                          cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnClearChargingProfile
+
+            OCPP.IN.OnClearChargingProfileByDefault = (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming ClearChargingProfile request.");
+
+                var hasCleared = SmartCharging.Clear(request);
+
+                if (hasCleared)
+                    AfterTheResponse(request, SmartCharging.ApplyAndTell);
+
+                return Task.FromResult(
+                           new ClearChargingProfileResponse(
+                               request,
+                               hasCleared
+                                   ? ClearChargingProfileStatus.Accepted
+                                   : ClearChargingProfileStatus.Unknown
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnClearChargingProfileResponseSent += (timestamp,
+                                                            sender,
+                                                            connection,
+                                                            request,
+                                                            response,
+                                                            runtime,
+                                                            sentMessageResult,
+                                                            cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnGetCompositeSchedule
+
+            OCPP.IN.OnGetCompositeScheduleByDefault = (timestamp,
+                                                       sender,
+                                                       connection,
+                                                       request,
+                                                       cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming GetCompositeSchedule request for connector '{request.ConnectorId}'.");
+
+                return Task.FromResult(
+                           OnRemoteStartTransactionByOwner is null &&
+                           SmartCharging.CompositeSchedule(request.ConnectorId, request.Duration, request.ChargingRateUnit) is (DateTimeOffset start, ChargingSchedule schedule)
+                               ? new GetCompositeScheduleResponse(
+                                     request,
+                                     GetCompositeScheduleStatus.Accepted,
+                                     request.ConnectorId,
+                                     start,
+                                     schedule
+                                 )
+                               : new GetCompositeScheduleResponse(
+                                     request,
+                                     GetCompositeScheduleStatus.Rejected
+                                 )
+                       );
+
+            };
+
+            #endregion
+
             #region OnUnlockConnector
 
             // Whoever has a real lock listens to OnUnlockConnector, and is asked instead.
@@ -2179,6 +2306,49 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                        );
 
             };
+
+            #endregion
+
+            #region OnGetLog / OnGetDiagnostics
+
+            // Whoever moves the files of the node this charge point runs in listens to these, and is asked instead.
+            OCPP.IN.OnGetLogByDefault         = (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken)
+
+                => Task.FromResult(AnswerTo(request));
+
+            OCPP.IN.OnGetDiagnosticsByDefault = (timestamp,
+                                                 sender,
+                                                 connection,
+                                                 request,
+                                                 cancellationToken)
+
+                => Task.FromResult(AnswerTo(request));
+
+            OCPP.OUT.OnGetLogResponseSent         += (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      response,
+                                                      runtime,
+                                                      sentMessageResult,
+                                                      cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            OCPP.OUT.OnGetDiagnosticsResponseSent += (timestamp,
+                                                      sender,
+                                                      connection,
+                                                      request,
+                                                      response,
+                                                      runtime,
+                                                      sentMessageResult,
+                                                      cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 

@@ -128,6 +128,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         public ChargePointErrorCodes?  Fault                   { get; internal set; }
 
         /// <summary>
+        /// The most power the charging profiles allow now, or null where there are none.
+        /// </summary>
+        public Watt?                   AllowedPower            { get; internal set; }
+
+        /// <summary>
+        /// The number of phases the charging profiles allow now, or null where there are none.
+        /// </summary>
+        public Byte?                   AllowedPhases           { get; internal set; }
+
+        /// <summary>
         /// Who was presented here and accepted by the central system, and has not left since.
         /// </summary>
         public IdToken?                AuthorizedIdTag         { get; internal set; }

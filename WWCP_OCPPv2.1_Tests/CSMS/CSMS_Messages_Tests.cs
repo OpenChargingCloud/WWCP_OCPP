@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -838,12 +839,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                     return Task.CompletedTask;
                 };
 
+                // A log with nothing in it is not sent anywhere.
+                chargingStation1.StationLog.Add("Something happened!", Timestamp.Now - TimeSpan.FromMinutes(1));
+
+                // Nobody listens there: the upload fails, and the CSMS is told so.
+                var uploadStatus = new ConcurrentList<UploadLogStatus>();
+
+                testCSMS1.OCPP.IN.OnLogStatusNotificationRequestReceived += (timestamp, sender, connection, logStatusNotificationRequest, ct) => {
+                    uploadStatus.TryAdd(logStatusNotificationRequest.Status);
+                    return Task.CompletedTask;
+                };
+
                 var response = await testCSMS1.GetLog(
                                          Destination:    SourceRouting.To( chargingStation1.Id),
                                          LogType:        LogType.DiagnosticsLog,
                                          LogRequestId:   1,
                                          Log:            new LogParameters(
-                                                             RemoteLocation:    URL.Parse("https://example.org/log0001.log"),
+                                                             RemoteLocation:    URL.Parse("http://127.0.0.1:9/log0001.log"),
                                                              OldestTimestamp:   Timestamp.Now - TimeSpan.FromDays(2),
                                                              LatestTimestamp:   Timestamp.Now,
                                                              CustomData:        null
@@ -852,12 +864,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                      );
 
 
+                for (var waited = Stopwatch.StartNew(); uploadStatus.Count < 2 && waited.Elapsed < TimeSpan.FromSeconds(15);)
+                    await Task.Delay(20);
+
                 await EveryMessageHandled();
 
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
                     Assert.That(response.Status,                                             Is.EqualTo(LogStatus.Accepted));
+                    Assert.That(response.Filename,                                           Is.EqualTo("log0001.log"));
+                    Assert.That(uploadStatus.ToArray(),                                           Is.EqualTo(new[] { UploadLogStatus.Uploading, UploadLogStatus.UploadFailure }));
 
                     Assert.That(setMonitoringBaseRequests.Count,                             Is.EqualTo(1));
 
@@ -865,13 +882,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                     Assert.That(csms1WebSocketJSONRequestErrorsReceived.            Count,   Is.EqualTo(0));
                     Assert.That(csms1WebSocketJSONResponsesReceived.                Count,   Is.EqualTo(1));
 
-                    Assert.That(csms1WebSocketJSONRequestsReceived.                 Count,   Is.EqualTo(0));
-                    Assert.That(csms1WebSocketJSONResponsesSent.                    Count,   Is.EqualTo(0));
+                    Assert.That(csms1WebSocketJSONRequestsReceived.                 Count,   Is.EqualTo(2));
+                    Assert.That(csms1WebSocketJSONResponsesSent.                    Count,   Is.EqualTo(2));
                     Assert.That(csms1WebSocketJSONResponseErrorsReceived.           Count,   Is.EqualTo(0));
 
-                    Assert.That(chargingStation1WebSocketJSONRequestsSent.          Count,   Is.EqualTo(0));
+                    Assert.That(chargingStation1WebSocketJSONRequestsSent.          Count,   Is.EqualTo(2));
                     Assert.That(chargingStation1WebSocketJSONRequestErrorsReceived. Count,   Is.EqualTo(0));
-                    Assert.That(chargingStation1WebSocketJSONResponsesReceived.     Count,   Is.EqualTo(0));
+                    Assert.That(chargingStation1WebSocketJSONResponsesReceived.     Count,   Is.EqualTo(2));
 
                     Assert.That(chargingStation1WebSocketJSONRequestsReceived.      Count,   Is.EqualTo(1));
                     Assert.That(chargingStation1WebSocketJSONResponsesSent.         Count,   Is.EqualTo(1));
@@ -1526,7 +1543,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                     var firstResult = response.Results.First();
 
-                    Assert.That(firstResult.AttributeValue, Is.EqualTo("HTTPS"));
+                    Assert.That(firstResult.AttributeValue, Is.EqualTo("HTTPS,HTTP"));
 
 
                     Assert.That(csms1WebSocketJSONRequestsSent.                     Count,   Is.EqualTo(1));
@@ -4874,7 +4891,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(ChargingProfileStatus.Accepted));
+                    // There is no dynamic charging profile 1 (K28.FR.11).
+                    Assert.That(response.Status,                                             Is.EqualTo(ChargingProfileStatus.Rejected));
+                    Assert.That(response.StatusInfo?.ReasonCode,                             Is.EqualTo("InvalidProfile"));
 
                     Assert.That(updateDynamicScheduleRequests.Count,                         Is.EqualTo(1));
 
@@ -5035,7 +5054,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(PriorityChargingStatus.Accepted));
+                    // There is no transaction "1234" (K21.FR.02).
+                    Assert.That(response.Status,                                             Is.EqualTo(PriorityChargingStatus.Rejected));
+                    Assert.That(response.StatusInfo?.ReasonCode,                             Is.EqualTo("TxNotFound"));
 
                     Assert.That(usePriorityChargingRequests.Count,                           Is.EqualTo(1));
 

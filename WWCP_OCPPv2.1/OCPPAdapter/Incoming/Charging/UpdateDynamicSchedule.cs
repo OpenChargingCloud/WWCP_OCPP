@@ -239,6 +239,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                     if (SecurityErrorFor(response.Result, EventTrackingId, NetworkPath, RequestId) is OCPP_Response securityError)
                         return securityError;
 
+                    // So is one for a station without smart charging: with a NotSupported.
+                    if (NotSupportedErrorFor(response.Result, EventTrackingId, NetworkPath, RequestId) is OCPP_Response notSupported)
+                        return notSupported;
+
 
                     #region Sign response message
 

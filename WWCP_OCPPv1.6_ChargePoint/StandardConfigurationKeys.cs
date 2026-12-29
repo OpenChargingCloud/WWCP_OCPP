@@ -34,9 +34,6 @@ namespace cloud.charging.open.protocols.OCPPv1_6
     /// <remarks>
     /// Where the charge point has an owner who decides about its transactions, the owner knows
     /// what may be configured there: most of these keys are not there then.
-    ///
-    /// The keys about clock-aligned meter values and about sending messages about transactions
-    /// anew are kept, but nothing follows from them yet.
     /// </remarks>
     internal sealed class StandardConfigurationKeys
     {
@@ -126,7 +123,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 // 9.2. Local authorization list management profile
                 ReadWrite(ConfigurationKey.Keys.LocalAuthListEnabled,               "false",  YesOrNo),
                 ReadOnly (ConfigurationKey.Keys.LocalAuthListMaxLength,             () => maxSizeOfTheList.ToString(CultureInfo.InvariantCulture)),
-                ReadOnly (ConfigurationKey.Keys.SendLocalListMaxLength,             () => maxSizeOfOnePart.ToString(CultureInfo.InvariantCulture))
+                ReadOnly (ConfigurationKey.Keys.SendLocalListMaxLength,             () => maxSizeOfOnePart.ToString(CultureInfo.InvariantCulture)),
+
+                // 8. File transfers: how the logs are uploaded
+                ReadOnly (ConfigurationKey.Keys.SupportedFileTransferProtocols,     () => "HTTPS,HTTP"),
+
+                ReadOnly (ConfigurationKey.Keys.ChargeProfileMaxStackLevel,               () => ChargePointSmartCharging.MaxStackLevel.ToString(CultureInfo.InvariantCulture)),
+                ReadOnly (ConfigurationKey.Keys.ChargingScheduleAllowedChargingRateUnit,  () => "Current,Power"),
+                ReadOnly (ConfigurationKey.Keys.ChargingScheduleMaxPeriods,               () => ChargePointSmartCharging.MaxPeriods.   ToString(CultureInfo.InvariantCulture)),
+                ReadOnly (ConfigurationKey.Keys.ConnectorSwitch3to1PhaseSupported,        () => "true"),
+                ReadOnly (ConfigurationKey.Keys.MaxChargingProfilesInstalled,             () => ChargePointSmartCharging.MaxProfiles.  ToString(CultureInfo.InvariantCulture))
 
             }.ToDictionary(key => key.Name, StringComparer.OrdinalIgnoreCase);
 
@@ -170,6 +176,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 yield return "LocalAuthListManagement";
                 yield return "RemoteTrigger";
+                yield return "SmartCharging";
 
             }
         }

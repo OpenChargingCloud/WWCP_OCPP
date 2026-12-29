@@ -1,5 +1,5 @@
-﻿/*
- * Copyright (c) 2014-2025 GraphDefined GmbH <achim.friedland@graphdefined.com>
+/*
+ * Copyright (c) 2014-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of WWCP OCPP <https://github.com/OpenChargingCloud/WWCP_OCPP>
  *
  * Licensed under the Affero GPL license, Version 3.0 (the "License");
@@ -17,9 +17,10 @@
 
 #region Usings
 
+using System.Globalization;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
-using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 
 #endregion
@@ -28,79 +29,141 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 {
 
     /// <summary>
-    /// Logical Component responsible for configuration relating to smart charging.
+    /// The smart charging of a charging station: what it can do, and what the CSMS wants of it
+    /// (part 2, 2.10).
     /// </summary>
+    /// <remarks>
+    /// A variable nobody gives a value is not there. The number of installed charging profiles is
+    /// one of the station, see <see cref="ChargingStationSmartCharging"/>.
+    /// </remarks>
     public class SmartChargingCtrlr : ALogicalComponentConfig
     {
+
+        #region (class) Features
+
+        /// <summary>
+        /// What was added to charging profiles with OCPP 2.1, and need not be supported.
+        /// </summary>
+        public class Features
+        {
+
+            /// <summary>
+            /// Charging profiles whose limit is changed without a new profile (K28).
+            /// </summary>
+            public Boolean DynamicProfiles       { get; set; }
+
+            /// <summary>
+            /// Charging profiles that do not count any more when the station is offline for long (K01.FR.101).
+            /// </summary>
+            public Boolean MaxOfflineDuration    { get; set; }
+
+            /// <summary>
+            /// Schedules in local time (K01.FR.90).
+            /// </summary>
+            public Boolean UseLocalTime          { get; set; }
+
+            /// <summary>
+            /// Periods that begin a bit later than they should, and not all at once (K01.FR.92).
+            /// </summary>
+            public Boolean RandomizedDelay       { get; set; }
+
+            /// <summary>
+            /// Another limit for a battery that is nearly full (K01.FR.100).
+            /// </summary>
+            public Boolean LimitAtSoC            { get; set; }
+
+            /// <summary>
+            /// EVSEs that sleep while nothing is charged (Q10).
+            /// </summary>
+            public Boolean EvseSleep             { get; set; }
+
+        }
+
+        #endregion
 
         #region Properties
 
         /// <summary>
-        /// Whether Smart Charging is enabled.
+        /// Whether smart charging is enabled.
         /// </summary>
-        public Boolean?                        Enabled                             { get; set; }
+        public Boolean?                             Enabled                                 { get; set; }
 
         /// <summary>
-        /// Whether Smart Charging is supported.
+        /// Whether smart charging is supported.
         /// </summary>
-        public Boolean?                        Available                           { get; set; }
+        public Boolean?                             Available                               { get; set; }
 
         /// <summary>
         /// If defined and true, this EVSE supports the selection of which phase to use for 1 phase AC charging.
         /// </summary>
-        public Boolean?                        ACPhaseSwitchingSupported           { get; set; }
+        public Boolean?                             ACPhaseSwitchingSupported               { get; set; }
 
         /// <summary>
-        /// Max stack level of a charging profile.
-        /// The number defined also indicates the max allowed number of installed charging schedules per charging profile purpose.
+        /// The highest stack level of a charging profile. The lowest one is 0.
         /// </summary>
         [Mandatory]
-        public UInt16                          ProfileStackLevel                   { get; set; }
+        public UInt16                               ProfileStackLevel                       { get; set; }
 
         /// <summary>
-        /// A list of supported quantities for use in a charging schedule.
+        /// The supported quantities for use in a charging schedule.
         /// </summary>
         [Mandatory]
-        public IEnumerable<ChargingRateUnits>  RateUnit                            { get; set; }
+        public IEnumerable<ChargingRateUnits>       RateUnit                                { get; set; }
 
         /// <summary>
-        /// Maximum number of periods that may be defined per charging schedule.
+        /// The maximum number of periods of a charging schedule.
         /// </summary>
         [Mandatory]
-        public UInt16                          PeriodsPerSchedule                  { get; set; }
+        public UInt16                               PeriodsPerSchedule                      { get; set; }
 
         /// <summary>
-        /// Indicates whether a charging station should respond to external control signals that influence charging.
+        /// Whether the charging station responds to external control signals that influence charging.
         /// </summary>
-        public Boolean?                        ExternalControlSignalsEnabled       { get; set; }
+        public Boolean?                             ExternalControlSignalsEnabled           { get; set; }
 
         /// <summary>
-        /// Indicates if the charging station should include the externally set charging limit/schedule in the message when it sends a NotifyChargingLimitRequest message.
-        /// This might increase the data usage significantly, especially when an external system sends new profiles/limits with a short interval.
-        /// Default is false when omitted.
+        /// Whether what an external system wants is no charging profile of its own, and only counts
+        /// where a profile of the CSMS leaves the limit to it (K29.FR.03).
         /// </summary>
-        public Boolean?                        NotifyChargingLimitWithSchedules    { get; set; }
+        public Boolean?                             ExternalConstraintsProfileDisallowed    { get; set; }
+
+        /// <summary>
+        /// Whether the CSMS is told the limit an external system has set, and not only that there is one.
+        /// </summary>
+        public Boolean?                             NotifyChargingLimitWithSchedules        { get; set; }
 
         /// <summary>
         /// If defined and true, this charging station supports switching from 3 to 1 phase during a transaction.
         /// </summary>
-        public Boolean?                        Phases3to1                          { get; set; }
+        public Boolean?                             Phases3to1                              { get; set; }
 
         /// <summary>
-        /// Amount of charging profiles currently installed on the charging station.
-        /// MaxLimit used to limit number of charging profiles installed at any time.
+        /// The maximum number of charging profiles that can be installed at any time.
         /// </summary>
         [Mandatory]
-        public UInt16                          Entries                             { get; set; }
+        public UInt16                               Entries                                 { get; set; }
 
         /// <summary>
-        /// If at the charging station side a change in the limit in a charging profile is lower than this percentage,
-        /// the charging station MAY skip sending a NotifyChargingLimitRequest or a TransactionEventRequest message to the CSMS.
-        /// It is RECOMMENDED to set this key to a low value.
-        /// See Smart Charging signals to a charging station from multiple actors.
+        /// The CSMS is not told of a change that is smaller than this percentage.
         /// </summary>
         [Mandatory]
-        public Percentage                      LimitChangeSignificance             { get; set; }
+        public Percentage                           LimitChangeSignificance                 { get; set; }
+
+        /// <summary>
+        /// The highest identification of a charging profile an external system has set, or null
+        /// where there is no such border between them and those of the CSMS (K01.FR.80 - K01.FR.82).
+        /// </summary>
+        public UInt32?                              MaxExternalConstraintsId                { get; set; }
+
+        /// <summary>
+        /// Which of the charging profile purposes PriorityCharging and LocalGeneration are supported.
+        /// </summary>
+        public IEnumerable<ChargingProfilePurpose>  SupportedAdditionalPurposes             { get; set; }
+
+        /// <summary>
+        /// What was added to charging profiles with OCPP 2.1 and is supported here.
+        /// </summary>
+        public Features                             SupportsFeature                         { get; }
 
         #endregion
 
@@ -109,35 +172,48 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// Create a new smart charging controller.
         /// </summary>
-        /// <param name="Enabled">Whether Smart Charging is enabled.</param>
-        /// <param name="Available">Whether Smart Charging is supported.</param>
-        /// <param name="ACPhaseSwitchingSupported">If defined and true, this EVSE supports the selection of which phase to use for 1 phase AC charging.</param>
-        /// <param name="ProfileStackLevel">Max StackLevel of a charging profile. The number defined also indicates the max allowed number of installed charging schedules per charging profile Purposes.</param>
-        /// <param name="RateUnit">A list of supported quantities for use in a charging schedule.</param>
-        /// <param name="PeriodsPerSchedule">Maximum number of periods that may be defined per charging schedule.</param>
-        /// <param name="ExternalControlSignalsEnabled">Indicates whether a charging station should respond to external control signals that influence charging.</param>
-        /// <param name="NotifyChargingLimitWithSchedules">Indicates if the charging station should include the externally set charging limit/schedule in the message when it sends a NotifyChargingLimitRequest message. This might increase the data usage significantly, especially when an external system sends new profiles/limits with a short interval. Default is false when omitted.</param>
-        /// <param name="Phases3to1">If defined and true, this charging station supports switching from 3 to 1 phase during a transaction.</param>
-        /// <param name="Entries">Amount of charging profiles currently installed on the charging station. MaxLimit used to limit number of charging profiles installed at any time.</param>
-        /// <param name="LimitChangeSignificance"></param>
-        /// 
+        /// <param name="RateUnit">The supported quantities for use in a charging schedule.</param>
+        /// <param name="PeriodsPerSchedule">The maximum number of periods of a charging schedule.</param>
+        /// <param name="ProfileStackLevel">The highest stack level of a charging profile.</param>
+        /// <param name="Entries">The maximum number of charging profiles that can be installed at any time.</param>
+        /// <param name="LimitChangeSignificance">The CSMS is not told of a change that is smaller than this percentage.</param>
+        ///
+        /// <param name="Enabled">Whether smart charging is enabled.</param>
+        /// <param name="Available">Whether smart charging is supported.</param>
+        /// <param name="ACPhaseSwitchingSupported">Whether the phase to use for 1 phase AC charging can be selected.</param>
+        /// <param name="ExternalControlSignalsEnabled">Whether the charging station responds to external control signals that influence charging.</param>
+        /// <param name="NotifyChargingLimitWithSchedules">Whether the CSMS is told the limit an external system has set, and not only that there is one.</param>
+        /// <param name="Phases3to1">Whether this charging station supports switching from 3 to 1 phase during a transaction.</param>
+        ///
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
-        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
-        public SmartChargingCtrlr(IEnumerable<ChargingRateUnits>  RateUnit,
-                                  UInt16                          PeriodsPerSchedule,
-                                  UInt16                          ProfileStackLevel,
-                                  UInt16                          Entries,
-                                  Percentage                      LimitChangeSignificance,
+        /// <param name="CustomData">An optional custom data object to allow to store any kind of customer specific data.</param>
+        ///
+        /// <param name="ExternalConstraintsProfileDisallowed">Whether what an external system wants only counts where a profile of the CSMS leaves the limit to it.</param>
+        /// <param name="MaxExternalConstraintsId">The highest identification of a charging profile an external system has set.</param>
+        /// <param name="SupportedAdditionalPurposes">Which of the charging profile purposes PriorityCharging and LocalGeneration are supported.</param>
+        /// <param name="SupportsFeature">What was added to charging profiles with OCPP 2.1 and is supported here.</param>
+        /// <param name="Installed">How many charging profiles are installed now.</param>
+        public SmartChargingCtrlr(IEnumerable<ChargingRateUnits>        RateUnit,
+                                  UInt16                                PeriodsPerSchedule,
+                                  UInt16                                ProfileStackLevel,
+                                  UInt16                                Entries,
+                                  Percentage                            LimitChangeSignificance,
 
-                                  Boolean?                        Enabled                            = null,
-                                  Boolean?                        Available                          = null,
-                                  Boolean?                        ACPhaseSwitchingSupported          = null,
-                                  Boolean?                        ExternalControlSignalsEnabled      = null,
-                                  Boolean?                        NotifyChargingLimitWithSchedules   = null,
-                                  Boolean?                        Phases3to1                         = null,
+                                  Boolean?                              Enabled                                = null,
+                                  Boolean?                              Available                              = null,
+                                  Boolean?                              ACPhaseSwitchingSupported              = null,
+                                  Boolean?                              ExternalControlSignalsEnabled          = null,
+                                  Boolean?                              NotifyChargingLimitWithSchedules       = null,
+                                  Boolean?                              Phases3to1                             = null,
 
-                                  String?                         Instance                           = null,
-                                  CustomData?                     CustomData                         = null)
+                                  String?                               Instance                               = null,
+                                  CustomData?                           CustomData                             = null,
+
+                                  Boolean?                              ExternalConstraintsProfileDisallowed   = null,
+                                  UInt32?                               MaxExternalConstraintsId               = null,
+                                  IEnumerable<ChargingProfilePurpose>?  SupportedAdditionalPurposes            = null,
+                                  Features?                             SupportsFeature                        = null,
+                                  Func<Int32>?                          Installed                              = null)
 
             : base(nameof(SmartChargingCtrlr),
                    Instance,
@@ -146,317 +222,191 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         {
 
-            this.Enabled                           = Enabled;
-            this.Available                         = Available;
-            this.ACPhaseSwitchingSupported         = ACPhaseSwitchingSupported;
-            this.ProfileStackLevel                 = ProfileStackLevel;
-            this.RateUnit                          = RateUnit;
-            this.PeriodsPerSchedule                = PeriodsPerSchedule;
-            this.ExternalControlSignalsEnabled     = ExternalControlSignalsEnabled;
-            this.NotifyChargingLimitWithSchedules  = NotifyChargingLimitWithSchedules;
-            this.Phases3to1                        = Phases3to1;
-            this.Entries                           = Entries;
-            this.LimitChangeSignificance           = LimitChangeSignificance;
+            this.Enabled                               = Enabled;
+            this.Available                             = Available;
+            this.ACPhaseSwitchingSupported             = ACPhaseSwitchingSupported;
+            this.ProfileStackLevel                     = ProfileStackLevel;
+            this.RateUnit                              = RateUnit;
+            this.PeriodsPerSchedule                    = PeriodsPerSchedule;
+            this.ExternalControlSignalsEnabled         = ExternalControlSignalsEnabled;
+            this.ExternalConstraintsProfileDisallowed  = ExternalConstraintsProfileDisallowed;
+            this.NotifyChargingLimitWithSchedules      = NotifyChargingLimitWithSchedules;
+            this.Phases3to1                            = Phases3to1;
+            this.Entries                               = Entries;
+            this.LimitChangeSignificance               = LimitChangeSignificance;
+            this.MaxExternalConstraintsId              = MaxExternalConstraintsId;
+            this.SupportedAdditionalPurposes           = SupportedAdditionalPurposes ?? [];
+            this.SupportsFeature                       = SupportsFeature             ?? new Features();
 
+            #region What it can do
 
-            #region Enabled
+            Add("Available",
+                () => this.Available,
+                "Whether Smart Charging is supported.");
 
-            variableConfigs.Add(
-                new VariableConfig(
+            Add("ACPhaseSwitchingSupported",
+                () => this.ACPhaseSwitchingSupported,
+                "If defined and true, this EVSE supports the selection of which phase to use for 1 phase AC charging.");
 
-                    Name:             "Enabled",
-                    ValueGetter:      () => this.Enabled.HasValue
-                                                ? this.Enabled.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
+            Add("Phases3to1",
+                () => this.Phases3to1,
+                "If defined and true, this charging station supports switching from 3 to 1 phase during a transaction.");
 
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
+            Add("ProfileStackLevel",
+                DataTypes.Integer,
+                () => this.ProfileStackLevel.ToString(CultureInfo.InvariantCulture),
+                "Maximum acceptable value for stackLevel in a ChargingProfile. The lowest stackLevel is 0.");
 
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
+            Add("RateUnit",
+                DataTypes.MemberList,
+                () => String.Join(",", this.RateUnit.Select(unit => unit.AsText())),
+                "A list of supported quantities for use in a ChargingSchedule.",
+                ValuesList: [ "A", "W" ]);
 
-                    Description:      I18NString.Create("Whether Smart Charging is enabled.")
+            Add("PeriodsPerSchedule",
+                DataTypes.Integer,
+                () => this.PeriodsPerSchedule.ToString(CultureInfo.InvariantCulture),
+                "Maximum number of periods that may be defined per ChargingSchedule.");
 
-                )
-            );
+            Add("Entries",
+                DataTypes.Integer,
+                () => (Installed?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture),
+                "Amount of Charging profiles currently installed on the Charging Station.",
+                Instance: "ChargingProfiles",
+                MaxLimit: this.Entries);
 
-            #endregion
+            Add("SupportedAdditionalPurposes",
+                DataTypes.MemberList,
+                () => String.Join(",", this.SupportedAdditionalPurposes),
+                "The additional ChargingProfilePurposes of OCPP 2.1 that are supported by the Charging Station.",
+                ValuesList: [ ChargingProfilePurpose.PriorityCharging.ToString(), ChargingProfilePurpose.LocalGeneration.ToString() ]);
 
-            #region Available
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "Available",
-                    ValueGetter:      () => this.Available.HasValue
-                                                ? this.Available.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create("Whether Smart Charging is supported.")
-
-                )
-            );
-
-            #endregion
-
-            #region ACPhaseSwitchingSupported
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "ACPhaseSwitchingSupported",
-                    ValueGetter:      () => this.ACPhaseSwitchingSupported.HasValue
-                                                ? this.ACPhaseSwitchingSupported.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create("If defined and true, this EVSE supports the selection of which phase to use for 1 phase AC charging.")
-
-                )
-            );
+            foreach (var (name, isSupported) in new (String, Func<Boolean>)[] {
+                                                    ("DynamicProfiles",     () => this.SupportsFeature.DynamicProfiles),
+                                                    ("MaxOfflineDuration",  () => this.SupportsFeature.MaxOfflineDuration),
+                                                    ("UseLocalTime",        () => this.SupportsFeature.UseLocalTime),
+                                                    ("RandomizedDelay",     () => this.SupportsFeature.RandomizedDelay),
+                                                    ("LimitAtSoC",          () => this.SupportsFeature.LimitAtSoC),
+                                                    ("EvseSleep",           () => this.SupportsFeature.EvseSleep)
+                                                })
+            {
+                Add("SupportsFeature",
+                    DataTypes.Boolean,
+                    () => isSupported() ? "true" : "false",
+                    $"Whether the Charging Station supports the feature {name} of charging profiles.",
+                    Instance: name);
+            }
 
             #endregion
 
-            #region ProfileStackLevel
+            #region What the CSMS wants
 
-            variableConfigs.Add(
-                new VariableConfig(
+            Add("Enabled",
+                () => this.Enabled,
+                "Whether Smart Charging is enabled.",
+                value => this.Enabled = value);
 
-                    Name:             "ProfileStackLevel",
-                    ValueGetter:      () => this.ProfileStackLevel.ToString(),
+            Add("ExternalControlSignalsEnabled",
+                () => this.ExternalControlSignalsEnabled,
+                "Indicates whether a Charging Station is able to respond to external control signals that influence charging.",
+                value => this.ExternalControlSignalsEnabled = value);
 
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
+            Add("ExternalConstraintsProfileDisallowed",
+                () => this.ExternalConstraintsProfileDisallowed,
+                "Whether an external system may not submit limits to be represented as a ChargingStationExternalConstraints charging profile.",
+                value => this.ExternalConstraintsProfileDisallowed = value);
 
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
-                                      ),
+            Add("NotifyChargingLimitWithSchedules",
+                () => this.NotifyChargingLimitWithSchedules,
+                "Indicates if the Charging Station should include the externally set charging limit/schedule in the message when it sends a NotifyChargingLimitRequest message.",
+                value => this.NotifyChargingLimitWithSchedules = value);
 
-                    Description:      I18NString.Create(
-                                           "Max stack level of a charging profile. " +
-                                           "The number defined also indicates the max allowed number of installed charging schedules per charging profile purpose."
-                                       )
+            Add("LimitChangeSignificance",
+                DataTypes.Decimal,
+                () => this.LimitChangeSignificance.Value.ToString(CultureInfo.InvariantCulture),
+                "If at the Charging Station side a change in the limit in a ChargingProfile is lower than this percentage, the Charging Station MAY skip sending a NotifyChargingLimitRequest or a TransactionEventRequest message to the CSMS.",
+                Setter:  (newValue, oldValue) => {
 
-                )
-            );
+                             if (!Decimal.TryParse(newValue, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percentage) || percentage > 100)
+                                 return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is no percentage!");
 
-            #endregion
+                             this.LimitChangeSignificance = Percentage.Parse(percentage);
 
-            #region RateUnit
+                             return ValueSetterResponse.Accepted(percentage.ToString(CultureInfo.InvariantCulture));
 
-            variableConfigs.Add(
-                new VariableConfig(
+                         });
 
-                    Name:             "RateUnit",
-                    ValueGetter:      () => this.RateUnit.AggregateWith(','),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList,
-                                          ValuesList:  [ "A", "W" ]
-                                      ),
-
-                    Description:      I18NString.Create("A list of supported quantities for use in a charging schedule.")
-
-                )
-            );
+            Add("MaxExternalConstraintsId",
+                DataTypes.Integer,
+                () => this.MaxExternalConstraintsId?.ToString(CultureInfo.InvariantCulture) ?? "",
+                "The highest value that a charging profile id of a ChargingStationExternalConstraints profile in the Charging Station can have.",
+                Setter:  (newValue, oldValue) => VariableSetters.SetInteger(newValue, 0, Int32.MaxValue, value => this.MaxExternalConstraintsId = (UInt32) value));
 
             #endregion
-
-            #region PeriodsPerSchedule
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "PeriodsPerSchedule",
-                    ValueGetter:      () => this.PeriodsPerSchedule.ToString(),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
-                                      ),
-
-                    Description:      I18NString.Create("Maximum number of periods that may be defined per charging schedule.")
-
-                )
-            );
-
-            #endregion
-
-            #region ExternalControlSignalsEnabled
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "ExternalControlSignalsEnabled",
-                    ValueGetter:      () => this.ExternalControlSignalsEnabled.HasValue
-                                                ? this.ExternalControlSignalsEnabled.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create("Indicates whether a charging station should respond to external control signals that influence charging.")
-
-                )
-            );
-
-            #endregion
-
-            #region NotifyChargingLimitWithSchedules
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "NotifyChargingLimitWithSchedules",
-                    ValueGetter:      () => this.NotifyChargingLimitWithSchedules.HasValue
-                                                ? this.NotifyChargingLimitWithSchedules.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create(
-                                           "Indicates if the charging station should include the externally set charging limit/schedule in the message when it sends a NotifyChargingLimitRequest message. " +
-                                           "This might increase the data usage significantly, especially when an external system sends new profiles/limits with a short interval. " +
-                                           "Default is false when omitted."
-                                       )
-
-                )
-            );
-
-            #endregion
-
-            #region Phases3to1
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "Phases3to1",
-                    ValueGetter:      () => this.Phases3to1.HasValue
-                                                ? this.Phases3to1.Value
-                                                      ? "true"
-                                                      : "false"
-                                                : null,
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadOnly
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create("If defined and true, this charging station supports switching from 3 to 1 phase during a transaction.")
-
-                )
-            );
-
-            #endregion
-
-            #region Entries
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "Entries",
-                    ValueGetter:      () => this.Entries.ToString(),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
-                                      ),
-
-                    Description:      I18NString.Create(
-                                           "Amount of charging profiles currently installed on the charging station. " +
-                                           "MaxLimit used to limit number of charging profiles installed at any time."
-                                       )
-
-                )
-            );
-
-            #endregion
-
-            #region LimitChangeSignificance
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "LimitChangeSignificance",
-                    ValueGetter:      () => this.LimitChangeSignificance.Value.ToString(),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Boolean
-                                      ),
-
-                    Description:      I18NString.Create(
-                                           "If at the charging station side a change in the limit in a charging profile is lower than this percentage, " +
-                                           "the charging station MAY skip sending a NotifyChargingLimitRequest or a TransactionEventRequest message to the CSMS. " +
-                                           "It is RECOMMENDED to set this key to a low value. " +
-                                           "See Smart Charging signals to a charging station from multiple actors."
-                                       )
-
-                )
-            );
-
-            #endregion
-
 
         }
 
         #endregion
 
+
+        #region (private) Add(...)
+
+        private void Add(String            Name,
+                         Func<Boolean?>    Value,
+                         String            Description,
+                         Action<Boolean>?  Set   = null)
+        {
+
+            // Without a value the variable is not there.
+            if (Value() is null && Set is null)
+                return;
+
+            Add(Name,
+                DataTypes.Boolean,
+                () => Value() == true ? "true" : "false",
+                Description,
+                Setter:  Set is null
+                             ? null
+                             : (newValue, oldValue) => VariableSetters.SetBoolean(newValue, Set));
+
+        }
+
+
+        private void Add(String                                        Name,
+                         DataTypes                                     DataType,
+                         Func<String?>                                 Value,
+                         String                                        Description,
+                         String?                                       Instance     = null,
+                         IEnumerable<String>?                          ValuesList   = null,
+                         Decimal?                                      MaxLimit     = null,
+                         Func<String?, String?, ValueSetterResponse>?  Setter       = null)
+
+            => variableConfigs.Add(
+                   new VariableConfig(
+
+                       Name:             Name,
+                       ValueGetter:      Value,
+                       ValueSetter:      Setter,
+                       Instance:         Instance,
+
+                       Attributes:       new VariableAttribute(
+                                             Mutability:   Setter is null
+                                                               ? MutabilityTypes.ReadOnly
+                                                               : MutabilityTypes.ReadWrite
+                                         ),
+
+                       Characteristics:  new VariableCharacteristics(
+                                             DataType:     DataType,
+                                             MaxLimit:     MaxLimit,
+                                             ValuesList:   ValuesList
+                                         ),
+
+                       Description:      I18NString.Create(Description)
+
+                   )
+               );
+
+        #endregion
 
     }
 

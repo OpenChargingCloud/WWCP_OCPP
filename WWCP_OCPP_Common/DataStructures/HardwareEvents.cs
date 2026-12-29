@@ -90,6 +90,11 @@ namespace cloud.charging.open.protocols.OCPP
         PowerChanged,
 
         /// <summary>
+        /// The EV says how full its battery is.
+        /// </summary>
+        StateOfChargeChanged,
+
+        /// <summary>
         /// A connector became faulty.
         /// </summary>
         FaultOccurred,

@@ -166,6 +166,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                    new JProperty("evses",         new JArray(evses.    OrderBy(evse     => evse.Key).    Select(evse     => evse.    Value))),
 
+                   new JProperty("chargingProfiles",  station.SmartCharging.ToJSON()),
+
                    new JProperty("reservations",  new JArray(station.Reservations.OrderBy(reservation => reservation.Created).Select(reservation => JSONObject.Create(
 
                                                             new JProperty("id",             reservation.Id.ToString()),
@@ -287,6 +289,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 );
 
             #endregion
+
+            station.SmartCharging.Restore(ObjectsOf(json["chargingProfiles"]));
 
             #region What is in service, and the transactions that were under way
 

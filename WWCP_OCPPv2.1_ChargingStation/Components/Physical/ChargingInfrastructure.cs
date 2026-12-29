@@ -266,7 +266,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         }
 
-        private static Byte PhasesOf(ChargingStationEVSE EVSE)
+        internal static Byte PhasesOf(ChargingStationEVSE EVSE)
 
             => EVSE.SupplyPhases ??
                EVSE.Connectors.Select        (connector => PhasesOf(connector.ConnectorType)).
@@ -276,14 +276,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// The station gets alternating current, whatever its EVSEs make of it.
         /// </summary>
-        private static Byte PhasesOf(TestChargingStationNode ChargingStation)
+        internal static Byte PhasesOf(TestChargingStationNode ChargingStation)
 
             => ChargingStation.EVSEs.Any() && ChargingStation.EVSEs.All(evse => PhasesOf(evse) == 1)
                    ? (Byte) 1
                    : (Byte) 3;
 
 
-        private static Decimal MaxPowerOf(ChargingStationEVSE EVSE)
+        internal static Decimal MaxPowerOf(ChargingStationEVSE EVSE)
 
             => EVSE.MaxPower?.Value ??
                PhasesOf(EVSE) switch {

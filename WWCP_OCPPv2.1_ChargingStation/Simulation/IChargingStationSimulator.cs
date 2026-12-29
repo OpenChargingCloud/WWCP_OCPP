@@ -125,9 +125,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Let the given EVSE provide the given power from now on. This is what its variable Power
-        /// says, and moves no energy meter.
+        /// says, and moves no energy meter. It provides less where a charging profile limits it.
         /// </summary>
         Task<Boolean> SetPower(EVSE_Id EVSEId, Watt Power);
+
+        /// <summary>
+        /// Let the EV at the given EVSE say how full its battery is. It has to be connected.
+        /// </summary>
+        Task<Boolean> SetStateOfCharge(EVSE_Id EVSEId, PercentageByte StateOfCharge);
 
 
         /// <summary>

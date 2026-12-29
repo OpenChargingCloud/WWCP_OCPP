@@ -118,6 +118,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             /// </summary>
             public DateTimeOffset?              StatusSince     { get; set; }
 
+            /// <summary>
+            /// Whether the charging profiles allowed nothing when somebody last looked. They may say
+            /// something else as time goes by, and the status is another one only when this is noticed.
+            /// </summary>
+            public Boolean                      IsStopped       { get; set; }
+
             public SemaphoreSlim                Sending         { get; } = new (1, 1);
 
             public ATransaction?                Transaction     { get; set; }
@@ -317,7 +323,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         }
 
 
-        private static ChargePointStatus StatusOf(AtAConnector At)
+        private ChargePointStatus StatusOf(AtAConnector At)
         {
 
             var connector = At.Connector;
@@ -330,7 +336,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                            ? ChargePointStatus.SuspendedEV
 
                            // It has precedence where both do not want to.
-                           : connector.IsEVSESuspended || transaction.IsEnergyWithheld
+                           : connector.IsEVSESuspended || transaction.IsEnergyWithheld || At.IsStopped
                                  ? ChargePointStatus.SuspendedEVSE
 
                                  : connector.IsEVSuspended || !connector.IsEVReady
@@ -522,7 +528,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     return;
 
                 Connector.AuthorizedIdTag  = RemoteStart.IdTag;
-                Connector.ChargingProfile  = RemoteStart.ChargingProfile;
+                chargePoint.SmartCharging.BeginsWith(Connector, RemoteStart.ChargingProfile);
                 at.ParentIdTag             = parentIdTag;
 
             });
@@ -844,6 +850,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     Begin(At, idTag);
                 }
 
+                At.IsStopped = chargePoint.SmartCharging.IsStopped(connector);
+
                 // Once the central system has accepted the charge point, it is told of every connector anyway.
                 if (chargePoint.IsAccepted &&
                     TellTheChargePoint(out var itHasChanged) is var itsStatus && itHasChanged)
@@ -893,6 +901,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                             ConnectionTimeOut,
                                             Timeout.InfiniteTimeSpan
                                         );
+
+                chargePoint.SmartCharging.Follow(connector, At.Transaction?.Reference);
 
                 Remember(At);
 

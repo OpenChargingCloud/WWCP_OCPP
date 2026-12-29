@@ -125,6 +125,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                    new JProperty("connectors",     new JArray (connectors.   OrderBy(connector => connector.Key).Select(connector => connector.Value))),
 
+                   new JProperty("chargingProfiles",  chargePoint.SmartCharging.ToJSON()),
+
                    new JProperty("localList",      new JObject(
                                                        new JProperty("version",  chargePoint.Authorization.LocalList.Version),
                                                        new JProperty("entries",  new JArray(chargePoint.Authorization.LocalList.Entries.Select(entry => new JObject(
@@ -191,6 +193,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 );
 
             #endregion
+
+            chargePoint.SmartCharging.Restore(ObjectsOf(json["chargingProfiles"]));
 
             #region What is in service, and the transactions that were under way
 

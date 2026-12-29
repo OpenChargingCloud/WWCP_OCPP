@@ -543,22 +543,62 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region SetPower(EVSEId, Power)
 
         /// <inheritdoc/>
-        public Task<Boolean> SetPower(EVSE_Id  EVSEId,
-                                      Watt     Power)
+        public async Task<Boolean> SetPower(EVSE_Id  EVSEId,
+                                            Watt     Power)
+        {
 
-            => Happens(
-                   HardwareEvents.PowerChanged,
-                   EVSEId,
-                   evse => {
+            var hasChanged = await Happens(
+                                 HardwareEvents.PowerChanged,
+                                 EVSEId,
+                                 evse => {
 
-                       if (evse.Power == Power)
-                           return false;
+                                     if (evse.RequestedPower == Power)
+                                         return false;
 
-                       evse.Power = Power;
-                       return true;
+                                     evse.RequestedPower  = Power;
+                                     evse.Power           = ChargingStationSmartCharging.Allowed(evse, Power);
+                                     return true;
 
-                   }
-               );
+                                 }
+                             );
+
+            if (hasChanged && station.TryGetEVSE(EVSEId, out var evse))
+                await station.SmartCharging.EVWantsAnotherPower(evse);
+
+            return hasChanged;
+
+        }
+
+        #endregion
+
+        #region SetStateOfCharge(EVSEId, StateOfCharge)
+
+        /// <inheritdoc/>
+        public async Task<Boolean> SetStateOfCharge(EVSE_Id         EVSEId,
+                                                    PercentageByte  StateOfCharge)
+        {
+
+            var hasChanged = await Happens(
+                                 HardwareEvents.StateOfChargeChanged,
+                                 EVSEId,
+                                 evse => {
+
+                                     if (!evse.IsEVConnected || evse.StateOfCharge == StateOfCharge)
+                                         return false;
+
+                                     evse.StateOfCharge = StateOfCharge;
+                                     return true;
+
+                                 }
+                             );
+
+            // K01.FR.100
+            if (hasChanged && station.SmartCharging.Profiles.Count > 0)
+                await station.SmartCharging.ApplyAndTell();
+
+            return hasChanged;
+
+        }
 
         #endregion
 
@@ -764,6 +804,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             // What could not be told before.
             else
                 await station.FlushOfflineQueueAsync();
+
+            // What an external system has set meanwhile comes before the transactions it is about.
+            await station.SmartCharging.BackOnline();
 
             // What waited for the CSMS to accept the station, and what a reset interrupted.
             await station.Transactions.SendAll();
