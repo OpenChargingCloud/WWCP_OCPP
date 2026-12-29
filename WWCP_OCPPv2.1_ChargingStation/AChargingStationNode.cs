@@ -1477,7 +1477,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Rejected for a request this station cannot make sense of - an EVSE
         /// it does not have, a date that has already passed - Unavailable for
         /// an outlet that is out of service, and Occupied for one that is
-        /// charging or already held for somebody else.
+        /// charging or already held for somebody else. Where no EVSE was
+        /// named, the same goes for all of them together.
         ///
         /// A request repeating a reservation id replaces it, which is what a
         /// CSMS extending a reservation does.
@@ -1523,6 +1524,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             else
             {
+
+                // None is taken where none is in service: waiting for somebody
+                // to leave would not help.
+                if (!evses.Values.Any(evse => IsInService(evse)))
+                    return ReservationStatus.Unavailable;
 
                 // A reservation for no EVSE in particular is a promise that one
                 // will be free, so there has to be one that could be.

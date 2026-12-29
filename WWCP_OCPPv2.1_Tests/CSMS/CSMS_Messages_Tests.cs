@@ -4066,6 +4066,52 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         #endregion
 
+        #region AReservationForNoEVSEInParticular_SaysWhetherAllAreTakenOrOutOfService()
+
+        /// <summary>
+        /// Without an EVSE, "Occupied" says that somebody else has them all, and
+        /// "Unavailable" that none is in service.
+        /// </summary>
+        [Test]
+        public void AReservationForNoEVSEInParticular_SaysWhetherAllAreTakenOrOutOfService()
+        {
+
+            Assert.That(chargingStation1, Is.Not.Null);
+
+            ReservationStatus Reserve(UInt64 Id)
+                => chargingStation1!.Reserve(
+                       new ReserveNowRequest(
+                           Destination:   SourceRouting.To(chargingStation1.Id),
+                           Id:            Reservation_Id.Parse(Id),
+                           ExpiryDate:    Timestamp.Now + TimeSpan.FromHours(2),
+                           IdToken:       new IdToken("22334455", IdTokenType.ISO14443)
+                       ),
+                       Timestamp.Now
+                   );
+
+            chargingStation1!.AdminStatus  = OperationalStatus.Inoperative;
+            var stationOutOfService        = Reserve(1);
+
+            chargingStation1. AdminStatus  = OperationalStatus.Operative;
+            var first                      = Reserve(1);
+            var second                     = Reserve(2);
+
+            Assert.That(chargingStation1.TryGetEVSE(EVSE_Id.Parse(1), out var evse), Is.True);
+
+            evse!.AdminStatus              = OperationalStatus.Inoperative;
+            var evseOutOfService           = Reserve(2);
+
+            Assert.Multiple(() => {
+                Assert.That(stationOutOfService,  Is.EqualTo(ReservationStatus.Unavailable));
+                Assert.That(first,                Is.EqualTo(ReservationStatus.Accepted));
+                Assert.That(second,               Is.EqualTo(ReservationStatus.Occupied));
+                Assert.That(evseOutOfService,     Is.EqualTo(ReservationStatus.Unavailable));
+            });
+
+        }
+
+        #endregion
+
         #region CancelReservation_Test()
 
         /// <summary>
