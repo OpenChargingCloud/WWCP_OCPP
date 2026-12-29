@@ -178,16 +178,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
             this.IdToken                       = IdToken;
             this.CustomerCertificate           = CustomerCertificate;
 
-
-            if (!this.CustomerIdentifier.HasValue &&
-                 this.IdToken             is null &&
-                 this.CustomerCertificate is null)
-            {
-
-                throw new ArgumentNullException("CustomerIdentifier, CustomerIdToken, CustomerCertificate",
-                                                "One of the possible optional parameters must be within the request message!");
-
-            }
+            // Who asks about nobody, or about several customers at once, is told so by the charging
+            // station: this is a valid message to it (N09.FR.09).
 
 
             unchecked

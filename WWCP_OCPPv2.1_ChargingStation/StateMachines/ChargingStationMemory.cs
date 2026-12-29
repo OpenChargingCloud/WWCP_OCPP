@@ -41,7 +41,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// <remarks>
     /// These are the variables the CSMS has set, what is out of service (B01.FR.07, G03.FR.08,
     /// G04.FR.09), the reservations, the local authorization list (D01), the authorization cache
-    /// (C10.FR.03), the energy meters, and what the CSMS has not been told yet.
+    /// (C10.FR.03), the energy meters, the monitors of the CSMS and what they have seen last
+    /// (N07.FR.12), and what the CSMS has not been told yet.
     ///
     /// A transaction that was under way has ended, and the CSMS is told so (E17, scenario 2). That
     /// it is resumed instead is not possible here: nobody knows what is plugged in now.
@@ -159,6 +160,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             => file.Write(() => new JObject(
 
                    new JProperty("adminStatus",   station.AdminStatus.AsText()),
+                   new JProperty("monitors",      station.VariableMonitors.ToJSON()),
 
                    new JProperty("variables",     new JArray(variables.OrderBy(variable => variable.Key).Select(variable => variable.Value))),
 
@@ -242,6 +244,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 Note(request, results);
 
+            }
+
+            #endregion
+
+            #region The monitors
+
+            // What the station comes with has the same ids again.
+            if (json["monitors"] is JObject monitors)
+            {
+                station.HardWireMonitors();
+                station.VariableMonitors.Restore(
+                    monitors,
+                    (name, evse) => station.GetComponentConfigs(name, evse)
+                );
             }
 
             #endregion

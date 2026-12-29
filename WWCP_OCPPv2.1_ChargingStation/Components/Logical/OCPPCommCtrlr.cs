@@ -240,7 +240,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create("Indicates the configuration profile the station uses at that moment to connect to the network.")
@@ -320,7 +321,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           Unit:        UnitsOfMeasure.TimeSpan(),
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create(
@@ -349,7 +351,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create(
@@ -380,7 +383,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           Unit:        UnitsOfMeasure.TimeSpan(),
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create("How long in seconds the charging station should wait before resubmitting a TransactionEventRequest message that the CSMS failed to process.")
@@ -435,7 +439,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.SequenceList,
-                                          ValuesList:  NetworkConfigurationSlots?.ToArray() ?? NetworkConfigurationPriority.ToArray()
+                                          ValuesList:  NetworkConfigurationSlots?.ToArray() ?? NetworkConfigurationPriority.ToArray(),
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create(
@@ -464,7 +469,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create("Specifies the number of connection attempts the charging station executes before switching to a different profile.")
@@ -490,7 +496,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           Unit:        UnitsOfMeasure.TimeSpan(),
-                                          DataType:    DataTypes.Integer
+                                          DataType:    DataTypes.Integer,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create(

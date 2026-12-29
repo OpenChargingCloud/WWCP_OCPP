@@ -62,7 +62,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// a connection it waits. The status of a connector waits for nothing but a first attempt to
     /// send what happened there before.
     /// </remarks>
-    public sealed class ChargePointTransactions : IDisposable
+    public sealed partial class ChargePointTransactions : IDisposable
     {
 
         #region (class) ATransaction
@@ -97,7 +97,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             public DateTimeOffset    LastSeen            { get; set; }
 
             /// <summary>
-            /// The meter values for the end of the transaction (StopTxnSampledData).
+            /// The meter values for the end of the transaction (StopTxnSampledData, StopTxnAlignedData).
             /// </summary>
             public List<MeterValue>  Samples             { get; } = [];
 
@@ -193,6 +193,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             this.Queue        = new MessageQueue(
                                     MaxMessages:  MaxMessages,
                                     Clock:        ChargePoint.Clock
+                                );
+            this.intervals    = new AlignedTimer(
+                                    ChargePoint.Clock,
+                                    () => ChargePoint.Now,
+                                    () => ClockAlignedDataInterval,
+                                    AnIntervalBegins,
+                                    e  => DebugX.LogException(e, $"Charge point '{ChargePoint.Id}': its clock-aligned meter values")
                                 );
         }
 
@@ -1666,6 +1673,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             isDisposed = true;
 
             GoOn();
+            intervals.Dispose();
 
             foreach (var at in connectors.Values)
                 lock (at)

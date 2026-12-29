@@ -47,7 +47,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// waits (E04, E12), and one the CSMS does not process is sent again, a few times (E13).
     /// The events of an EVSE are sent in their order, and those of another one do not wait for them.
     /// </remarks>
-    public sealed class ChargingStationTransactions : IDisposable
+    public sealed partial class ChargingStationTransactions : IDisposable
     {
 
         #region (class) AtAnEVSE
@@ -61,6 +61,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             public SemaphoreSlim                     Sending          { get; } = new (1, 1);
             public ITimer?                           EVConnection     { get; set; }
             public ITimer?                           MeterValues      { get; set; }
+
+            /// <summary>
+            /// The clock-aligned meter values for the end of the transaction, see <see cref="AlignedDataCtrlr"/>.
+            /// </summary>
+            public List<MeterValue>                  Collected        { get; } = [];
+
+            /// <summary>
+            /// The interval the clock-aligned meter values are about.
+            /// </summary>
+            public DateTimeOffset                    AlignedAt        { get; set; }
 
             /// <summary>
             /// Set as long as nothing is sent about this EVSE, as the last attempt failed.
@@ -171,6 +181,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                  StopTxOnInvalidId:         true
                              );
 
+            this.AlignedSettings   = ClockAlignedByDefault();
+            this.intervals         = TimerOf(settings => settings.Interval,         AnIntervalBegins);
+            this.txEndedIntervals  = TimerOf(settings => settings.TxEndedInterval,  ATxEndedIntervalBegins);
+
         }
 
         #endregion
@@ -271,6 +285,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    HardwareEvents.IdTokenPresented  => [],
                    HardwareEvents.FaultCleared      => [],
                    HardwareEvents.EVSEReset         => [],
+                   HardwareEvents.PowerChanged      => [],
 
                    HardwareEvents.MeterChanged      => machine.MeterChanged(EVSE.MeterReading?.Value ?? 0),
 
@@ -789,6 +804,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         internal async Task Send(ChargingStationEVSE EVSE)
         {
 
+            await SendWhatWaits(EVSE);
+
+            await station.TellOfMonitors();
+
+        }
+
+        private async Task SendWhatWaits(ChargingStationEVSE EVSE)
+        {
+
             var at = At(EVSE);
 
             while (true)
@@ -1022,6 +1046,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                         evse.StopTimestamp          = null;
                         evse.MeterStopValue         = null;
+                        At.Collected.Clear();
                         evse.SignedStopMeterValue   = null;
 
                         if (SampledData?.TxUpdatedInterval is TimeSpan interval && interval > TimeSpan.Zero)
@@ -1101,7 +1126,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                           Id:            At.EVSE.Id,
                                                           ConnectorId:   At.ConnectorId
                                                       ),
-                                MeterValues:          MeterValuesOf(At.EVSE, Step)
+                                MeterValues:          MeterValuesOf(At, Step)
 
                             );
 
@@ -1158,7 +1183,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (pending.Count < Queue.MaxMessages)
                 return;
 
-            foreach (var message in pending.Where(message => message.Payload["triggerReason"]?.Value<String>() == TriggerReason.MeterValuePeriodic.ToString()).
+            foreach (var message in pending.Where(message => message.Payload["triggerReason"]?.Value<String>() is String reason &&
+                                                             (reason == TriggerReason.MeterValuePeriodic.ToString() ||
+                                                              reason == TriggerReason.MeterValueClock.   ToString())).
                                             Where((_, number) => number % 2 == 0))
             {
                 Queue.Remove(message);
@@ -1382,81 +1409,86 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private) MeterValuesOf(EVSE, Step)
+        #region (private) MeterValuesOf(At, Step) / EnergyOf(...)
 
         /// <summary>
         /// The meter values of a TransactionEvent: at its start, at its end and in between
-        /// whenever they are due (E01.FR.09, E02.FR.10, E06.FR.11).
+        /// whenever they are due (E01.FR.09, E02.FR.10, E06.FR.11, J01.FR.22).
         /// </summary>
         /// <remarks>
         /// The meter of the simulator knows the imported energy, and nothing else.
         /// </remarks>
-        private IEnumerable<MeterValue>? MeterValuesOf(ChargingStationEVSE  EVSE,
-                                                       TransactionStep      Step)
+        private IEnumerable<MeterValue>? MeterValuesOf(AtAnEVSE         At,
+                                                       TransactionStep  Step)
         {
 
-            var sampledData = SampledData;
+            var evse     = At.EVSE;
+            var sampled  = SampledData;
 
-            ReadingContext?          context;
-            IEnumerable<Measurand>?  configured;
+            if (Step.EventType == TransactionEvents.Started)
+                return Has(sampled?.TxStartedMeasurands)
+                           ? [ EnergyOf(evse, Step.Timestamp, evse.MeterStartValue, ReadingContext.TransactionBegin, SignsMeterValues) ]
+                           : null;
 
-            switch (Step.EventType)
+            if (Step.EventType == TransactionEvents.Ended)
             {
 
-                case TransactionEvents.Started:
-                    context     = ReadingContext.TransactionBegin;
-                    configured  = sampledData?.TxStartedMeasurands;
-                    break;
+                var atTheEnd = CollectedAt(At, Step);
 
-                case TransactionEvents.Ended:
-                    context     = ReadingContext.TransactionEnd;
-                    configured  = sampledData?.TxEndedMeasurands;
-                    break;
+                if (Has(sampled?.TxEndedMeasurands))
+                    atTheEnd.Add(EnergyOf(evse, Step.Timestamp, evse.MeterStopValue, ReadingContext.TransactionEnd, SignsMeterValues));
 
-                case TransactionEvents.Updated when Step.TriggerReason == TriggerReason.MeterValuePeriodic:
-                    context     = ReadingContext.SamplePeriodic;
-                    configured  = sampledData?.TxUpdatedMeasurands;
-                    break;
-
-                default:
-                    return null;
+                return atTheEnd.Count > 0
+                           ? atTheEnd
+                           : null;
 
             }
 
-            if (configured?.Contains(Measurand.Energy_Active_Import_Register) == false)
-                return null;
+            if (Step.TriggerReason == TriggerReason.MeterValuePeriodic && Has(sampled?.TxUpdatedMeasurands))
+                return [ EnergyOf(evse, Step.Timestamp, evse.MeterReading?.Value, ReadingContext.SamplePeriodic, SignsMeterValues) ];
 
-            var energy = Step.EventType switch {
-                             TransactionEvents.Started  => EVSE.MeterStartValue,
-                             TransactionEvents.Ended    => EVSE.MeterStopValue,
-                             _                          => EVSE.MeterReading?.Value
-                         } ?? 0;
+            if (Step.TriggerReason == TriggerReason.MeterValueClock)
+                return [ EnergyOf(evse, At.AlignedAt,   evse.MeterReading?.Value, ReadingContext.SampleClock,    SignsAlignedValues) ];
 
-            return [
-                       new MeterValue(
-                           Timestamp:       Step.Timestamp,
-                           SampledValues:   [
-                                                new SampledValue(
-                                                    Value:                 energy,
-                                                    Context:               context,
-                                                    Measurand:             Measurand.Energy_Active_Import_Register,
-                                                    MeasurementLocation:   MeasurementLocation.Outlet,
-
-                                                    // Nothing a verifier would accept: there is no meter that could sign.
-                                                    SignedMeterValue:      SignsMeterValues
-                                                                               ? new SignedMeterValue(
-                                                                                     SignedMeterData:   energy.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                                                                                     SigningMethod:     "secp256r1",
-                                                                                     EncodingMethod:    "base64",
-                                                                                     PublicKey:         EVSE.MeterPublicKey ?? "04cafebabe"
-                                                                                 )
-                                                                               : null
-                                                )
-                                            ]
-                       )
-                   ];
+            return null;
 
         }
+
+
+        /// <summary>
+        /// Whether the energy is among the measurands, as it is where nobody has said anything.
+        /// </summary>
+        private static Boolean Has(IEnumerable<Measurand>? Measurands)
+            => Measurands?.Contains(Measurand.Energy_Active_Import_Register) ?? true;
+
+
+        private static MeterValue EnergyOf(ChargingStationEVSE  EVSE,
+                                           DateTimeOffset       Timestamp,
+                                           Decimal?             Energy,
+                                           ReadingContext       Context,
+                                           Boolean              IsSigned)
+
+            => new (
+                   Timestamp:       Timestamp,
+                   SampledValues:   [
+                                        new SampledValue(
+                                            Value:                 Energy ?? 0,
+                                            Context:               Context,
+                                            Measurand:             Measurand.Energy_Active_Import_Register,
+                                            MeasurementLocation:   MeasurementLocation.Outlet,
+
+                                            // Nothing a verifier would accept: there is no meter that could sign.
+                                            SignedMeterValue:      IsSigned
+                                                                       ? new SignedMeterValue(
+                                                                             SignedMeterData:   (Energy ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                                                             SigningMethod:     "secp256r1",
+                                                                             EncodingMethod:    "base64",
+                                                                             PublicKey:         EVSE.MeterPublicKey ?? "04cafebabe"
+                                                                         )
+                                                                       : null
+                                        )
+                                    ]
+               );
 
         #endregion
 
@@ -1470,6 +1502,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         {
 
             isDisposed = true;
+
+            intervals.       Dispose();
+            txEndedIntervals.Dispose();
 
             foreach (var at in evses.Values)
                 lock (at)

@@ -123,6 +123,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         Task<Boolean> SetMeter(EVSE_Id EVSEId, WattHour Energy);
 
+        /// <summary>
+        /// Let the given EVSE provide the given power from now on. This is what its variable Power
+        /// says, and moves no energy meter.
+        /// </summary>
+        Task<Boolean> SetPower(EVSE_Id EVSEId, Watt Power);
+
 
         /// <summary>
         /// Let a connector become faulty.

@@ -223,7 +223,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.String,
-                                          MaxLimit:    40
+                                          MaxLimit:    40,
+                                          SupportsMonitoring:  true
                                       ),
 
                     Description:      I18NString.Create(

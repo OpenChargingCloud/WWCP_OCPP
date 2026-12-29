@@ -449,6 +449,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             HasBooted         = true;
 
+            chargePoint.Transactions.WaitForTheClock();
+
             var thisBoot      = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
             var thisAccepted  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 

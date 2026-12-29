@@ -75,6 +75,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          PeerQueues?    queues;
         private          DateTimeOffset nextMonitorsCheck;
 
+        private readonly Object         periodicMonitorsLock  = new();
+        private          ITimer?        periodicMonitors;
+        private          Boolean        hasForgottenThem;
+
         #endregion
 
         #region Properties
@@ -151,13 +155,102 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public async Task<Int32> CheckMonitorsAsync(Func<Component, Variable, Boolean>? Which = null)
         {
 
-            var events = VariableMonitors.Check((name, evse) => GetComponentConfigs(name, evse), Now, Which);
+            var events = VariableMonitors.Check(
+                             (name, evse) => GetComponentConfigs(name, evse),
+                             Now,
+                             Which,
+                             MonitorsAskedNow,
+                             TransactionsAtComponents
+                         );
+
+            MonitorsChecked();
+            WaitForPeriodicMonitors();
 
             if (events.Count > 0)
                 await QueueEventsAsync(events);
 
             return events.Count;
 
+        }
+
+        #endregion
+
+        #region (protected virtual) MonitorsAskedNow / TransactionsAtComponents / MonitorsChecked()
+
+        /// <summary>
+        /// The number of the least severe monitor to ask now, or null for all of them. The others
+        /// tell later what became of their variable meanwhile.
+        /// </summary>
+        protected virtual Int32?                             MonitorsAskedNow
+            => null;
+
+        /// <summary>
+        /// The transaction under way at a component, for the monitors that are active during one
+        /// only, or null where this node does not know: they are always active then.
+        /// </summary>
+        protected virtual Func<Component, Transaction_Id?>?  TransactionsAtComponents
+            => null;
+
+        /// <summary>
+        /// The monitors have read their variables.
+        /// </summary>
+        protected virtual void MonitorsChecked()
+        { }
+
+        #endregion
+
+        #region (private) WaitForPeriodicMonitors()
+
+        /// <summary>
+        /// Check the monitors again once a periodic one is due.
+        /// </summary>
+        private void WaitForPeriodicMonitors()
+        {
+            lock (periodicMonitorsLock)
+            {
+
+                periodicMonitors?.Dispose();
+                periodicMonitors = null;
+
+                if (hasForgottenThem || VariableMonitors.NextDue is not DateTimeOffset due)
+                    return;
+
+                var wait = due - Now;
+
+                periodicMonitors = Clock.CreateTimer(
+                                       _ => _ = Task.Run(async () => {
+                                           try
+                                           {
+                                               await CheckMonitorsAsync();
+                                           }
+                                           catch (Exception e)
+                                           {
+                                               DebugX.LogException(e, $"Charging station '{Id}': checking its periodic monitors");
+                                           }
+                                       }),
+                                       null,
+                                       wait > TimeSpan.Zero ? wait : TimeSpan.Zero,
+                                       Timeout.InfiniteTimeSpan
+                                   );
+
+            }
+        }
+
+        #endregion
+
+        #region (internal) ForgetPeriodicMonitors()
+
+        /// <summary>
+        /// Wait for no periodic monitor any more.
+        /// </summary>
+        internal void ForgetPeriodicMonitors()
+        {
+            lock (periodicMonitorsLock)
+            {
+                periodicMonitors?.Dispose();
+                periodicMonitors  = null;
+                hasForgottenThem  = true;
+            }
         }
 
         #endregion

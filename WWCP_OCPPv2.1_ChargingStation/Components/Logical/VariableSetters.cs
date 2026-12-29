@@ -82,6 +82,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         }
 
+        /// <summary>
+        /// Set a comma separated list of measurands, which may be empty.
+        /// </summary>
+        internal static ValueSetterResponse SetMeasurands(String?                         NewValue,
+                                                          IEnumerable<Measurand>          Supported,
+                                                          Action<IEnumerable<Measurand>>  Set)
+        {
+
+            var measurands = new List<Measurand>();
+
+            foreach (var text in (NewValue ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+
+                var measurand = Supported.Where(supported => String.Equals(supported.ToString(), text, StringComparison.Ordinal)).ToArray();
+
+                if (measurand.Length == 0)
+                    return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{text}' is not measured here!");
+
+                if (!measurands.Contains(measurand[0]))
+                    measurands.Add(measurand[0]);
+
+            }
+
+            Set(measurands);
+
+            return ValueSetterResponse.Accepted(String.Join(",", measurands));
+
+        }
+
     }
 
 }

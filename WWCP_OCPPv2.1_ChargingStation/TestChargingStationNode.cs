@@ -143,8 +143,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// to leave it to this node, which pretends to charge on its EVSEs.
         /// </summary>
         /// <remarks>
-        /// The TxCtrlr of this node would say nothing about the transactions of its owner, and
-        /// is taken away with this. So are its authorization cache, its local authorization list
+        /// The TxCtrlr and the AlignedDataCtrlr of this node would say nothing about the transactions
+        /// and the energy meters of its owner, and are taken away with this. So are its authorization cache, its local authorization list
         /// and their components, as nobody is authorized by them any more, and what it says about
         /// its EVSEs and their connectors: how they stand is for its owner to say then.
         /// </remarks>
@@ -159,10 +159,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 var isThere = GetComponentConfigs(nameof(TxCtrlr)).Contains(Transactions.Settings);
 
                 if (value is not null && isThere)
+                {
                     RemoveComponent(nameof(TxCtrlr));
+                    RemoveComponent(nameof(AlignedDataCtrlr));
+                }
 
                 else if (value is null && !isThere)
+                {
                     AddComponent(Transactions.Settings);
+                    AddComponent(Transactions.AlignedSettings);
+                }
 
                 if (value is not null)
                 {
@@ -538,6 +544,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 foreach (var connector in evse.Connectors.OrderBy(connector => connector.Id))
                     await SendStatus(evse, connector, StatusOf(evse, connector));
 
+            await TellOfMonitors();
+
         }
 
         /// <summary>
@@ -813,7 +821,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.Authorization  = new ChargingStationAuthorization(this);
             this.Infrastructure = new ChargingInfrastructure      (this);
 
+            this.MonitoringSettings = new MonitoringCtrlr(
+                                          new MonitoringCtrlr.ItemsPerMessageClass { SetVariableMonitoring = 100,   ClearVariableMonitoring = 100   },
+                                          new MonitoringCtrlr.BytesPerMessageClass { SetVariableMonitoring = 65535, ClearVariableMonitoring = 65535 },
+                                          Enabled:                 true,
+                                          Available:               true,
+                                          OfflineQueuingSeverity:  Severities.Debug.AsNumber(),
+                                          Monitors:                () => VariableMonitors
+                                      );
+
             AddComponent(Transactions.Settings);
+            AddComponent(Transactions.AlignedSettings);
+            AddComponent(MonitoringSettings);
             Authorization. AddComponents();
             Infrastructure.AddComponents();
 
@@ -2614,59 +2633,31 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                               request,
                                               ct) => {
 
-                    var command   = new String[] {
+                DebugX.Log($"Charging station '{Id}': Incoming CustomerInformation request ({request.CustomerInformationRequestId})!");
 
-                                        request.Report
-                                            ? "report"
-                                            : "",
+                var (status, statusInfo, then) = AnswerTo(request);
 
-                                        request.Clear
-                                            ? "clear"
-                                            : "",
+                if (then is not null)
+                    AfterTheResponse(request, then);
 
-                                    }.Where(text => text.IsNotNullOrEmpty()).
-                                      AggregateWith(" and ");
-
-                    var customer  = request.IdToken is not null
-                                       ? $"IdToken: {request.IdToken.Value}"
-                                       : request.CustomerCertificate is not null
-                                             ? $"certificate s/n: {request.CustomerCertificate.SerialNumber}"
-                                             : request.CustomerIdentifier.HasValue
-                                                   ? $"customer identifier: {request.CustomerIdentifier.Value}"
-                                                   : "-";
-
-
-                    DebugX.Log($"Charging station '{Id}': Incoming CustomerInformation request ({request.CustomerInformationRequestId}) to {command} for customer '{customer}'!");
-
-                    // CustomerInformationRequestId
-                    // Report
-                    // Clear
-                    // CustomerIdentifier
-                    // IdToken
-                    // CustomerCertificate
-
-                    _ = Task.Run(async () => {
-
-                        await this.NotifyCustomerInformation(
-                                  NotifyCustomerInformationRequestId:   request.CustomerInformationRequestId,
-                                  Data:                                 customer,
-                                  SequenceNumber:                       1,
-                                  GeneratedAt:                          Now,
-                                  ToBeContinued:                        false,
-                                  CustomData:                           null
-                              );
-
-                    },
-                    CancellationToken.None);
-
-                    return Task.FromResult(
-                               new CustomerInformationResponse(
-                                   request,
-                                   CustomerInformationStatus.Accepted
-                               )
-                           );
+                return Task.FromResult(
+                           new CustomerInformationResponse(
+                               request,
+                               status,
+                               statusInfo
+                           )
+                       );
 
             };
+
+            OCPP.OUT.OnCustomerInformationResponseSent += (timestamp,
+                                                           sender,
+                                                           connection,
+                                                           request,
+                                                           response,
+                                                           runtime,
+                                                           sentMessageResult,
+                                                           ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2776,13 +2767,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetMonitoringBase request ({request.MonitoringBase}).");
 
-                VariableMonitors.SetBase(request.MonitoringBase);
+                // N03.FR.02
+                var isSupported = VariableMonitors.SetBase(request.MonitoringBase);
+
+                Memory?.Save();
 
                 return Task.FromResult(
                            new SetMonitoringBaseResponse(
                                Request:      request,
-                               Status:       GenericDeviceModelStatus.Accepted,
-                               StatusInfo:   null,
+                               Status:       isSupported
+                                                 ? GenericDeviceModelStatus.Accepted
+                                                 : GenericDeviceModelStatus.NotSupported,
+                               StatusInfo:   isSupported
+                                                 ? null
+                                                 : new StatusInfo("InvalidValue", $"There is no monitoring base '{request.MonitoringBase}'."),
                                CustomData:   null
                            )
                        );
@@ -2852,13 +2850,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetMonitoringLevel request ({request.Severity}).");
 
-                VariableMonitors.SetLevel(request.Severity);
+                // N05.FR.02
+                var isInRange = request.Severity != Severities.Unknown;
+
+                if (isInRange)
+                {
+                    VariableMonitors.SetLevel(request.Severity);
+                    Memory?.Save();
+                }
 
                 return Task.FromResult(
                            new SetMonitoringLevelResponse(
                                Request:      request,
-                               Status:       GenericStatus.Accepted,
-                               StatusInfo:   null,
+                               Status:       isInRange
+                                                 ? GenericStatus.Accepted
+                                                 : GenericStatus.Rejected,
+                               StatusInfo:   isInRange
+                                                 ? null
+                                                 : new StatusInfo("ValueOutOfRange", "A severity is between 0 and 9."),
                                CustomData:   null
                            )
                        );
@@ -2877,15 +2886,36 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming SetVariableMonitoring request ({request.MonitoringData.Count()} monitor(s)).");
 
+                var results = VariableMonitors.Set(
+                                  request,
+                                  (name, evse) => GetComponentConfigs(name, evse),
+                                  OCPP.SignaturePolicy,
+                                  Now
+                              );
+
+                Memory?.Save();
+
+                // A threshold may be exceeded already, and a periodic monitor needs its clock.
+                AfterTheResponse(request, TellOfMonitors);
+
                 return Task.FromResult(
                            new SetVariableMonitoringResponse(
                                Request:                request,
-                               SetMonitoringResults:   VariableMonitors.Set(request, (name, evse) => GetComponentConfigs(name, evse), OCPP.SignaturePolicy),
+                               SetMonitoringResults:   results,
                                CustomData:             null
                            )
                        );
 
             };
+
+            OCPP.OUT.OnSetVariableMonitoringResponseSent += (timestamp,
+                                                             sender,
+                                                             connection,
+                                                             request,
+                                                             response,
+                                                             runtime,
+                                                             sentMessageResult,
+                                                             ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2899,10 +2929,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming ClearVariableMonitoring request (VariableMonitoringIds: {request.VariableMonitoringIds.AggregateWith(", ")})");
 
+                var results = VariableMonitors.Clear(request.VariableMonitoringIds);
+
+                Memory?.Save();
+
                 return Task.FromResult(
                            new ClearVariableMonitoringResponse(
                                Request:                  request,
-                               ClearMonitoringResults:   VariableMonitors.Clear(request.VariableMonitoringIds),
+                               ClearMonitoringResults:   results,
                                CustomData:               null
                            )
                        );
@@ -3045,6 +3079,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 Memory?.Note(request, results);
 
+                foreach (var (data, result) in request.VariableData.Zip(results))
+                    if (result.AttributeStatus == SetVariableStatus.Accepted ||
+                        result.AttributeStatus == SetVariableStatus.RebootRequired)
+                    {
+                        VariableMonitors.Written(data.Component, data.Variable);
+                    }
+
+                Transactions.WaitForTheClock();
+
+                AfterTheResponse(request, TellOfMonitors);
+
                 return new SetVariablesResponse(
                            Request:             request,
                            SetVariableResults:  results,
@@ -3052,6 +3097,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        );
 
             };
+
+            OCPP.OUT.OnSetVariablesResponseSent += (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    response,
+                                                    runtime,
+                                                    sentMessageResult,
+                                                    ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 

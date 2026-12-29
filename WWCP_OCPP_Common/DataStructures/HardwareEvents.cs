@@ -85,6 +85,11 @@ namespace cloud.charging.open.protocols.OCPP
         MeterChanged,
 
         /// <summary>
+        /// The EVSE provides another power.
+        /// </summary>
+        PowerChanged,
+
+        /// <summary>
         /// A connector became faulty.
         /// </summary>
         FaultOccurred,

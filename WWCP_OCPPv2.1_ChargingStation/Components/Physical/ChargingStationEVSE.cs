@@ -195,6 +195,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public WattHour?          MeterReading             { get; internal set; }
 
         /// <summary>
+        /// The power it provides now, where the simulator was told.
+        /// </summary>
+        public Watt?              Power                    { get; internal set; }
+
+        /// <summary>
         /// Who was presented here and accepted by the CSMS, and has not left since.
         /// </summary>
         public IdToken?           AuthorizedIdToken        { get; internal set; }

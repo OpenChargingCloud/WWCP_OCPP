@@ -123,6 +123,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// <param name="Supported">The measurands that can be measured, or null for all there are.</param>
         public AlignedDataCtrlr(IEnumerable<Measurand>  Measurands,
                                 TimeSpan                Interval,
                                 IEnumerable<Measurand>  TxEndedMeasurands,
@@ -134,7 +135,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                 Boolean?                SignReadings     = null,
 
                                 String?                 Instance         = null,
-                                CustomData?             CustomData       = null)
+                                CustomData?             CustomData       = null,
+                                IEnumerable<Measurand>? Supported        = null)
 
             : base(nameof(AlignedDataCtrlr),
                    Instance,
@@ -142,6 +144,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                    CustomData)
 
         {
+
+            var supported           = Supported?.Distinct().ToArray() ?? [.. Measurand.Values];
 
             this.Measurands         = Measurands.       Distinct();
             this.Interval           = Interval;
@@ -165,13 +169,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.Measurands.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetMeasurands(newValue, supported, value => this.Measurands = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.MemberList,
-                                          ValuesList:  Measurand.Values.Select(measurand => measurand.ToString()),
+                                          ValuesList:  supported.Select(measurand => measurand.ToString()),
                                           MaxLimit:    999 // Defined by the implementer!
                                       ),
 
@@ -192,6 +198,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "Interval",
                     Instance:         null,
                     ValueGetter:      () => ((UInt32) Math.Round(this.Interval.TotalSeconds)).ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetSeconds(newValue, 0, value => this.Interval = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -230,13 +238,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxEndedMeasurands.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetMeasurands(newValue, supported, value => this.TxEndedMeasurands = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.MemberList,
-                                          ValuesList:  Measurand.Values.Select(measurand => measurand.ToString()),
+                                          ValuesList:  supported.Select(measurand => measurand.ToString()),
                                           MaxLimit:    999 // Defined by the implementer!
                                       ),
 
@@ -258,6 +268,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     Name:             "TxEndedInterval",
                     Instance:         null,
                     ValueGetter:      () => ((UInt32) Math.Round(this.TxEndedInterval.TotalSeconds)).ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetSeconds(newValue, 0, value => this.TxEndedInterval = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -327,6 +339,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetBoolean(newValue, value => this.Enabled = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -354,6 +368,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetBoolean(newValue, value => this.SendDuringIdle = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -386,6 +402,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetBoolean(newValue, value => this.SignReadings = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

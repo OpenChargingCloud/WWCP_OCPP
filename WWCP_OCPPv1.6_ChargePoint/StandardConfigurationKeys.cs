@@ -87,7 +87,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 // 9.1. Core profile
                 ReadWrite(ConfigurationKey.Keys.AuthorizationCacheEnabled,          "false",  YesOrNo),
                 ReadWrite(ConfigurationKey.Keys.AuthorizeRemoteTxRequests,          "false",  YesOrNo),
-                ReadWrite(ConfigurationKey.Keys.ClockAlignedDataInterval,           "0",      Number()),
+                ReadWrite(ConfigurationKey.Keys.ClockAlignedDataInterval,           "0",      Number()) with { Changed = _ => chargePoint.Transactions.WaitForTheClock() },
                 ReadWrite(ConfigurationKey.Keys.ConnectionTimeOut,                  "60",     Number()),
                 new (     ConfigurationKey.Keys.ConnectorPhaseRotation,
                           AccessRights.ReadWrite,

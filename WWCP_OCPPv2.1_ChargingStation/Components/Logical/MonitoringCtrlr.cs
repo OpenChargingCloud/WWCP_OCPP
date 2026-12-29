@@ -33,6 +33,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
     public class MonitoringCtrlr : ALogicalComponentConfig
     {
 
+        #region Data
+
+        /// <summary>
+        /// The monitors this is about: they know what the CSMS said last.
+        /// </summary>
+        private readonly Func<VariableMonitors>? monitors;
+
+        #endregion
+
         #region Properties
 
         #region BytesPerMessage
@@ -101,12 +110,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// Currently used MonitoringBase. (readonly)
         /// </summary>
-        public MonitoringBase?  MonitoringBase            { get; }
+        public MonitoringBase?  MonitoringBase
+            => monitors?.Invoke().Base ?? field;
 
         /// <summary>
         /// Currently use MonitoringLevel (readonly)
         /// </summary>
-        public Int32?           MonitoringLevel           { get; }
+        public Int32?           MonitoringLevel
+            => monitors?.Invoke().Level.AsNumber() ?? field;
 
         /// <summary>
         /// When set and the charging station is offline, the charging station shall queue any notifyEventRequest messages triggered by a monitor with a severity number equal to or lower than the severity configured here.
@@ -133,6 +144,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// <param name="Monitors">The monitors of the charging station: their base and level are what the CSMS said last, and go before the ones given here.</param>
         public MonitoringCtrlr(ItemsPerMessageClass  ItemsPerMessage,
                                BytesPerMessageClass  BytesPerMessage,
 
@@ -143,7 +155,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                Byte?                 OfflineQueuingSeverity   = null, //ToDo: Refactor me!
 
                                String?               Instance                 = null,
-                               CustomData?           CustomData               = null)
+                               CustomData?           CustomData               = null,
+                               Func<VariableMonitors>?  Monitors              = null)
 
             : base(nameof(MonitoringCtrlr),
                    Instance,
@@ -160,6 +173,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.MonitoringBase          = MonitoringBase;
             this.MonitoringLevel         = MonitoringLevel;
             this.OfflineQueuingSeverity  = OfflineQueuingSeverity;
+            this.monitors                = Monitors;
 
 
             #region Enabled
@@ -173,6 +187,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       ? "true"
                                                       : "false"
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetBoolean(newValue, value => this.Enabled = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -325,7 +341,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.OptionList
+                                          DataType:    DataTypes.OptionList,
+                                          ValuesList:  [ "All", "FactoryDefault", "HardWiredOnly" ]
                                       ),
 
                     Description:      I18NString.Create("Currently used MonitoringBase.")
@@ -365,6 +382,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                     Name:             "OfflineQueuingSeverity",
                     ValueGetter:      () => this.OfflineQueuingSeverity?.ToString(),
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetInteger(newValue, 0, 9, value => this.OfflineQueuingSeverity = (Byte) value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

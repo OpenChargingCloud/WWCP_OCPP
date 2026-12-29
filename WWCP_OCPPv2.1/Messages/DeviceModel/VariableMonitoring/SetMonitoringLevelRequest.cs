@@ -64,6 +64,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         [Mandatory]
         public Severities     Severity    { get; }
 
+        /// <summary>
+        /// The number of this severity as it was received: where there is no such severity, it is
+        /// for the charging station to refuse it (N05.FR.02).
+        /// </summary>
+        public Int64          Number      { get; private init; }
+
         #endregion
 
         #region Constructor(s)
@@ -120,6 +126,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         {
 
             this.Severity = Severity;
+            this.Number   = Severity.AsNumber();
 
             unchecked
             {
@@ -253,16 +260,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 if (!JSON.ParseMandatory("severity",
                                          "severity",
-                                         out Byte severity,
+                                         out Int64 severity,
                                          out ErrorResponse))
                 {
                     return false;
                 }
 
-                var Severity = SeveritiesExtensions.TryParse(severity);
-
-                if (!Severity.HasValue)
-                    return false;
+                var Severity = severity is >= 0 and <= Byte.MaxValue
+                                   ? SeveritiesExtensions.TryParse((Byte) severity) ?? Severities.Unknown
+                                   : Severities.Unknown;
 
                 #endregion
 
@@ -298,7 +304,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 SetMonitoringLevelRequest = new SetMonitoringLevelRequest(
 
                                                 Destination,
-                                                Severity.Value,
+                                                Severity,
 
                                                 null,
                                                 null,
@@ -312,7 +318,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                                 EventTrackingId,
                                                 NetworkPath
 
-                                            );
+                                            ) {
+                                                Number = severity
+                                            };
 
                 if (CustomSetMonitoringLevelRequestParser is not null)
                     SetMonitoringLevelRequest = CustomSetMonitoringLevelRequestParser(JSON,
@@ -352,7 +360,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                ? new JProperty("@context",     DefaultJSONLDContext.ToString())
                                : null,
 
-                                 new JProperty("severity",     Severity.            AsNumber()),
+                                 new JProperty("severity",     Number),
 
                            Signatures.Any()
                                ? new JProperty("signatures",   new JArray(Signatures.Select(signature => signature.ToJSON(CustomSignatureSerializer,
@@ -412,23 +420,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     return false;
                 }
 
-                // The schema's number 0-9.
-                if (!CBOR.ParseMandatoryUInt64("severity",
-                                               "severity",
-                                               out var severityNumber,
-                                               out ErrorResponse))
+                // The schema's number 0-9, and as within JSON any other one is for the charging station to refuse.
+                if (!CBOR.ParseMandatoryInt64("severity",
+                                              "severity",
+                                              out var severityNumber,
+                                              out ErrorResponse))
                 {
                     return false;
                 }
 
-                if (severityNumber > Byte.MaxValue || !SeveritiesExtensions.TryParse((Byte) severityNumber, out var severity))
-                {
-                    ErrorResponse = $"Invalid severity '{severityNumber}'!";
-                    return false;
-                }
-
-                // As the constructor call of JSON has it.
-                Severities? Severity = severity;
+                var Severity = severityNumber is >= 0 and <= Byte.MaxValue
+                                   ? SeveritiesExtensions.TryParse((Byte) severityNumber) ?? Severities.Unknown
+                                   : Severities.Unknown;
 
                 CBOR.ParseOptionalList<Signature>("signatures",
                                                "cryptographic signatures",
@@ -452,7 +455,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 SetMonitoringLevelRequest = new SetMonitoringLevelRequest(
 
                                                 Destination,
-                                                Severity.Value,
+                                                Severity,
 
                                                 null,
                                                 null,
@@ -466,7 +469,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                                 EventTrackingId,
                                                 NetworkPath
 
-                                            );
+                                            ) {
+                                                Number = severityNumber
+                                            };
 
                 if (CustomSetMonitoringLevelRequestParser is not null)
                     SetMonitoringLevelRequest = CustomSetMonitoringLevelRequestParser(CBOR,

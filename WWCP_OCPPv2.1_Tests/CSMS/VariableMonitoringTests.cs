@@ -216,7 +216,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             var results = await Set(
                               Monitor(MonitorType.Delta,          "NobodysController",         null,     "Enabled"),
                               Monitor(MonitorType.Delta,          "NTPClientGroupController",  "legal",  "Nothing"),
-                              Monitor(MonitorType.Periodic,       "NTPClientGroupController",  "legal",  "Enabled", Value: 60),
+                              Monitor(MonitorType.Periodic,       "NTPClientGroupController",  "legal",  "Enabled", Value: 0),
+                              Monitor(MonitorType.TargetDelta,    "NTPClientGroupController",  "legal",  "Enabled"),
                               Monitor(MonitorType.Delta,          "ClockCtrlr",                null,     "DateTime"),
                               Monitor(MonitorType.UpperThreshold, "NTPClientGroupController",  "legal",  "LegalTimeAuthority", Value: 1),
                               Monitor(MonitorType.Delta,          "NTPClientGroupController",  "legal",  "MinServers", Id: VariableMonitoring_Id.Parse(4711)),
@@ -229,9 +230,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                             Is.EqualTo(new[] {
                                 SetMonitoringStatus.UnknownComponent,
                                 SetMonitoringStatus.UnknownVariable,
+                                SetMonitoringStatus.Rejected,
                                 SetMonitoringStatus.UnsupportedMonitorType,
                                 SetMonitoringStatus.Rejected,
-                                SetMonitoringStatus.Rejected,
+                                SetMonitoringStatus.UnsupportedMonitorType,
                                 SetMonitoringStatus.Rejected,
                                 SetMonitoringStatus.Duplicate
                             }));

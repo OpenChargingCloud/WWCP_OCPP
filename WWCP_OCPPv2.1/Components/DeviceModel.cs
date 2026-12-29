@@ -900,8 +900,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             VariableConfig   = null;
             NotFound         = null;
 
-            ComponentConfig  = ComponentConfigs(Component.Name, Component.EVSE).
-                                   FirstOrDefault(componentConfig => ComponentConfigStore.SameInstance(componentConfig.Instance, Component.Instance));
+            // Every connector of an EVSE has its own, and none stands in for another one.
+            var candidates   = ComponentConfigs(Component.Name, Component.EVSE).
+                                   Where(componentConfig => ComponentConfigStore.SameInstance(componentConfig.Instance, Component.Instance)).
+                                   ToArray();
+
+            var connectorId  = Component.EVSE?.ConnectorId;
+
+            ComponentConfig  = candidates.FirstOrDefault(candidate => candidate.EVSE?.ConnectorId == connectorId) ??
+                               candidates.FirstOrDefault(candidate => candidate.EVSE?.ConnectorId is null || connectorId is null);
 
             if (ComponentConfig is null)
             {

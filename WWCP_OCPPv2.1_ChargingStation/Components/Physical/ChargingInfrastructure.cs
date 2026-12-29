@@ -88,12 +88,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      [
                                          Available(),
                                          AvailabilityState(() => StatusOf(station.EVSEs.Select(StatusOf))),
+                                         Problem          (() => station.EVSEs.Any(HasAProblem)),
                                          SupplyPhases     (() => PhasesOf(station)),
                                          Variable("ActiveTransactionId",
                                                   DataTypes.String,
                                                   () => String.Join(",", station.EVSEs.Where (evse => evse.IsCharging && evse.TransactionId.HasValue).
                                                                                        Select(evse => evse.TransactionId!.Value.ToString())),
-                                                  "The transactions under way.")
+                                                  "The transactions under way.",
+                                                  Monitored: true)
                                      ],
                                      "The entire charging station as a logical entity."
                                  );
@@ -145,18 +147,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                               [
                                   Available(),
                                   AvailabilityState(() => StatusOf(EVSE)),
+                                  Problem          (() => HasAProblem(EVSE)),
                                   SupplyPhases     (() => PhasesOf(EVSE)),
 
-                                  // The power of the moment is not metered, only the most there can be (part 2, 2.14.8).
+                                  // The power of the moment is known where the simulator was told, and the most there
+                                  // can be always (part 2, 2.14.8).
                                   new VariableConfig(
                                       Name:             "Power",
+                                      ValueGetter:      () => EVSE.Power?.Value.ToString(CultureInfo.InvariantCulture),
                                       Attributes:       new VariableAttribute(Mutability: MutabilityTypes.ReadOnly),
                                       Characteristics:  new VariableCharacteristics(
                                                             Unit:      UnitsOfMeasure.Watts(),
                                                             DataType:  DataTypes.Decimal,
-                                                            MaxLimit:  MaxPowerOf(EVSE)
+                                                            MaxLimit:  MaxPowerOf(EVSE),
+                                                            SupportsMonitoring:  true
                                                         ),
-                                      Description:      I18NString.Create("The most power this EVSE can provide.")
+                                      Description:      I18NString.Create("The power this EVSE provides, and the most it can provide.")
                                   ),
 
                                   Variable("AllowReset",
@@ -168,12 +174,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                            DataTypes.OptionList,
                                            () => station.Transactions.ChargingStateOf(EVSE).ToString(),
                                            "The charging state of the transaction under way.",
-                                           ChargingStateNames),
+                                           ChargingStateNames,
+                                           Monitored: true),
 
                                   Variable("ActiveTransactionId",
                                            DataTypes.String,
                                            () => EVSE.IsCharging ? EVSE.TransactionId?.ToString() ?? "" : "",
-                                           "The transaction under way, or nothing.")
+                                           "The transaction under way, or nothing.",
+                                           Monitored: true)
                               ],
                               "The Electric Vehicle Supply Equipment, i.e. a part of the charging station that delivers energy to one EV at a time."
                           ));
@@ -186,6 +194,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   [
                                       Available(),
                                       AvailabilityState(() => station.StatusOf(EVSE, connector)),
+                                      Problem          (() => station.StatusOf(EVSE, connector) == ConnectorStatus.Faulted),
                                       SupplyPhases     (() => EVSE.SupplyPhases ?? PhasesOf(connector.ConnectorType)),
                                       Variable("ConnectorType",
                                                DataTypes.String,
@@ -300,7 +309,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         DataTypes.OptionList,
                         () => Status().ToString(),
                         "The current availability state.",
-                        AvailabilityStates);
+                        AvailabilityStates,
+                        Monitored: true);
+
+        private Boolean HasAProblem(ChargingStationEVSE EVSE)
+
+            => EVSE.Connectors.Any(connector => station.StatusOf(EVSE, connector) == ConnectorStatus.Faulted);
+
+        private static VariableConfig Problem(Func<Boolean> HasAProblem)
+
+            => Variable("Problem",
+                        DataTypes.Boolean,
+                        () => HasAProblem() ? "true" : "false",
+                        "Whether there is a fault.",
+                        Monitored: true);
 
         private static VariableConfig SupplyPhases(Func<Byte> Phases)
 
@@ -313,15 +335,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                DataTypes             DataType,
                                                Func<String?>         Value,
                                                String                Description,
-                                               IEnumerable<String>?  ValuesList   = null)
+                                               IEnumerable<String>?  ValuesList   = null,
+                                               Boolean               Monitored    = false)
 
             => new (
                    Name:             Name,
                    ValueGetter:      Value,
                    Attributes:       new VariableAttribute(Mutability: MutabilityTypes.ReadOnly),
                    Characteristics:  new VariableCharacteristics(
-                                         DataType:    DataType,
-                                         ValuesList:  ValuesList
+                                         DataType:            DataType,
+                                         ValuesList:          ValuesList,
+                                         SupportsMonitoring:  Monitored
                                      ),
                    Description:      I18NString.Create(Description)
                );

@@ -5894,7 +5894,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                          CustomerInformationRequestId:   1,
                                          Report:                         true,
                                          Clear:                          false,
-                                         CustomerIdentifier:             CustomerIdentifier.Parse("123"),
+                                         // Only one of idToken, customerCertificate and customerIdentifier may be given (N09.FR.09).
                                          IdToken:                        new IdToken(
                                                                              Value:                 "aabbccdd",
                                                                              Type:                  IdTokenType.ISO14443,
@@ -5905,13 +5905,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                                                                                             CustomData:          null
                                                                                                         )
                                                                                                     ],
-                                                                             CustomData:            null
-                                                                         ),
-                                         CustomerCertificate:            new CertificateHashData(
-                                                                             HashAlgorithm:         HashAlgorithm.SHA256,
-                                                                             IssuerNameHash:        "f2311e9a995dfbd006bfc909e480987dc2d440ae6eaf1746efdadc638a295f65",
-                                                                             IssuerPublicKeyHash:   "99084534bbe5f6ceaffa2e65ff1ad5301c4c359b599d6edd486a475071f715fb",
-                                                                             SerialNumber:          "23",
                                                                              CustomData:            null
                                                                          ),
                                          CustomData:                     null

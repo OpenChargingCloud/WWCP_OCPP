@@ -183,6 +183,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) InTheCache(IdToken) / InTheList(IdToken) / Forget(IdToken)
+
+        /// <summary>
+        /// What the authorization cache knows about an identification token.
+        /// </summary>
+        internal IdTokenInfo? InTheCache(IdToken IdToken)
+
+            => Cache.Entries.FirstOrDefault(entry => entry.IdToken == KeyOf(IdToken)).Info;
+
+        /// <summary>
+        /// What the local authorization list says about an identification token.
+        /// </summary>
+        internal IdTokenInfo? InTheList(IdToken IdToken)
+
+            => LocalList.TryGet(KeyOf(IdToken), out var info)
+                   ? info
+                   : null;
+
+        /// <summary>
+        /// Know nothing about an identification token any more, except for what the list says.
+        /// </summary>
+        internal void Forget(IdToken IdToken)
+            => Cache.Forget(KeyOf(IdToken));
+
+        #endregion
+
         #region (private) TryGetKnown(IdToken, out Info, out IsFromTheList, out IsOutdated)
 
         /// <summary>

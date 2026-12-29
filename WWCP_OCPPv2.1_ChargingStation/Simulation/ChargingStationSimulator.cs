@@ -540,6 +540,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region SetPower(EVSEId, Power)
+
+        /// <inheritdoc/>
+        public Task<Boolean> SetPower(EVSE_Id  EVSEId,
+                                      Watt     Power)
+
+            => Happens(
+                   HardwareEvents.PowerChanged,
+                   EVSEId,
+                   evse => {
+
+                       if (evse.Power == Power)
+                           return false;
+
+                       evse.Power = Power;
+                       return true;
+
+                   }
+               );
+
+        #endregion
+
         #region Faults
 
         /// <inheritdoc/>
@@ -612,7 +634,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                          CancellationToken  CancellationToken)
         {
 
+            station.HardWireMonitors();
+
             HasBooted         = true;
+
+            station.Transactions.WaitForTheClock();
 
             var thisBoot      = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
             var thisAccepted  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -955,6 +981,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             station.NetworkConfigurations.StopReconnecting();
             station.Transactions.         Dispose();
+            station.                      ForgetPeriodicMonitors();
 
         }
 
@@ -1143,6 +1170,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                               );
 
                 }
+
+                await station.TellOfMonitors();
 
             };
 
