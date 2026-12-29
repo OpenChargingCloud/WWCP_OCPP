@@ -88,11 +88,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             this.station        = ChargingStation;
 
-            // The CSMS is asked about everybody, until it wants something else. What happens
-            // while the station is offline would be lost, so nothing begins then.
+            // The CSMS is asked about everybody, until it wants something else. While the station
+            // is offline, whoever it knows may charge: the CSMS hears of it later (C15, E12).
             this.Settings       = new AuthCtrlr(
                                       AuthorizeRemoteStart:          false,
-                                      LocalAuthorizeOffline:         false,
+                                      LocalAuthorizeOffline:         true,
                                       LocalPreAuthorize:             false,
                                       Enabled:                       true,
                                       DisableRemoteAuthorization:    false,
@@ -284,10 +284,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 }
 
-                var response = await station.Authorize(
-                                         IdToken:            IdToken,
-                                         CancellationToken:  CancellationToken
-                                     );
+                // No answer comes over a connection that is gone.
+                using var waiting  = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken, station.Connectivity.WhileConnected);
+
+                var       response = await station.Authorize(
+                                               IdToken:            IdToken,
+                                               CancellationToken:  waiting.Token
+                                           );
 
                 if (response.Result.ResultCode == ResultCode.OK)
                 {
@@ -351,7 +354,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         {
 
             if (HasACache && IdToken.Type != IdTokenType.NoAuthorization)
+            {
                 Cache.Remember(KeyOf(IdToken), IdTokenInfo);
+                station.Memory?.Save();
+            }
 
         }
 
@@ -372,6 +378,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return false;
 
             Cache.Clear();
+            station.Memory?.Save();
 
             return true;
 

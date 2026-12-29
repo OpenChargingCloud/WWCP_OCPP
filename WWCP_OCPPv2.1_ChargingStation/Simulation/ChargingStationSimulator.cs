@@ -52,6 +52,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          CancellationTokenSource?  booting;
         private          TaskCompletionSource?     accepted;
         private          DateTimeOffset            nextBootNotification;
+        private          TaskCompletionSource      connectedAgain     = new (TaskCreationOptions.RunContinuationsAsynchronously);
         private          Int32                     resetOnceIdle;
         private readonly ConcurrentDictionary<EVSE_Id, Boolean>  evsesToReset  = [];
 
@@ -94,6 +95,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return booting is not null;
             }
         }
+
+        /// <summary>
+        /// Whether the charging station was ever booted here. From then on it also sees to its
+        /// connection itself, and tells what happened while it had none.
+        /// </summary>
+        public Boolean                         HasBooted            { get; private set; }
 
         #endregion
 
@@ -583,11 +590,29 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <inheritdoc/>
         /// <remarks>
         /// What is plugged in, reserved, out of order or faulty stays so (B11.FR.02, B11.FR.05).
-        /// Who was authorized is forgotten, unless a transaction is under way: that goes on.
+        /// Who was authorized is forgotten, unless a transaction is under way. After a loss of power
+        /// or a crash this goes on only where it may be resumed (E17).
         /// </remarks>
-        public async Task<Boolean> Boot(BootReason         Reason,
-                                        CancellationToken  CancellationToken   = default)
+        public Task<Boolean> Boot(BootReason         Reason,
+                                  CancellationToken  CancellationToken   = default)
+
+            => Boot(Reason, OnlyRegister: false, CancellationToken);
+
+
+        /// <summary>
+        /// The station did not boot, but found another CSMS than the one that had accepted it (B10.FR.10).
+        /// </summary>
+        internal Task<Boolean> RegisterAnew()
+
+            => Boot(BootReason.Unknown, OnlyRegister: true, CancellationToken.None);
+
+
+        private async Task<Boolean> Boot(BootReason         Reason,
+                                         Boolean            OnlyRegister,
+                                         CancellationToken  CancellationToken)
         {
+
+            HasBooted         = true;
 
             var thisBoot      = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
             var thisAccepted  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -604,32 +629,59 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 station.ForgetRegistration();
 
-                station.Transactions.ForgetAuthorizations();
+                if (!OnlyRegister)
+                {
 
-                if (ConnectAnew is not null)
-                    await ConnectAnew(thisBoot.Token);
+                    station.Transactions.InterruptedBy(Reason);
+                    station.Transactions.ForgetAuthorizations();
 
-                else if (station.NetworkConfigurations.IsToConnectAnew)
-                    await station.NetworkConfigurations.Connect(thisBoot.Token);
+                    if (ConnectAnew is not null)
+                        await ConnectAnew(thisBoot.Token);
+
+                    else if (station.NetworkConfigurations.IsToConnectAnew)
+                        await station.NetworkConfigurations.Connect(thisBoot.Token);
+
+                }
 
                 while (!thisAccepted.Task.IsCompleted)
                 {
 
                     // The answer may name another time, and comes in through Registered(...).
-                    nextBootNotification = station.Now + BootRetryInterval;
+                    Task? connected;
 
-                    await station.SendBootNotification(
-                              BootReason:         Reason,
-                              CancellationToken:  thisBoot.Token
-                          );
+                    lock (bootLock)
+                    {
+                        nextBootNotification  = station.Now + BootRetryInterval;
+                        connectedAgain        = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        connected             = connectedAgain.Task;
+                    }
+
+                    // No answer comes over a connection that is gone.
+                    using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(thisBoot.Token, station.Connectivity.WhileConnected))
+                    {
+
+                        var response = await station.SendBootNotification(
+                                                 BootReason:         Reason,
+                                                 CancellationToken:  waiting.Token
+                                             );
+
+                        // What the CSMS said holds, whatever becomes of the connection.
+                        if (response.Result.ResultCode == ResultCode.OK)
+                            connected = null;
+
+                    }
+
+                    thisBoot.Token.ThrowIfCancellationRequested();
 
                     // A BootNotification the CSMS triggered may be accepted before it is time
                     // for the next one, or put it off.
                     while (!thisAccepted.Task.IsCompleted &&
+                            connected?.           IsCompleted != true &&
                            nextBootNotification - station.Now is TimeSpan wait && wait > TimeSpan.Zero)
                     {
                         await Task.WhenAny(
                                   thisAccepted.Task,
+                                  connected ?? thisAccepted.Task,
                                   Task.Delay(wait, station.Clock, thisBoot.Token)
                               );
                         thisBoot.Token.ThrowIfCancellationRequested();
@@ -658,6 +710,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
+            station.Connectivity.IsUpToDate();
+
             // Every connector is told, whether it changed or not (B01.FR.05) - but not once the
             // station boots again, as nothing may come before its next BootNotification.
             foreach (var evse in station.EVSEs)
@@ -673,12 +727,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (IsBooting)
                 return false;
 
-            await station.SendSecurityEventNotification(
-                      Type:       Reason == BootReason.PowerUp
-                                      ? SecurityEventType.StartupOfTheDevice
-                                      : SecurityEventType.ResetOrReboot,
-                      Timestamp:  station.Now
-                  );
+            if (!OnlyRegister)
+                await station.QueueSecurityEventAsync(
+                          Type:       Reason == BootReason.PowerUp
+                                          ? SecurityEventType.StartupOfTheDevice
+                                          : SecurityEventType.ResetOrReboot,
+                          Timestamp:  station.Now
+                      );
+
+            // What could not be told before.
+            else
+                await station.FlushOfflineQueueAsync();
 
             // What waited for the CSMS to accept the station, and what a reset interrupted.
             await station.Transactions.SendAll();
@@ -712,6 +771,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
+        }
+
+        #endregion
+
+        #region (internal) ConnectedAgain()
+
+        /// <summary>
+        /// The station is online again: a BootNotification nobody answered does not wait any longer.
+        /// </summary>
+        internal void ConnectedAgain()
+        {
+            lock (bootLock)
+                connectedAgain.TrySetResult();
         }
 
         #endregion
@@ -873,7 +945,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region Dispose()
 
         /// <summary>
-        /// Stop booting, and what waits for the hardware.
+        /// Stop booting, connecting anew, and what waits for the hardware.
         /// </summary>
         public void Dispose()
         {
@@ -881,7 +953,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             lock (bootLock)
                 booting?.Cancel();
 
-            station.Transactions.Dispose();
+            station.NetworkConfigurations.StopReconnecting();
+            station.Transactions.         Dispose();
 
         }
 
@@ -1061,12 +1134,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 {
 
                     foreach (var (connector, status) in changed)
-                        await station.SendStatusNotification(
-                                  EVSEId:        evse.Id,
-                                  ConnectorId:   connector.Id,
-                                  Timestamp:     station.Now,
-                                  Status:        status
-                              );
+                        await station.SendStatus(evse, connector, status);
 
                     if (removed is not null)
                         await station.SendReservationStatusUpdate(

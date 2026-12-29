@@ -66,7 +66,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (protected override) WasConnectedToItsCSMS(Connection)
+        #region (protected override) ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
+
+        /// <inheritdoc/>
+        protected override void ConnectsToItsCSMS(WWCP.WebSockets.IWWCPWebSocketClient  Client,
+                                                  Boolean                               IsConnected)
+            => Connectivity.Watch(Client, IsConnected);
 
         /// <inheritdoc/>
         protected override void WasConnectedToItsCSMS(ConnectionToACSMS Connection)

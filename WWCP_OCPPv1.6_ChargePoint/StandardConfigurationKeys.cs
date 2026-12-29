@@ -101,7 +101,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                           Number(1),
                           seconds => chargePoint.SetHeartbeatInterval(TimeSpan.FromSeconds(Int64.Parse(seconds, CultureInfo.InvariantCulture))),
                           IsAlwaysThere: true),
-                ReadWrite(ConfigurationKey.Keys.LocalAuthorizeOffline,              "false",  YesOrNo),
+                ReadWrite(ConfigurationKey.Keys.LocalAuthorizeOffline,              "true",  YesOrNo),
                 ReadWrite(ConfigurationKey.Keys.LocalPreAuthorize,                  "false",  YesOrNo),
                 ReadWrite(ConfigurationKey.Keys.MaxEnergyOnInvalidId,               "0",      Number()),
                 ReadWrite(ConfigurationKey.Keys.MeterValuesAlignedData,             "",       Measured),

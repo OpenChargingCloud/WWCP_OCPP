@@ -899,6 +899,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (!ComesFromItsCSMS(connection))
                     return Task.CompletedTask;
 
+                // No answer, or an error, says "Rejected" here as well, but the CSMS did not:
+                // whatever it said before still holds.
+                if (response.Result.ResultCode != ResultCode.OK)
+                {
+
+                    if (LastRegistrationStatus != RegistrationStatus.Accepted)
+                    {
+                        this.DisableSendHeartbeats  = true;
+                        this.SendHeartbeatsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                    }
+
+                    return Task.CompletedTask;
+
+                }
+
                 this.LastRegistrationStatus     = response.Status;
 
                 if (response.Status == RegistrationStatus.Accepted)
@@ -1085,14 +1100,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                     );
 
-                return (response, WWCPWebSocketClients.Except(before).LastOrDefault());
+                var client    = WWCPWebSocketClients.Except(before).LastOrDefault();
+
+                if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS && client is not null)
+                    ConnectsToItsCSMS(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+
+                return (response, client);
 
             }
 
             var (httpResponse, client) = await Connect(RemoteURL, HTTPAuthentication, hasACertificate, [], CancellationToken);
 
             // Another back end is another matter.
-            if (NextHopNetworkingNodeId == NetworkingNode_Id.CSMS &&
+            if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS &&
                 httpResponse.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
             {
 
@@ -1118,7 +1138,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private static) Trusting(Policy, Roots) / (protected virtual) WasConnectedToItsCSMS(Connection)
+        #region (private static) Trusting(Policy, Roots) / (protected virtual) ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
 
         /// <summary>
         /// The given policy, which trusts these root certificates as well.
@@ -1140,6 +1160,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             return policy;
 
         }
+
+        /// <summary>
+        /// The station has a client that connects to its CSMS.
+        /// </summary>
+        /// <param name="Client">The client.</param>
+        /// <param name="IsConnected">Whether it is connected already. Otherwise it may still try by itself.</param>
+        protected virtual void ConnectsToItsCSMS(IWWCPWebSocketClient  Client,
+                                                 Boolean               IsConnected)
+        { }
 
         /// <summary>
         /// The station was connected to its CSMS.
@@ -1510,6 +1539,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             reservations[Request.Id] = reservation;
 
             Project(reservation.EVSEId);
+            ReservationsChanged();
 
             return ReservationStatus.Accepted;
 
@@ -1525,6 +1555,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return false;
 
             Project(gone.EVSEId);
+            ReservationsChanged();
 
             return true;
 
@@ -1548,6 +1579,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             reservations[Reservation.Id] = Reservation;
 
             Project(Reservation.EVSEId);
+            ReservationsChanged();
 
         }
 
@@ -1584,6 +1616,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             evse.ReservationId  = reservation?.Id;
 
         }
+
+        /// <summary>
+        /// There is another reservation, or one of them is gone.
+        /// </summary>
+        protected virtual void ReservationsChanged()
+        { }
 
         #endregion
 

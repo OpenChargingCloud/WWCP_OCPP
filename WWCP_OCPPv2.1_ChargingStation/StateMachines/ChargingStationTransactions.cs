@@ -20,11 +20,14 @@
 
 using System.Collections.Concurrent;
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
 
@@ -40,8 +43,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// A node whose simulator nobody uses, and whose owner starts its transactions itself, has
     /// none of its own.
     ///
-    /// A TransactionEvent the CSMS did not answer is not sent again: what happens while the
-    /// station is offline is another matter (E04, E12, E13).
+    /// A TransactionEvent is kept until the CSMS has taken it. While the station is offline it
+    /// waits (E04, E12), and one the CSMS does not process is sent again, a few times (E13).
+    /// The events of an EVSE are sent in their order, and those of another one do not wait for them.
     /// </remarks>
     public sealed class ChargingStationTransactions : IDisposable
     {
@@ -54,10 +58,34 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             public ChargingStationEVSE               EVSE             { get; } = EVSE;
             public TransactionStateMachine           Machine          { get; } = Machine;
-            public ConcurrentQueue<TransactionStep>  ToBeSent         { get; } = [];
             public SemaphoreSlim                     Sending          { get; } = new (1, 1);
             public ITimer?                           EVConnection     { get; set; }
             public ITimer?                           MeterValues      { get; set; }
+
+            /// <summary>
+            /// Set as long as nothing is sent about this EVSE, as the last attempt failed.
+            /// </summary>
+            public ITimer?                           PutOff           { get; set; }
+
+            /// <summary>
+            /// The message that is on its way to the CSMS.
+            /// </summary>
+            public String?                           InFlight         { get; set; }
+
+            /// <summary>
+            /// What to remember about the transaction that is under way, see <see cref="ChargingStationMemory"/>.
+            /// </summary>
+            public JObject?                          UnderWay         { get; set; }
+
+            /// <summary>
+            /// The message the CSMS did not process, and how often.
+            /// </summary>
+            public (String Id, Int32 Times)          Failed           { get; set; }
+
+            /// <summary>
+            /// The end of a transaction that has been acted on, whether the CSMS knows of it or not.
+            /// </summary>
+            public String?                           Ended            { get; set; }
 
             /// <summary>
             /// The connector of the transaction. It stays known when the cable is gone.
@@ -81,8 +109,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #region Data
 
+        /// <summary>
+        /// How many TransactionEvents are kept at most.
+        /// </summary>
+        internal const   Int32                                    MaxMessages  = 10_000;
+
         private readonly TestChargingStationNode                  station;
         private readonly ConcurrentDictionary<EVSE_Id, AtAnEVSE>  evses        = [];
+
+        /// <summary>
+        /// What happened while the station was online, and as far as anybody knows still can be
+        /// told as such. Everything else in the queue is marked as offline.
+        /// </summary>
+        private readonly ConcurrentDictionary<String, Boolean>    whileOnline  = [];
+
         private          Int64                                    nextEventId;
         private          Boolean                                  isDisposed;
 
@@ -93,7 +133,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// When transactions start and end: the TxCtrlr of the station.
         /// </summary>
-        public TxCtrlr  Settings    { get; }
+        public TxCtrlr       Settings    { get; }
+
+        /// <summary>
+        /// The TransactionEvents the CSMS has not taken yet: in memory, unless a queue kept in a
+        /// file is given.
+        /// </summary>
+        public MessageQueue  Queue       { get; set; }
 
         /// <summary>
         /// Whether transactions go on after a reset, where the CSMS wants them to.
@@ -109,6 +155,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         {
 
             this.station   = ChargingStation;
+
+            this.Queue     = new MessageQueue(
+                                 MaxMessages:  MaxMessages,
+                                 Clock:        ChargingStation.Clock
+                             );
 
             // Whichever comes first starts a transaction, and whichever ends first ends it.
             this.Settings  = new TxCtrlr(
@@ -154,11 +205,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Whether there is something the CSMS has not been told yet, about the given
-        /// transaction or about any (E14.FR.04 - E14.FR.08).
+        /// transaction or about any (E14.FR.04 - E14.FR.08). What is on its way to it for the
+        /// first time, is not waiting.
         /// </summary>
         public Boolean MessagesInQueue(Transaction_Id? TransactionId = null)
+        {
 
-            => evses.Values.Any(at => at.ToBeSent.Any(step => TransactionId is null || step.TransactionId == TransactionId));
+            var onItsWay = evses.Values.
+                               Where  (at => at.InFlight is not null && at.Failed.Id != at.InFlight).
+                               Select (at => at.InFlight!).
+                               ToHashSet();
+
+            return Queue.Pending.Any(message => !onItsWay.Contains(message.Id) &&
+                                                 (TransactionId is null ||
+                                                  message.Payload["transactionInfo"]?["transactionId"]?.Value<String>() == TransactionId.ToString()));
+
+        }
 
         #endregion
 
@@ -412,6 +474,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) InterruptedBy(Reason)
+
+        /// <summary>
+        /// The station boots, and nobody had asked for it. Its transactions go on where an
+        /// interruption may be survived, and have ended otherwise. It is told later, as the CSMS has
+        /// not accepted the station yet (E17).
+        /// </summary>
+        internal void InterruptedBy(BootReason Reason)
+        {
+
+            StopTransactionReason because;
+
+            // E17.FR.21, E17.FR.22
+            if (Reason == BootReason.PowerUp)
+                because = StopTransactionReason.PowerLoss;
+
+            else if (Reason == BootReason.Watchdog || Reason == BootReason.ApplicationReset)
+                because = StopTransactionReason.Reboot;
+
+            else
+                return;
+
+            foreach (var evse in station.EVSEs)
+                Do(evse, machine => machine.TransactionId is null
+                                        ? []
+                                        : Settings.ResumptionTimeout > TimeSpan.Zero
+                                              ? [ .. machine.Interrupt(Unexpectedly: true),
+                                                  .. machine.Resume(Settings.AllowEnergyTransferResumption, FactsOf(evse)) ]
+                                              : machine.Abort(TriggerReason.AbnormalCondition, because));
+
+        }
+
+        #endregion
+
         #region (internal) Interrupt(EVSEs, UnlockCables) / Resume(EVSEs)
 
         /// <summary>
@@ -643,40 +739,42 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region (private) SendLockEvent(EVSE, ConnectorId, Problem, Since)
 
         /// <summary>
-        /// Tell the CSMS that a connector could not be locked or unlocked, or can be again (G05.FR.02).
+        /// Tell the CSMS that a connector could not be locked or unlocked, or can be again (G05.FR.02),
+        /// now or once it can be reached.
         /// </summary>
-        private async Task SendLockEvent(ChargingStationEVSE  EVSE,
-                                         Connector_Id         ConnectorId,
-                                         Boolean              Problem,
-                                         DateTimeOffset       Since)
-        {
+        private Task SendLockEvent(ChargingStationEVSE  EVSE,
+                                   Connector_Id         ConnectorId,
+                                   Boolean              Problem,
+                                   DateTimeOffset       Since)
 
-            var response = await station.NotifyEvent(
-                                     GeneratedAt:     station.Now,
-                                     SequenceNumber:  0,
-                                     EventData:       [
-                                                          new EventData(
-                                                              EventId:                Event_Id.Parse((UInt64) Interlocked.Increment(ref nextEventId)),
-                                                              Timestamp:              Since,
-                                                              Trigger:                EventTriggers.Delta,
-                                                              ActualValue:            Problem ? "true" : "false",
-                                                              EventNotificationType:  EventNotificationType.HardWiredNotification,
-                                                              Component:              new Component(
-                                                                                          Name:  nameof(ConnectorPlugRetentionLock),
-                                                                                          EVSE:  new EVSE(EVSE.Id, ConnectorId)
-                                                                                      ),
-                                                              Variable:               new Variable(nameof(ConnectorPlugRetentionLock.Problem))
-                                                          )
-                                                      ]
-                                 );
-
-            if (response.Result.ResultCode != ResultCode.OK)
-                DebugX.Log($"Charging station '{station.Id}': The CSMS does not know about the lock of connector {ConnectorId} of EVSE {EVSE.Id}: {response.Result.Description}");
-
-        }
+            => station.QueueEventsAsync([
+                   new EventData(
+                       EventId:                Event_Id.Parse((UInt64) Interlocked.Increment(ref nextEventId)),
+                       Timestamp:              Since,
+                       Trigger:                EventTriggers.Delta,
+                       ActualValue:            Problem ? "true" : "false",
+                       EventNotificationType:  EventNotificationType.HardWiredNotification,
+                       Component:              new Component(
+                                                   Name:  nameof(ConnectorPlugRetentionLock),
+                                                   EVSE:  new EVSE(EVSE.Id, ConnectorId)
+                                               ),
+                       Variable:               new Variable(nameof(ConnectorPlugRetentionLock.Problem))
+                   )
+               ]);
 
         #endregion
 
+
+        #region (internal) WentOffline()
+
+        /// <summary>
+        /// The station is offline: what the CSMS does not know yet, it will hear of as something
+        /// that is sent later (E12.FR.02).
+        /// </summary>
+        internal void WentOffline()
+            => whileOnline.Clear();
+
+        #endregion
 
         #region (internal) Send(EVSE) / SendAll()
 
@@ -685,7 +783,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// other, and what follows from its answers.
         /// </summary>
         /// <remarks>
-        /// As long as the CSMS has not accepted the station, everything waits (B01.FR.08).
+        /// As long as the CSMS has not accepted the station, everything waits (B01.FR.08), and so
+        /// it does for a while after an attempt that failed.
         /// </remarks>
         internal async Task Send(ChargingStationEVSE EVSE)
         {
@@ -700,11 +799,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 try
                 {
 
-                    if (isDisposed || !station.IsAccepted)
+                    if (isDisposed || at.PutOff is not null || !station.IsAccepted)
                         return;
 
-                    if (at.ToBeSent.TryDequeue(out var step))
-                        await Send(at, step);
+                    if (Queue.Pending.FirstOrDefault(message => IsAbout(message, EVSE)) is QueuedMessage message)
+                    {
+                        if (!await Send(at, message))
+                            return;
+                    }
 
                     else if (at.LockEvents.TryDequeue(out var lockEvent))
                         await SendLockEvent(EVSE, lockEvent.ConnectorId, lockEvent.Problem, lockEvent.Since);
@@ -728,14 +830,64 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Tell the CSMS what it has not been told yet about any EVSE. Once it has accepted the
-        /// station, this includes the transactions that could not start before.
+        /// station, this includes the transactions that could not start before. What was put off,
+        /// is not any longer.
         /// </summary>
         internal async Task SendAll()
         {
             foreach (var evse in station.EVSEs)
             {
+                GoOn(At(evse));
                 Do(evse, machine => []);
                 await Send(evse);
+            }
+        }
+
+        #endregion
+
+        #region (private static) IsAbout(Message, EVSE)
+
+        private static Boolean IsAbout(QueuedMessage        Message,
+                                       ChargingStationEVSE  EVSE)
+
+            => Message.Payload["evse"]?["id"]?.Value<String>() == EVSE.Id.ToString();
+
+        #endregion
+
+        #region (private) PutOff(At, For) / GoOn(At)
+
+        /// <summary>
+        /// Send nothing about this EVSE for a while.
+        /// </summary>
+        private void PutOff(AtAnEVSE  At,
+                            TimeSpan  For)
+        {
+            lock (At)
+            {
+
+                At.PutOff?.Dispose();
+                At.PutOff = null;
+
+                if (!isDisposed)
+                    At.PutOff = station.Clock.CreateTimer(
+                                    _ => {
+                                        GoOn(At);
+                                        _ = Task.Run(() => Send(At.EVSE));
+                                    },
+                                    null,
+                                    For > TimeSpan.Zero ? For : TimeSpan.Zero,
+                                    Timeout.InfiniteTimeSpan
+                                );
+
+            }
+        }
+
+        private static void GoOn(AtAnEVSE At)
+        {
+            lock (At)
+            {
+                At.PutOff?.Dispose();
+                At.PutOff = null;
             }
         }
 
@@ -833,6 +985,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                             Timeout.InfiniteTimeSpan
                                         );
 
+                station.Memory?.Note(EVSE, at.UnderWay);
+
             }
 
         }
@@ -903,7 +1057,163 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     evse.RemoteStartId  = At.Machine.RemoteStartId;
                 }
 
-                At.ToBeSent.Enqueue(step);
+                Keep(At, step);
+
+            }
+
+        }
+
+        #endregion
+
+        #region (private) Keep(At, Step) / MakeRoom()
+
+        /// <summary>
+        /// Keep a TransactionEvent until the CSMS has taken it, with the meter values of this moment.
+        /// </summary>
+        private void Keep(AtAnEVSE         At,
+                          TransactionStep  Step)
+        {
+
+            var isOnline  = station.Connectivity.IsOnline;
+
+            var request   = new TransactionEventRequest(
+
+                                Destination:          SourceRouting.CSMS,
+
+                                EventType:            Step.EventType,
+                                Timestamp:            Step.Timestamp,
+                                TriggerReason:        Step.TriggerReason,
+                                SequenceNumber:       Step.SequenceNumber,
+                                TransactionInfo:      new Transaction(
+                                                          Id:                  Step.TransactionId,
+                                                          ChargingState:       Step.ChargingState,
+                                                          TimeSpentCharging:   Step.TimeSpentCharging,
+                                                          StoppedReason:       Step.StoppedReason,
+                                                          RemoteStartId:       Step.RemoteStartId
+                                                      ),
+
+                                Offline:              !isOnline,
+                                NumberOfPhasesUsed:   3,
+                                CableMaxCurrent:      Ampere.FromA(32),
+                                ReservationId:        Step.ReservationId,
+                                IdToken:              Step.IdToken,
+                                EVSE:                 new EVSE(
+                                                          Id:            At.EVSE.Id,
+                                                          ConnectorId:   At.ConnectorId
+                                                      ),
+                                MeterValues:          MeterValuesOf(At.EVSE, Step)
+
+                            );
+
+            // What comes next has to be known before this is kept: a number that is missing is
+            // better than one that is there twice.
+            if (Step.EventType != TransactionEvents.Ended)
+            {
+
+                At.UnderWay = JSONObject.Create(
+
+                                        new JProperty("id",                  Step.TransactionId.ToString()),
+                                        new JProperty("nextSequenceNumber",  Step.SequenceNumber + 1),
+                                        new JProperty("timestamp",           Step.Timestamp.ToString("o")),
+                                        new JProperty("timeSpentCharging",   Step.TimeSpentCharging.TotalSeconds),
+
+                                  At.ConnectorId.HasValue
+                                      ? new JProperty("connector",           At.ConnectorId.Value.Value)
+                                      : null
+
+                              );
+
+                station.Memory?.Note(At.EVSE, At.UnderWay);
+
+            }
+
+            else
+                At.UnderWay = null;
+
+            MakeRoom();
+
+            var message   = Queue.Enqueue(
+                                "TransactionEvent",
+                                request.ToJSON(),
+                                Step.EventType == TransactionEvents.Updated
+                                    ? QueuedMessageClass.Evidence
+                                    : QueuedMessageClass.Transaction
+                            );
+
+            if (isOnline)
+                whileOnline[message.Id] = true;
+
+        }
+
+
+        /// <summary>
+        /// Where the queue is full, every second of the periodic meter values goes: neither the first
+        /// nor the last ones alone (E12.FR.04, E12.FR.05).
+        /// </summary>
+        private void MakeRoom()
+        {
+
+            var pending = Queue.Pending;
+
+            if (pending.Count < Queue.MaxMessages)
+                return;
+
+            foreach (var message in pending.Where(message => message.Payload["triggerReason"]?.Value<String>() == TriggerReason.MeterValuePeriodic.ToString()).
+                                            Where((_, number) => number % 2 == 0))
+            {
+                Queue.Remove(message);
+                whileOnline.TryRemove(message.Id, out _);
+            }
+
+        }
+
+        #endregion
+
+        #region (internal) WasInterrupted(EVSE, Transaction)
+
+        /// <summary>
+        /// The process ended while there was a transaction, which has ended with it: when something
+        /// was last heard of it, and with what the energy meter said then (E17).
+        /// </summary>
+        /// <param name="EVSE">The EVSE.</param>
+        /// <param name="Transaction">What was remembered about the transaction.</param>
+        internal void WasInterrupted(ChargingStationEVSE  EVSE,
+                                     JObject              Transaction)
+        {
+
+            var at = At(EVSE);
+
+            lock (at)
+            {
+
+                // It had ended already, and only this was not noted down any more.
+                if (Queue.Pending.Any(message => message.Payload["eventType"]?.                       Value<String>() == TransactionEvents.Ended.ToString() &&
+                                                 message.Payload["transactionInfo"]?["transactionId"]?.Value<String>() == Transaction["id"]?.Value<String>()))
+                {
+                    return;
+                }
+
+                at.ConnectorId = Transaction["connector"] is JToken connectorId
+                                     ? Connector_Id.Parse(connectorId.Value<Byte>())
+                                     : null;
+
+                EVSE.StopTimestamp         = ChargingStationMemory.TimeOf(Transaction["timestamp"]);
+                EVSE.MeterStopValue        = EVSE.MeterReading?.Value ?? 0;
+                EVSE.SignedStopMeterValue  = EVSE.MeterStopValue.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+                Keep(at,
+                     new TransactionStep(
+                         EventType:          TransactionEvents.Ended,
+                         TriggerReason:      TriggerReason.AbnormalCondition,
+                         SequenceNumber:     Transaction["nextSequenceNumber"]!.Value<UInt32>(),
+                         TransactionId:      Transaction_Id.Parse(Transaction["id"]!.Value<String>()!),
+                         Timestamp:          ChargingStationMemory.TimeOf(Transaction["timestamp"]),
+                         ChargingState:      at.ConnectorId.HasValue
+                                                 ? ChargingStates.EVConnected
+                                                 : ChargingStates.Idle,
+                         TimeSpentCharging:  TimeSpan.FromSeconds(Transaction["timeSpentCharging"]?.Value<Double>() ?? 0),
+                         StoppedReason:      StopTransactionReason.PowerLoss
+                     ));
 
             }
 
@@ -929,70 +1239,145 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private) Send(At, Step)
+        #region (private) Send(At, Message)
 
-        private async Task Send(AtAnEVSE         At,
-                                TransactionStep  Step)
+        /// <summary>
+        /// Send a TransactionEvent.
+        /// </summary>
+        /// <returns>Whether to go on with the next one now.</returns>
+        private async Task<Boolean> Send(AtAnEVSE       At,
+                                         QueuedMessage  Message)
         {
 
-            var evse      = At.EVSE;
+            var evse         = At.EVSE;
+            var connected    = station.Connectivity.WhileConnected;
 
-            var response  = await station.SendTransactionEvent(
-
-                                      EventType:            Step.EventType,
-                                      Timestamp:            Step.Timestamp,
-                                      TriggerReason:        Step.TriggerReason,
-                                      SequenceNumber:       Step.SequenceNumber,
-                                      TransactionInfo:      new Transaction(
-                                                                Id:                  Step.TransactionId,
-                                                                ChargingState:       Step.ChargingState,
-                                                                TimeSpentCharging:   Step.TimeSpentCharging,
-                                                                StoppedReason:       Step.StoppedReason,
-                                                                RemoteStartId:       Step.RemoteStartId
-                                                            ),
-
-                                      Offline:              false,
-                                      NumberOfPhasesUsed:   3,
-                                      CableMaxCurrent:      Ampere.FromA(32),
-                                      ReservationId:        Step.ReservationId,
-                                      IdToken:              Step.IdToken,
-                                      EVSE:                 new EVSE(
-                                                                Id:            evse.Id,
-                                                                ConnectorId:   At.ConnectorId
-                                                            ),
-                                      MeterValues:          MeterValuesOf(evse, Step)
-
-                                  );
-
-            // C10.FR.05
-            if (response.Result.ResultCode == ResultCode.OK &&
-                Step.IdToken is not null &&
-                response.IdTokenInfo is IdTokenInfo said)
+            if (!TransactionEventRequest.TryParse(
+                     Message.Payload,
+                     station.NextRequestId,
+                     SourceRouting.CSMS,
+                     NetworkPath.Empty,
+                     out var queued,
+                     out var errorResponse
+                 ))
             {
-                station.Authorization.TheCSMSSaid(Step.IdToken, said);
+                DebugX.Log($"Charging station '{station.Id}': A TransactionEvent of the queue cannot be read: {errorResponse}");
+                Done(Message);
+                return true;
             }
 
-            if (response.Result.ResultCode != ResultCode.OK)
-                DebugX.Log($"Charging station '{station.Id}': The {Step.EventType} event {Step.SequenceNumber} of transaction '{Step.TransactionId}' is lost: {response.Result.Description}");
+            CSMS.TransactionEventResponse? response = null;
 
-            // E05.FR.01
-            else if (Step.EventType != TransactionEvents.Ended &&
-                     Step.IdToken is not null                  &&
-                     response.IdTokenInfo is IdTokenInfo idTokenInfo &&
-                     idTokenInfo.Status != AuthorizationStatus.Accepted)
+            At.InFlight      = Message.Id;
+
+            try
             {
-                Do(evse, machine => machine.TransactionId == Step.TransactionId && IsSame(machine.IdToken, Step.IdToken)
-                                        ? machine.IsNotAccepted(evse.MeterReading?.Value ?? 0)
-                                        : []);
+
+                response     = await station.SendTransactionEvent(
+
+                                         EventType:            queued.EventType,
+                                         Timestamp:            queued.Timestamp,
+                                         TriggerReason:        queued.TriggerReason,
+                                         SequenceNumber:       queued.SequenceNumber,
+                                         TransactionInfo:      queued.TransactionInfo,
+
+                                         Offline:              !whileOnline.ContainsKey(Message.Id),
+                                         NumberOfPhasesUsed:   queued.NumberOfPhasesUsed,
+                                         CableMaxCurrent:      queued.CableMaxCurrent,
+                                         ReservationId:        queued.ReservationId,
+                                         IdToken:              queued.IdToken,
+                                         EVSE:                 queued.EVSE,
+                                         MeterValues:          queued.MeterValues,
+
+                                         CancellationToken:    connected
+
+                                     );
+
+            }
+            catch (Exception e)
+            {
+                DebugX.LogException(e, $"{nameof(ChargingStationTransactions)}.{nameof(Send)}");
             }
 
-            // A ChangeAvailability or a Reset may have waited for it.
-            if (Step.EventType == TransactionEvents.Ended)
+            var goOn         = true;
+            var isTaken      = response?.Result.ResultCode == ResultCode.OK;
+
+            if (isTaken)
+                Done(Message);
+
+            // It was never there, or nobody will ever know: another try once there is a connection.
+            else if (response?.Result.ResultCode == ResultCode.UnknownClient || connected.IsCancellationRequested)
             {
+
+                whileOnline.TryRemove(Message.Id, out _);
+
+                // There may be another connection by now.
+                goOn         = station.Connectivity.IsOnline &&
+                               station.Connectivity.WhileConnected != connected;
+
+                if (!goOn)
+                    PutOff(At, station.CommCtrlr.MessageAttemptInterval);
+
+            }
+
+            else
+            {
+
+                At.Failed    = (Message.Id, At.Failed.Id == Message.Id ? At.Failed.Times + 1 : 1);
+
+                // E13.FR.04
+                if (At.Failed.Times >= station.CommCtrlr.MessageAttempts)
+                {
+                    DebugX.Log($"Charging station '{station.Id}': The {queued.EventType} event {queued.SequenceNumber} of transaction '{queued.TransactionInfo.Id}' is given up after {At.Failed.Times} attempts: {response?.Result.ResultCode} {response?.Result.Description}");
+                    Done(Message);
+                }
+
+                // E13.FR.02, E13.FR.03
+                else
+                {
+                    PutOff(At, station.CommCtrlr.MessageAttemptInterval * At.Failed.Times);
+                    goOn     = false;
+                }
+
+            }
+
+            At.InFlight      = null;
+
+            if (isTaken && queued.IdToken is not null && response!.IdTokenInfo is IdTokenInfo idTokenInfo)
+            {
+
+                // C10.FR.05
+                station.Authorization.TheCSMSSaid(queued.IdToken, idTokenInfo);
+
+                // E05.FR.01
+                if (queued.EventType   != TransactionEvents.Ended &&
+                    idTokenInfo.Status != AuthorizationStatus.Accepted)
+                {
+                    Do(evse, machine => machine.TransactionId == queued.TransactionInfo.Id && IsSame(machine.IdToken, queued.IdToken)
+                                            ? machine.IsNotAccepted(evse.MeterReading?.Value ?? 0)
+                                            : []);
+                }
+
+            }
+
+            // A ChangeAvailability or a Reset may have waited for it, and does not wait for a CSMS
+            // that cannot be told.
+            if (queued.EventType == TransactionEvents.Ended && At.Ended != Message.Id)
+            {
+                At.Ended = Message.Id;
                 await station.Availability.TransactionEnded(evse);
                 station.Simulator.TransactionEnded(evse);
             }
 
+            return goOn;
+
+        }
+
+
+        private void Done(QueuedMessage Message)
+        {
+            Queue.Remove(Message);
+            whileOnline.TryRemove(Message.Id, out _);
         }
 
         #endregion
@@ -1091,6 +1476,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 {
                     at.EVConnection?.Dispose();
                     at.MeterValues?. Dispose();
+                    at.PutOff?.      Dispose();
                 }
 
         }

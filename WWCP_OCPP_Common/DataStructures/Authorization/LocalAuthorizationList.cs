@@ -179,6 +179,22 @@ namespace cloud.charging.open.protocols.OCPP
 
         #endregion
 
+        #region Entries
+
+        /// <summary>
+        /// What is in the list.
+        /// </summary>
+        public IReadOnlyList<(String IdToken, TInfo Info)> Entries
+        {
+            get
+            {
+                lock (itsLock)
+                    return [.. entries.Select(entry => (entry.Key, entry.Value))];
+            }
+        }
+
+        #endregion
+
         #region TryGet(IdToken, out Info) / Contains(IdToken)
 
         /// <summary>

@@ -332,12 +332,60 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
-        #region Simulator / Transactions / Availability / Authorization / (internal) IsAccepted
+        #region (internal) Memory / RememberIn(Directory) / (protected override) ReservationsChanged()
+
+        /// <summary>
+        /// What this node still knows when its process starts the next time, or null for nothing.
+        /// </summary>
+        internal ChargingStationMemory?      Memory           { get; private set; }
+
+        /// <summary>
+        /// Know again what was known the last time, and remember from now on what happens: see
+        /// <see cref="ChargingStationMemory"/>. This includes what the CSMS has not been told yet.
+        /// </summary>
+        /// <param name="Directory">Where to keep this. No other node may use it.</param>
+        public async Task RememberIn(String Directory)
+        {
+
+            if (Memory is not null || Connectivity.IsOnline)
+                throw new InvalidOperationException("A charging station remembers what it knew before it connects, and does so once!");
+
+            OfflineQueue        = new MessageQueue(
+                                      Path.Combine(Directory, "events.jsonl"),
+                                      Clock:  Clock
+                                  );
+
+            Transactions.Queue  = new MessageQueue(
+                                      Path.Combine(Directory, "transactions.jsonl"),
+                                      ChargingStationTransactions.MaxMessages,
+                                      Clock:  Clock
+                                  );
+
+            var memory          = new ChargingStationMemory(this, Directory);
+
+            await memory.Restore();
+
+            Memory              = memory;
+
+        }
+
+        /// <inheritdoc/>
+        protected override void ReservationsChanged()
+            => Memory?.Save();
+
+        #endregion
+
+        #region Simulator / Connectivity / Transactions / Availability / Authorization / (internal) IsAccepted
 
         /// <summary>
         /// The hardware of this node: cables, EVs, identification tokens and the power switch.
         /// </summary>
         public ChargingStationSimulator      Simulator        { get; }
+
+        /// <summary>
+        /// Whether this node is online, and what it tells its CSMS once it is again.
+        /// </summary>
+        public ChargingStationConnectivity   Connectivity     { get; }
 
         /// <summary>
         /// The transactions of this node, where its owner does not start them.
@@ -444,7 +492,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (internal) StatusOf(EVSE, Connector) / SendStatusOf(EVSEId)
+        #region (internal) StatusOf(EVSE, Connector) / SendStatusOf(EVSEId) / SendStatus(...) / ForgetToldStatus() / SendUntoldStatus()
+
+        /// <summary>
+        /// The status of its connectors as the CSMS knows them.
+        /// </summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(EVSE_Id, Connector_Id), ConnectorStatus>  toldStatus = [];
+
 
         /// <summary>
         /// The status of a connector. All connectors of an EVSE are reserved where the EVSE
@@ -482,13 +536,52 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             if (evses.TryGetValue(EVSEId, out var evse))
                 foreach (var connector in evse.Connectors.OrderBy(connector => connector.Id))
-                    await this.SendStatusNotification(
-                              EVSEId:        evse.Id,
-                              ConnectorId:   connector.Id,
-                              Timestamp:     Now,
-                              Status:        StatusOf(evse, connector)
-                          );
+                    await SendStatus(evse, connector, StatusOf(evse, connector));
 
+        }
+
+        /// <summary>
+        /// Tell the CSMS the status of a connector.
+        /// </summary>
+        internal async Task SendStatus(ChargingStationEVSE       EVSE,
+                                       ChargingStationConnector  Connector,
+                                       ConnectorStatus           Status)
+        {
+
+            var response = await this.SendStatusNotification(
+                                     EVSEId:              EVSE.Id,
+                                     ConnectorId:         Connector.Id,
+                                     Timestamp:           Now,
+                                     Status:              Status,
+                                     CancellationToken:   Connectivity.WhileConnected
+                                 );
+
+            if (response.Result.ResultCode == ResultCode.OK)
+                toldStatus[(EVSE.Id, Connector.Id)] = Status;
+
+        }
+
+        /// <summary>
+        /// Whatever the CSMS was told about the status of the connectors is no longer relied on.
+        /// </summary>
+        internal void ForgetToldStatus()
+            => toldStatus.Clear();
+
+        /// <summary>
+        /// Tell the CSMS the status of every connector it does not know (B04.FR.01, B04.FR.02).
+        /// </summary>
+        internal async Task SendUntoldStatus()
+        {
+            foreach (var evse in EVSEs.OrderBy(evse => evse.Id))
+                foreach (var connector in evse.Connectors.OrderBy(connector => connector.Id))
+                {
+
+                    var status = StatusOf(evse, connector);
+
+                    if (!toldStatus.TryGetValue((evse.Id, connector.Id), out var told) || told != status)
+                        await SendStatus(evse, connector, status);
+
+                }
         }
 
         #endregion
@@ -714,6 +807,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         {
 
             this.Simulator      = new ChargingStationSimulator    (this);
+            this.Connectivity   = new ChargingStationConnectivity (this);
             this.Transactions   = new ChargingStationTransactions (this);
             this.Availability   = new ChargingStationAvailability (this);
             this.Authorization  = new ChargingStationAuthorization(this);
@@ -2941,15 +3035,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 // policy of this node decides each of them (DeviceModel.SetVariablesAsync).
                 // In its mode "Off", the default, every entry is applied as before.
 
+                var results = await DeviceModel.SetVariablesAsync(
+                                        request,
+                                        (name, evse) => GetComponentConfigs(name, evse),
+                                        OCPP.SignaturePolicy,
+                                        ct,
+                                        NewInstanceOf
+                                    );
+
+                Memory?.Note(request, results);
+
                 return new SetVariablesResponse(
                            Request:             request,
-                           SetVariableResults:  await DeviceModel.SetVariablesAsync(
-                                                          request,
-                                                          (name, evse) => GetComponentConfigs(name, evse),
-                                                          OCPP.SignaturePolicy,
-                                                          ct,
-                                                          NewInstanceOf
-                                                      ),
+                           SetVariableResults:  results,
                            CustomData:          null
                        );
 
@@ -3144,12 +3242,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     var connectorId = request.EVSE?.ConnectorId ?? evse?.Connectors.FirstOrDefault()?.Id;
 
                     return evse is not null && connectorId.HasValue && evse.TryGetConnector(connectorId.Value, out var connector)
-                               ? Accept(() => this.SendStatusNotification(
-                                                  EVSEId:        evse.Id,
-                                                  ConnectorId:   connectorId.Value,
-                                                  Timestamp:     Now,
-                                                  Status:        StatusOf(evse, connector)
-                                              ))
+                               ? Accept(() => SendStatus(evse, connector, StatusOf(evse, connector)))
                                : rejected;
 
                 }
@@ -3448,6 +3541,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 DebugX.Log($"Charging station '{Id}': Incoming SendLocalList request: '{request.UpdateType.AsText()}' version '{request.VersionNumber}'!");
 
                 var (status, statusInfo) = Authorization.UpdateTheLocalList(request);
+
+                Memory?.Save();
 
                 return Task.FromResult(
                            new SendLocalListResponse(

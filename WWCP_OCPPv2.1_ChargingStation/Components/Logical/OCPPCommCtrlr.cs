@@ -562,7 +562,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
-                    ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.QueueAllMessages = value),
+                    // Nobody queues more than the messages that have to be: saying yes would be a lie.
+                    ValueSetter:      (newValue, oldValue) => Boolean.TryParse(newValue, out var all) && all && this.QueueAllMessages != true
+                                                                  ? ValueSetterResponse.Rejected(
+                                                                        this.QueueAllMessages?.ToString().ToLowerInvariant(),
+                                                                        "UnsupportedParam",
+                                                                        "Only messages about transactions and security events are queued!"
+                                                                    )
+                                                                  : SetBoolean(newValue, value => this.QueueAllMessages = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

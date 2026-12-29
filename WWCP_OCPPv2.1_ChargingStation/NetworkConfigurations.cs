@@ -22,6 +22,7 @@ using System.Security.Cryptography.X509Certificates;
 
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
@@ -39,7 +40,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// </summary>
     /// <remarks>
     /// The connection the station was given is the profile of its first configuration slot.
-    /// What to do when a connection is lost while the station runs is not decided here.
+    /// A connection that is lost while the station runs is made anew here only where the station
+    /// was booted by its simulator, and neither its client nor its owner does so.
     /// </remarks>
     public sealed class NetworkConfigurations
     {
@@ -58,6 +60,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          IWWCPWebSocketClient?     itsClient;
         private          NetworkConfigurationValues?  whatWorked;
         private          Boolean                   isKeptHere;
+        private          Boolean                   isLost;
+        private          CancellationTokenSource?  reconnecting;
+        private          Int32                     connecting;
 
         #endregion
 
@@ -84,14 +89,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Whether to connect anew when the station boots: with another slot than the one it is
-        /// connected with, or as this one was set since (B10.FR.04).
+        /// connected with, or as this one was set since (B10.FR.04), or as its connection is lost.
         /// </summary>
         public Boolean IsToConnectAnew
 
             => isKeptHere         &&
                Active is not null &&
                Priority.FirstOrDefault() is NetworkConfiguration first &&
-               (first != Active || first.IsChanged);
+               (first != Active || first.IsChanged || isLost);
+
+        /// <summary>
+        /// Whether a connection is made here just now.
+        /// </summary>
+        internal Boolean IsConnecting
+            => Volatile.Read(ref connecting) > 0;
 
         private SecurityProfiles CurrentProfile
             => station.SecurityCtrlr.SecurityProfile;
@@ -423,6 +434,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
+            isLost                                  = false;
             Active                                  = Slot;
             Slot.IsChanged                          = Slot.Values != Values;
             whatWorked                              = Values;
@@ -430,6 +442,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             station.CommCtrlr.ActiveNetworkProfile  = Slot.Slot;
             station.SecurityCtrlr.SecurityProfile   = profile;
+
+            // Lost before it was known here.
+            if (Client is WebSocketClient { Networking.IsCompleted: true })
+                WasLost(Client);
 
         }
 
@@ -445,42 +461,165 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         internal async Task Connect(CancellationToken CancellationToken)
         {
 
+            StopReconnecting();
+
+            await Connect(
+                      () => [.. Priority.Select(slot => (slot, slot.Values)) ],
+                      WaitFirst: false,
+                      CancellationToken
+                  );
+
+        }
+
+        #endregion
+
+        #region (private) Connect(Slots, WaitFirst, CancellationToken)
+
+        /// <summary>
+        /// Connect with one of these slots.
+        /// </summary>
+        /// <param name="Slots">The slots, and what to connect with, the first one first.</param>
+        /// <param name="WaitFirst">Whether to wait before the first attempt already.</param>
+        private async Task Connect(Func<(NetworkConfiguration Slot, NetworkConfigurationValues Values)[]>  Slots,
+                                   Boolean                                                                 WaitFirst,
+                                   CancellationToken                                                       CancellationToken)
+        {
+
             // As it was: the slot may say something else by now.
             var last       = Active;
             var lastValues = whatWorked;
-            var failures   = 0;
+            var waits      = WaitFirst ? 0 : -1;
 
-            // B10.FR.06
-            if (itsClient is not null)
-                await station.DisconnectClient(itsClient, "The charging station connects anew.");
-
-            itsClient      = null;
-
-            while (true)
+            async Task<Boolean> Try(NetworkConfiguration Slot, NetworkConfigurationValues Values)
             {
 
-                foreach (var slot in Priority)
-                    for (var attempt = 0; attempt < station.CommCtrlr.NetworkProfileConnectionAttempts; attempt++)
+                if (waits >= 0)
+                    await Task.Delay(BackOff(waits), station.Clock, CancellationToken);
+
+                waits++;
+
+                return await ConnectWith(Slot, Values, CancellationToken);
+
+            }
+
+            Interlocked.Increment(ref connecting);
+
+            try
+            {
+
+                // B10.FR.06
+                if (Interlocked.Exchange(ref itsClient, null) is IWWCPWebSocketClient client)
+                    await station.DisconnectClient(client, "The charging station connects anew.");
+
+                while (true)
+                {
+
+                    var slots = Slots();
+
+                    foreach (var (slot, values) in slots)
+                        for (var attempt = 0; attempt < station.CommCtrlr.NetworkProfileConnectionAttempts; attempt++)
+                            if (await Try(slot, values))
+                                return;
+
+                    // B10.FR.07
+                    if (last       is not null &&
+                        lastValues is not null &&
+                       !slots.Contains((last, lastValues)) &&
+                        await Try(last, lastValues))
                     {
-
-                        if (await ConnectWith(slot, slot.Values, CancellationToken))
-                            return;
-
-                        await Task.Delay(BackOff(failures++), station.Clock, CancellationToken);
-
+                        return;
                     }
 
-                // B10.FR.07
-                if (last       is not null &&
-                    lastValues is not null &&
-                    (last.Values != lastValues || !Priority.Contains(last)) &&
-                    await ConnectWith(last, lastValues, CancellationToken))
+                    // Nothing was tried: do not run in circles.
+                    if (slots.Length == 0 && (last is null || lastValues is null))
+                        await Task.Delay(BackOff(waits < 0 ? 0 : waits), station.Clock, CancellationToken);
+
+                }
+
+            }
+            finally
+            {
+                Interlocked.Decrement(ref connecting);
+            }
+
+        }
+
+        #endregion
+
+        #region (internal) WasLost(Client) / StopReconnecting()
+
+        /// <summary>
+        /// The connection to the CSMS was lost: connect anew, first the way that worked, and then
+        /// with the other slots (part 4, 5.3; B10.FR.03, B10.FR.08, B10.FR.09).
+        /// </summary>
+        internal void WasLost(IWWCPWebSocketClient Client)
+        {
+
+            CancellationTokenSource     thisTime;
+            NetworkConfiguration        before;
+            NetworkConfigurationValues  valuesBefore;
+
+            lock (changes)
+            {
+
+                if (!isKeptHere                                                    ||
+                    !ReferenceEquals(Client, itsClient)                            ||
+                     Client is WebSocketClient { ReconnectPolicy: not null }       ||
+                     Active is null                                                ||
+                     whatWorked is null)
                 {
                     return;
                 }
 
+                isLost = true;
+
+                // Whoever boots the station another way connects it as well.
+                if (!station.Simulator.HasBooted || station.Simulator.ConnectAnew is not null)
+                    return;
+
+                reconnecting?.Cancel();
+                reconnecting  = thisTime = new CancellationTokenSource();
+                before        = Active;
+                valuesBefore  = whatWorked;
+
             }
 
+            _ = Task.Run(async () => {
+                    try
+                    {
+
+                        await Connect(
+                                  () => [ (before, valuesBefore),
+                                          .. Priority.Where (slot => slot != before).
+                                                      Select(slot => (slot, slot.Values)) ],
+                                  WaitFirst: true,
+                                  thisTime.Token
+                              );
+
+                        // B10.FR.10
+                        if (Active != before && !station.Simulator.IsBooting)
+                            await station.Simulator.RegisterAnew();
+
+                        await station.Connectivity.BackOnline();
+
+                    }
+                    catch (OperationCanceledException) when (thisTime.IsCancellationRequested)
+                    { }
+                    catch (Exception e)
+                    {
+                        DebugX.LogException(e, $"{nameof(NetworkConfigurations)}.{nameof(WasLost)}");
+                    }
+                });
+
+        }
+
+        /// <summary>
+        /// Whatever was lost stays lost, until the station boots.
+        /// </summary>
+        internal void StopReconnecting()
+        {
+            lock (changes)
+                reconnecting?.Cancel();
         }
 
         #endregion

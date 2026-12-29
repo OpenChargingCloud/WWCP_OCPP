@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Collections.Concurrent;
+
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
@@ -48,6 +50,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         private          CancellationTokenSource?  booting;
         private          TaskCompletionSource?     accepted;
+        private          TaskCompletionSource?     connectedAgain;
         private          DateTimeOffset            nextBootNotification;
 
         #endregion
@@ -83,6 +86,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     return booting is not null;
             }
         }
+
+        #endregion
+
+        #region (internal) HasBooted
+
+        /// <summary>
+        /// Whether somebody has booted the charge point with this, who then leaves it to itself.
+        /// </summary>
+        internal Boolean HasBooted    { get; private set; }
 
         #endregion
 
@@ -435,6 +447,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                         CancellationToken  CancellationToken   = default)
         {
 
+            HasBooted         = true;
+
             var thisBoot      = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
             var thisAccepted  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -461,17 +475,38 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 {
 
                     // The answer may name another time, and comes in through Registered(...).
-                    nextBootNotification = chargePoint.Now + BootRetryInterval;
+                    Task? connected;
 
-                    await chargePoint.SendBootNotification(CancellationToken: thisBoot.Token);
+                    lock (bootLock)
+                    {
+                        nextBootNotification  = chargePoint.Now + BootRetryInterval;
+                        connectedAgain        = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        connected             = connectedAgain.Task;
+                    }
+
+                    // No answer comes over a connection that is gone.
+                    using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(thisBoot.Token, chargePoint.Connectivity.WhileConnected))
+                    {
+
+                        var response = await chargePoint.SendBootNotification(CancellationToken: waiting.Token);
+
+                        // What the central system said holds, whatever becomes of the connection.
+                        if (response.Result.ResultCode == ResultCode.OK)
+                            connected = null;
+
+                    }
+
+                    thisBoot.Token.ThrowIfCancellationRequested();
 
                     // A BootNotification the central system triggered may be accepted before it is time
                     // for the next one, or put it off.
                     while (!thisAccepted.Task.IsCompleted &&
+                            connected?.       IsCompleted != true &&
                            nextBootNotification - chargePoint.Now is TimeSpan wait && wait > TimeSpan.Zero)
                     {
                         await Task.WhenAny(
                                   thisAccepted.Task,
+                                  connected ?? thisAccepted.Task,
                                   Task.Delay(wait, chargePoint.Clock, thisBoot.Token)
                               );
                         thisBoot.Token.ThrowIfCancellationRequested();
@@ -500,13 +535,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             }
 
+            chargePoint.Connectivity.IsUpToDate();
+
             await SendStatusOf(null);
 
-            await chargePoint.SendSecurityEventNotification(
-                      Type:       AfterAReset
-                                      ? SecurityEvent.ResetOrReboot
-                                      : SecurityEvent.StartupOfTheDevice,
-                      Timestamp:  chargePoint.Now
+            await chargePoint.QueueSecurityEventAsync(
+                      AfterAReset
+                          ? SecurityEvent.ResetOrReboot
+                          : SecurityEvent.StartupOfTheDevice
                   );
 
             // What waited for the central system to accept the charge point.
@@ -514,6 +550,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             return true;
 
+        }
+
+        #endregion
+
+        #region (internal) ConnectedAgain()
+
+        /// <summary>
+        /// The charge point is online again: a BootNotification nobody answered is sent once more, and
+        /// does not wait until it would have been time for it.
+        /// </summary>
+        internal void ConnectedAgain()
+        {
+            lock (bootLock)
+                connectedAgain?.TrySetResult();
         }
 
         #endregion
@@ -633,18 +683,67 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
-        #region (private) SendStatus(ConnectorId, Status, ErrorCode)
+        #region (internal) SendUntoldStatus() / SendStatus(ConnectorId, Status, ErrorCode, Info = null, Since = null)
 
-        private Task SendStatus(Connector_Id           ConnectorId,
-                                ChargePointStatus      Status,
-                                ChargePointErrorCodes  ErrorCode)
+        /// <summary>
+        /// The status of its connectors as the central system knows them.
+        /// </summary>
+        private readonly ConcurrentDictionary<Connector_Id, (ChargePointStatus, ChargePointErrorCodes)> told = [];
 
-            => chargePoint.SendStatusNotification(
-                   ConnectorId:      ConnectorId,
-                   Status:           Status,
-                   ErrorCode:        ErrorCode,
-                   StatusTimestamp:  chargePoint.Now
-               );
+
+        /// <summary>
+        /// Tell the central system the status of every connector that has another one now than it
+        /// was told, but not what happened in between (4.9).
+        /// </summary>
+        internal async Task SendUntoldStatus()
+        {
+
+            async Task SendIfUntold(Connector_Id           ConnectorId,
+                                    ChargePointStatus      Status,
+                                    ChargePointErrorCodes  ErrorCode,
+                                    DateTimeOffset?        Since)
+            {
+                if (!told.TryGetValue(ConnectorId, out var before) || before != (Status, ErrorCode))
+                    await SendStatus(ConnectorId, Status, ErrorCode, Since: Since);
+            }
+
+            await SendIfUntold(
+                      Connector_Id.Parse(0),
+                      chargePoint.Transactions.TellTheChargePoint(out _),
+                      ChargePointErrorCodes.NoError,
+                      null
+                  );
+
+            foreach (var connector in chargePoint.Connectors.OrderBy(connector => connector.Id))
+                await SendIfUntold(
+                          connector.Id,
+                          chargePoint.Transactions.StatusOf(connector),
+                          connector.Fault ?? ChargePointErrorCodes.NoError,
+                          chargePoint.Transactions.StatusSince(connector)
+                      );
+
+        }
+
+        internal async Task SendStatus(Connector_Id           ConnectorId,
+                                       ChargePointStatus      Status,
+                                       ChargePointErrorCodes  ErrorCode,
+                                       String?                Info    = null,
+                                       DateTimeOffset?        Since   = null)
+        {
+
+            var response = await chargePoint.SendStatusNotification(
+                                     ConnectorId:        ConnectorId,
+                                     Status:             Status,
+                                     ErrorCode:          ErrorCode,
+                                     Info:               Info,
+                                     StatusTimestamp:    Since ?? chargePoint.Now,
+                                     CancellationToken:  chargePoint.Connectivity.WhileConnected
+                                 );
+
+            if (response.Result.ResultCode == ResultCode.OK)
+                told[ConnectorId] = (Status, ErrorCode);
+
+        }
 
         #endregion
 

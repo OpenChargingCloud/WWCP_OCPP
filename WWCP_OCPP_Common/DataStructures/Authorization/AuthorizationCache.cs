@@ -187,6 +187,41 @@ namespace cloud.charging.open.protocols.OCPP
 
         #endregion
 
+        #region Entries / Restore(IdToken, Info, Updated)
+
+        /// <summary>
+        /// What is remembered, and since when, in the order it came.
+        /// </summary>
+        public IReadOnlyList<(String IdToken, TInfo Info, DateTimeOffset Updated)> Entries
+        {
+            get
+            {
+                lock (itsLock)
+                    return [.. entries.OrderBy(entry => entry.Value.Added).
+                                       Select (entry => (entry.Key, entry.Value.Info, entry.Value.Updated))];
+            }
+        }
+
+        /// <summary>
+        /// Remember what was remembered before: it does not get any younger.
+        /// </summary>
+        public void Restore(String          IdToken,
+                            TInfo           Info,
+                            DateTimeOffset  Updated)
+        {
+            lock (itsLock)
+            {
+
+                Remember(IdToken, Info);
+
+                if (entries.TryGetValue(IdToken, out var entry))
+                    entry.Updated = Updated;
+
+            }
+        }
+
+        #endregion
+
         #region Forget(IdToken) / Clear()
 
         /// <summary>

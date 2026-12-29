@@ -21,6 +21,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
@@ -54,17 +56,28 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// The configuration keys are read whenever they matter. A charge point that does not have
     /// them behaves as the defaults here say, and does not list them.
     ///
-    /// What the central system did not answer is not sent again: that is another matter (4.7, 3.7).
+    /// What concerns a transaction is kept in <see cref="Queue"/> until the central system has taken
+    /// it, and is sent in chronological order, whichever connector it is about (3.7). What the central
+    /// system does not process is sent again, up to TransactionMessageAttempts times (3.7.1); without
+    /// a connection it waits. The status of a connector waits for nothing but a first attempt to
+    /// send what happened there before.
     /// </remarks>
     public sealed class ChargePointTransactions : IDisposable
     {
 
         #region (class) ATransaction
 
-        private sealed class ATransaction(IdToken IdTag)
+        private sealed class ATransaction(IdToken  IdTag,
+                                          String?  Reference   = null)
         {
 
             public IdToken           IdTag               { get; } = IdTag;
+
+            /// <summary>
+            /// What the charge point calls the transaction, as long as the central system has not said
+            /// what it calls it.
+            /// </summary>
+            public String            Reference           { get; } = Reference ?? Guid.NewGuid().ToString("N");
 
             /// <summary>
             /// What the central system calls the transaction, once it has said so.
@@ -77,6 +90,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             public Decimal?          EnergyLimit         { get; set; }
 
             public Boolean           IsEnergyWithheld    { get; set; }
+
+            /// <summary>
+            /// When something last happened to it.
+            /// </summary>
+            public DateTimeOffset    LastSeen            { get; set; }
 
             /// <summary>
             /// The meter values for the end of the transaction (StopTxnSampledData).
@@ -94,6 +112,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             public ChargePointConnector         Connector       { get; } = Connector;
             public ConcurrentQueue<Func<Task>>  ToBeSent        { get; } = [];
+
+            /// <summary>
+            /// Since when the connector has the status it has now.
+            /// </summary>
+            public DateTimeOffset?              StatusSince     { get; set; }
+
             public SemaphoreSlim                Sending         { get; } = new (1, 1);
 
             public ATransaction?                Transaction     { get; set; }
@@ -123,13 +147,41 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #region Data
 
+        /// <summary>
+        /// How many messages about transactions are kept at most.
+        /// </summary>
+        internal const   Int32                                             MaxMessages  = 10_000;
+
         private readonly TestChargePointNode                               chargePoint;
         private readonly ConcurrentDictionary<Connector_Id, AtAConnector>  connectors   = [];
         private readonly Object                                            chargePointLock    = new();
         private          ChargePointStatus                                 chargePointStatus  = ChargePointStatus.Available;
         private          Boolean                                           isDisposed;
 
+        private readonly Object                                            queueLock          = new();
+        private readonly SemaphoreSlim                                     sending            = new (1, 1);
+        private          ITimer?                                           putOff;
+        private          (String? Id, Int64 Times)                         failed;
+
         private const    String                                            energy       = "Energy.Active.Import.Register";
+
+        private const    String                                            startTransaction   = "StartTransaction";
+        private const    String                                            stopTransaction    = "StopTransaction";
+        private const    String                                            meterValues        = "MeterValues";
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// The messages about transactions the central system has not taken yet: in memory, unless a
+        /// queue kept in a file is given.
+        /// </summary>
+        /// <remarks>
+        /// Each one says which transaction it is about, in the words of the charge point, and what is
+        /// to be sent.
+        /// </remarks>
+        public MessageQueue Queue { get; set; }
 
         #endregion
 
@@ -137,7 +189,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         internal ChargePointTransactions(TestChargePointNode ChargePoint)
         {
-            this.chargePoint = ChargePoint;
+            this.chargePoint  = ChargePoint;
+            this.Queue        = new MessageQueue(
+                                    MaxMessages:  MaxMessages,
+                                    Clock:        ChargePoint.Clock
+                                );
         }
 
         #endregion
@@ -182,6 +238,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         private Boolean   AuthorizeRemoteTxRequests
             => Is(ConfigurationKey.Keys.AuthorizeRemoteTxRequests,         false);
 
+        private Int64     TransactionMessageAttempts
+            => Math.Max(1, NumberOf(ConfigurationKey.Keys.TransactionMessageAttempts,       3));
+
+        private TimeSpan  TransactionMessageRetryInterval
+            => TimeSpan.FromSeconds(NumberOf(ConfigurationKey.Keys.TransactionMessageRetryInterval, 60));
+
         #endregion
 
         #region StatusOfTheChargePoint
@@ -218,7 +280,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
-        #region StatusOf(Connector)
+        #region StatusOf(Connector) / (internal) StatusSince(Connector)
 
         /// <summary>
         /// The status of a connector (4.9).
@@ -230,6 +292,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             lock (at)
                 return StatusOf(at);
+
+        }
+
+
+        /// <summary>
+        /// Since when a connector has the status it has now, or null where it never had another one.
+        /// </summary>
+        internal DateTimeOffset? StatusSince(ChargePointConnector Connector)
+        {
+
+            var at = At(Connector);
+
+            lock (at)
+                return at.StatusSince;
 
         }
 
@@ -664,14 +740,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         /// <summary>
         /// Tell the central system what it has not been told yet, once it has accepted the charge point.
+        /// What was put off, is not any longer.
         /// </summary>
         internal async Task SendAll()
         {
+
+            GoOn();
+
             foreach (var at in chargePoint.Connectors.Select(At))
             {
                 Do(at, () => { });
                 await Send(at);
             }
+
+            await SendTheQueue();
+
         }
 
         #endregion
@@ -697,6 +780,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
                 if (isDisposed)
                     return;
+
+                if (At.Transaction is not null)
+                    At.Transaction.LastSeen = chargePoint.Now;
 
                 var connector    = At.Connector;
                 var before       = (StatusOf(At), connector.Fault);
@@ -756,36 +842,34 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     TellTheChargePoint(out var itHasChanged) is var itsStatus && itHasChanged)
                 {
 
-                    var since = chargePoint.Now;
-
-                    At.ToBeSent.Enqueue(() => chargePoint.SendStatusNotification(
-                                                  ConnectorId:      Connector_Id.Parse(0),
-                                                  Status:           itsStatus,
-                                                  ErrorCode:        ChargePointErrorCodes.NoError,
-                                                  StatusTimestamp:  since
-                                              ));
+                    TellTheStatus(
+                        At,
+                        Connector_Id.Parse(0),
+                        itsStatus,
+                        ChargePointErrorCodes.NoError
+                    );
 
                 }
 
                 var now          = (StatusOf(At), connector.Fault);
 
+                if (now != before)
+                    At.StatusSince = chargePoint.Now;
+
                 if (now != before && chargePoint.IsAccepted)
                 {
 
                     var (status, fault)  = now;
-                    var info             = hasLostIt && connector.IsPluggedIn
-                                               ? "EV side disconnected"
-                                               : null;
 
-                    var timestamp        = chargePoint.Now;
-
-                    At.ToBeSent.Enqueue(() => chargePoint.SendStatusNotification(
-                                                  ConnectorId:      connector.Id,
-                                                  Status:           status,
-                                                  ErrorCode:        fault ?? ChargePointErrorCodes.NoError,
-                                                  Info:             info,
-                                                  StatusTimestamp:  timestamp
-                                              ));
+                    TellTheStatus(
+                        At,
+                        connector.Id,
+                        status,
+                        fault ?? ChargePointErrorCodes.NoError,
+                        hasLostIt && connector.IsPluggedIn
+                            ? "EV side disconnected"
+                            : null
+                    );
 
                 }
 
@@ -803,7 +887,114 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                             Timeout.InfiniteTimeSpan
                                         );
 
+                Remember(At);
+
             }
+        }
+
+        #endregion
+
+        #region (private) Remember(At) / (internal) WasInterrupted(Connector, Transaction)
+
+        /// <summary>
+        /// Remember a connector and its transaction for the time after the end of this process.
+        /// </summary>
+        private void Remember(AtAConnector At)
+
+            => chargePoint.Memory?.Note(
+                   At.Connector,
+                   At.Transaction is ATransaction transaction
+                       ? JSONObject.Create(
+
+                                   new JProperty("reference",   transaction.Reference),
+                                   new JProperty("idTag",       transaction.IdTag.ToString()),
+                                   new JProperty("lastSeen",    transaction.LastSeen.ToString("o")),
+
+                             transaction.Id.HasValue
+                                 ? new JProperty("id",          transaction.Id.Value.Value)
+                                 : null,
+
+                             transaction.Samples.Count > 0
+                                 ? new JProperty("samples",     new JArray(transaction.Samples.Select(sample => sample.ToJSON())))
+                                 : null
+
+                         )
+                       : null
+               );
+
+
+        /// <summary>
+        /// The process ended while there was a transaction, which has ended with it: when something
+        /// was last heard of it, and with what the energy meter said then.
+        /// </summary>
+        /// <param name="Connector">The connector.</param>
+        /// <param name="Transaction">What was remembered about the transaction.</param>
+        internal void WasInterrupted(ChargePointConnector  Connector,
+                                     JObject               Transaction)
+        {
+
+            var at = At(Connector);
+
+            lock (at)
+            {
+
+                // It had ended already, and only this was not noted down any more.
+                if (Queue.Pending.Any(message => message.Kind == stopTransaction &&
+                                                 message.Payload["transaction"]?.Value<String>() == Transaction["reference"]?.Value<String>()))
+                {
+                    return;
+                }
+
+                at.Transaction = new ATransaction(
+                                     IdToken.Parse(Transaction["idTag"]!.Value<String>()!),
+                                     Transaction["reference"]!.Value<String>()
+                                 ) {
+                                     Id        = Transaction["id"] is JToken id
+                                                     ? Transaction_Id.Parse(id.Value<String>()!)
+                                                     : null,
+                                     LastSeen  = ChargePointMemory.TimeOf(Transaction["lastSeen"])
+                                 };
+
+                foreach (var sample in Transaction["samples"]?.OfType<JObject>() ?? [])
+                    at.Transaction.Samples.Add(MeterValue.Parse(sample));
+
+                End(at, Reasons.PowerLoss, When: at.Transaction.LastSeen);
+
+            }
+
+        }
+
+        #endregion
+
+        #region (private) TellTheStatus(At, ConnectorId, Status, ErrorCode, Info = null)
+
+        /// <summary>
+        /// Tell the central system a new status. Without a connection nobody will ever ask for it:
+        /// once there is one again, what counts is the status of then (4.9).
+        /// </summary>
+        private void TellTheStatus(AtAConnector           At,
+                                   Connector_Id           ConnectorId,
+                                   ChargePointStatus      Status,
+                                   ChargePointErrorCodes  ErrorCode,
+                                   String?                Info   = null)
+        {
+
+            if (chargePoint.Connectivity.OfflineSince.HasValue)
+                return;
+
+            var since      = chargePoint.Now;
+            var connected  = chargePoint.Connectivity.WhileConnected;
+
+            At.ToBeSent.Enqueue(() => connected.IsCancellationRequested
+                                          ? Task.CompletedTask
+                                          : chargePoint.Simulator.SendStatus(
+                                                ConnectorId,
+                                                Status,
+                                                ErrorCode,
+                                                Info,
+                                                since
+                                            ));
+
         }
 
         #endregion
@@ -818,8 +1009,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         {
 
             var connector    = At.Connector;
-            var transaction  = new ATransaction(IdTag);
             var timestamp    = chargePoint.Now;
+            var transaction  = new ATransaction(IdTag) { LastSeen = timestamp };
             var meterStart   = MeterReadingOf(connector);
 
             At.Transaction                  = transaction;
@@ -835,60 +1026,38 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
             MeterRegularly(At);
 
-            At.ToBeSent.Enqueue(async () => {
+            // A start that is sent has to have an end, whatever happens to this process.
+            Remember(At);
 
-                var response = await chargePoint.SendStartTransactionNotification(
-                                         ConnectorId:     connector.Id,
-                                         IdTag:           IdTag,
-                                         StartTimestamp:  timestamp,
-                                         MeterStart:      WattHour.FromWh(meterStart)
-                                     );
-
-                if (response.Result.ResultCode != ResultCode.OK)
-                {
-                    DebugX.Log($"Charge point '{chargePoint.Id}': The start of a transaction at connector {connector.Id} is lost: {response.Result.Description}");
-                    return;
-                }
-
-                Do(At, () => {
-
-                    transaction.Id           = response.TransactionId;
-
-                    if (At.Transaction != transaction)
-                        return;
-
-                    connector.TransactionId  = response.TransactionId;
-                    connector.IdTagInfo      = response.IdTagInfo;
-
-                    if (response.IdTagInfo.Status == AuthorizationStatus.Accepted)
-                        At.ParentIdTag     ??= response.IdTagInfo.ParentIdTag;
-
-                    // 3.5: end the transaction, or only the energy.
-                    else if (StopTransactionOnInvalidId)
-                        End(At, Reasons.DeAuthorized);
-
-                    else
-                        transaction.EnergyLimit = MeterReadingOf(connector) + NumberOf(ConfigurationKey.Keys.MaxEnergyOnInvalidId, 0);
-
-                });
-
-                await chargePoint.Authorization.TheCentralSystemSaid(IdTag, response.IdTagInfo);
-
-            });
+            Keep(
+                At,
+                transaction,
+                startTransaction,
+                new StartTransactionRequest(
+                    Destination:     SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                    ConnectorId:     connector.Id,
+                    IdTag:           IdTag,
+                    StartTimestamp:  timestamp,
+                    MeterStart:      WattHour.FromWh(meterStart)
+                ).ToJSON(),
+                QueuedMessageClass.Transaction
+            );
 
         }
 
         #endregion
 
-        #region (private) End(At, Reason, IdTag = null)
+        #region (private) End(At, Reason, IdTag = null, When = null)
 
         /// <summary>
         /// Nobody is authorized any more, and the transaction ends, if there is one (4.10).
         /// </summary>
         /// <param name="IdTag">The identification tag that was presented for it.</param>
-        private void End(AtAConnector  At,
-                         Reasons       Reason,
-                         IdToken?      IdTag   = null)
+        /// <param name="When">When this was, or null for now.</param>
+        private void End(AtAConnector     At,
+                         Reasons          Reason,
+                         IdToken?         IdTag   = null,
+                         DateTimeOffset?  When    = null)
         {
 
             var connector              = At.Connector;
@@ -899,7 +1068,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (At.Transaction is not ATransaction transaction)
                 return;
 
-            var timestamp              = chargePoint.Now;
+            var timestamp              = When ?? chargePoint.Now;
             var meterStop              = MeterReadingOf(connector);
 
             Sample(transaction, timestamp, meterStop, ReadingContexts.TransactionEnd);
@@ -913,32 +1082,23 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             connector.StopTimestamp    = timestamp;
             connector.MeterStopValue   = (UInt64) meterStop;
 
-            At.ToBeSent.Enqueue(async () => {
-
-                if (transaction.Id is not Transaction_Id transactionId)
-                {
-                    DebugX.Log($"Charge point '{chargePoint.Id}': The end of a transaction at connector {connector.Id} is lost, as nobody knows its identification.");
-                    return;
-                }
-
-                var response = await chargePoint.SendStopTransactionNotification(
-                                         TransactionId:    transactionId,
-                                         StopTimestamp:    timestamp,
-                                         MeterStop:        WattHour.FromWh(meterStop),
-                                         IdTag:            IdTag,
-                                         Reason:           Reason,
-                                         TransactionData:  transaction.Samples.Count > 0
-                                                               ? transaction.Samples
-                                                               : null
-                                     );
-
-                if (response.Result.ResultCode != ResultCode.OK)
-                    DebugX.Log($"Charge point '{chargePoint.Id}': The end of transaction '{transactionId}' is lost: {response.Result.Description}");
-
-                else if (IdTag is IdToken whoStoppedIt && response.IdTagInfo is IdTagInfo idTagInfo)
-                    await chargePoint.Authorization.TheCentralSystemSaid(whoStoppedIt, idTagInfo);
-
-            });
+            Keep(
+                At,
+                transaction,
+                stopTransaction,
+                new StopTransactionRequest(
+                    Destination:      SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                    TransactionId:    transaction.Id ?? Transaction_Id.Parse("0"),
+                    StopTimestamp:    timestamp,
+                    MeterStop:        WattHour.FromWh(meterStop),
+                    IdTag:            IdTag,
+                    Reason:           Reason,
+                    TransactionData:  transaction.Samples.Count > 0
+                                          ? transaction.Samples
+                                          : null
+                ).ToJSON(),
+                QueuedMessageClass.Transaction
+            );
 
         }
 
@@ -1041,11 +1201,18 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 Sample(transaction, timestamp, reading, ReadingContexts.SamplePeriodic);
 
                 if (HasEnergy(ConfigurationKey.Keys.MeterValuesSampledData, true))
-                    At.ToBeSent.Enqueue(() => chargePoint.SendMeterValues(
-                                                  ConnectorId:    At.Connector.Id,
-                                                  MeterValues:    [ EnergyOf(timestamp, reading, ReadingContexts.SamplePeriodic) ],
-                                                  TransactionId:  transaction.Id
-                                              ));
+                    Keep(
+                        At,
+                        transaction,
+                        meterValues,
+                        new MeterValuesRequest(
+                            Destination:    SourceRouting.To(NetworkingNode_Id.CentralSystem),
+                            ConnectorId:    At.Connector.Id,
+                            MeterValues:    [ EnergyOf(timestamp, reading, ReadingContexts.SamplePeriodic) ],
+                            TransactionId:  transaction.Id
+                        ).ToJSON(),
+                        QueuedMessageClass.Evidence
+                    );
 
             });
 
@@ -1092,6 +1259,359 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                        )
                    ]
                );
+
+        #endregion
+
+        #region (private) Keep(At, Transaction, Kind, Request, Class)
+
+        /// <summary>
+        /// Keep a message about a transaction until the central system has taken it.
+        /// </summary>
+        private void Keep(AtAConnector        At,
+                          ATransaction        Transaction,
+                          String              Kind,
+                          JObject             Request,
+                          QueuedMessageClass  Class)
+        {
+
+            // The central system has not said yet, and this waits until it has.
+            if (Transaction.Id is null)
+                Request.Remove("transactionId");
+
+            QueuedMessage message;
+
+            lock (queueLock)
+            {
+
+                // Where the queue is full, every second one of the periodic meter values goes.
+                if (Queue.Pending is { } pending && pending.Count >= Queue.MaxMessages)
+                    foreach (var superfluous in pending.Where(waiting => waiting.Kind == meterValues).
+                                                        Where((_, number) => number % 2 == 0))
+                    {
+                        Queue.Remove(superfluous);
+                    }
+
+                message = Queue.Enqueue(
+                              Kind,
+                              new JObject(
+                                  new JProperty("transaction",  Transaction.Reference),
+                                  new JProperty("request",      Request)
+                              ),
+                              Class
+                          );
+
+            }
+
+            At.ToBeSent.Enqueue(() => SendTheQueue(message.Id));
+
+        }
+
+        #endregion
+
+        #region (private) SendTheQueue(UpTo = null) / PutOff(For) / GoOn()
+
+        /// <summary>
+        /// Send the messages about transactions, one after the other and the oldest first, until one
+        /// of them does not get through. As long as the central system has not accepted the charge
+        /// point, everything waits (4.2), and so it does for a while after an attempt that failed.
+        /// </summary>
+        /// <param name="UpTo">The last one to be sent. The others have somebody else who sees to them.</param>
+        private async Task SendTheQueue(String? UpTo = null)
+        {
+
+            await sending.WaitAsync();
+
+            try
+            {
+
+                while (!isDisposed && putOff is null && chargePoint.IsAccepted)
+                {
+
+                    var pending = Queue.Pending;
+
+                    if (pending.Count == 0 ||
+                       (UpTo is not null && !pending.Any(message => message.Id == UpTo)) ||
+                       !await Send(pending[0]))
+                    {
+                        return;
+                    }
+
+                }
+
+            }
+            finally
+            {
+                sending.Release();
+            }
+
+        }
+
+
+        /// <summary>
+        /// Send nothing about any transaction for a while.
+        /// </summary>
+        private void PutOff(TimeSpan For)
+        {
+            lock (queueLock)
+            {
+
+                putOff?.Dispose();
+                putOff = null;
+
+                if (!isDisposed)
+                    putOff = chargePoint.Clock.CreateTimer(
+                                 _ => {
+                                     GoOn();
+                                     _ = Task.Run(() => SendTheQueue());
+                                 },
+                                 null,
+                                 For,
+                                 Timeout.InfiniteTimeSpan
+                             );
+
+            }
+        }
+
+        private void GoOn()
+        {
+            lock (queueLock)
+            {
+                putOff?.Dispose();
+                putOff = null;
+            }
+        }
+
+        #endregion
+
+        #region (private) Send(Message) / Done(Message) / Transmit(...)
+
+        /// <summary>
+        /// Send a message about a transaction, and do what follows from the answer.
+        /// </summary>
+        /// <returns>Whether to go on with the next one now.</returns>
+        private async Task<Boolean> Send(QueuedMessage Message)
+        {
+
+            var connected  = chargePoint.Connectivity.WhileConnected;
+            var result     = Result.GenericError();
+
+            try
+            {
+
+                if (Message.Payload["request"] is not JObject request ||
+                    await Transmit(Message, request, connected) is not Result answered)
+                {
+                    DebugX.Log($"Charge point '{chargePoint.Id}': A {Message.Kind} of the queue cannot be sent: {Message.Payload}");
+                    Done(Message);
+                    return true;
+                }
+
+                result = answered;
+
+            }
+            catch (Exception e)
+            {
+                DebugX.LogException(e, $"{nameof(ChargePointTransactions)}.{nameof(Send)}");
+            }
+
+            if (result.ResultCode == ResultCode.OK)
+            {
+                Done(Message);
+                return true;
+            }
+
+            // It was never there, or nobody will ever know: another try once there is a connection.
+            if (result.ResultCode == ResultCode.UnknownClient || connected.IsCancellationRequested)
+            {
+
+                // There may be another connection by now.
+                if (chargePoint.Connectivity.IsOnline &&
+                    chargePoint.Connectivity.WhileConnected != connected)
+                {
+                    return true;
+                }
+
+                PutOff(TransactionMessageRetryInterval);
+                return false;
+
+            }
+
+            failed = (Message.Id, failed.Id == Message.Id ? failed.Times + 1 : 1);
+
+            // 3.7.1
+            if (failed.Times >= TransactionMessageAttempts)
+            {
+                DebugX.Log($"Charge point '{chargePoint.Id}': A {Message.Kind} is given up after {failed.Times} attempts: {result}");
+                Done(Message);
+                return true;
+            }
+
+            PutOff(TransactionMessageRetryInterval * failed.Times);
+            return false;
+
+        }
+
+
+        private void Done(QueuedMessage Message)
+        {
+            lock (queueLock)
+                Queue.Remove(Message);
+        }
+
+
+        /// <summary>
+        /// Send what a message says.
+        /// </summary>
+        /// <returns>What came of it, or null where it cannot be sent at all.</returns>
+        private async Task<Result?> Transmit(QueuedMessage      Message,
+                                             JObject            Request,
+                                             CancellationToken  Connected)
+        {
+
+            var destination = SourceRouting.To(NetworkingNode_Id.CentralSystem);
+
+            switch (Message.Kind)
+            {
+
+                case startTransaction: {
+
+                    if (!StartTransactionRequest.TryParse(Request, chargePoint.NextRequestId, destination, NetworkPath.Empty, out var start, out _))
+                        return null;
+
+                    var response = await chargePoint.SendStartTransactionNotification(
+                                             ConnectorId:        start.ConnectorId,
+                                             IdTag:              start.IdTag,
+                                             StartTimestamp:     start.StartTimestamp,
+                                             MeterStart:         start.MeterStart,
+                                             CancellationToken:  Connected
+                                         );
+
+                    if (response.Result.ResultCode == ResultCode.OK)
+                        await Started(Message, start, response);
+
+                    return response.Result;
+
+                }
+
+                // Only the start says what the transaction is called, and it was given up.
+                case stopTransaction when Request["transactionId"] is null:
+                    return null;
+
+                case stopTransaction: {
+
+                    if (!StopTransactionRequest.TryParse(Request, chargePoint.NextRequestId, destination, NetworkPath.Empty, out var stop, out _))
+                        return null;
+
+                    var response = await chargePoint.SendStopTransactionNotification(
+                                             TransactionId:      stop.TransactionId,
+                                             StopTimestamp:      stop.StopTimestamp,
+                                             MeterStop:          stop.MeterStop,
+                                             IdTag:              stop.IdTag,
+                                             Reason:             stop.Reason,
+                                             TransactionData:    stop.TransactionData.Any()
+                                                                     ? stop.TransactionData
+                                                                     : null,
+                                             CancellationToken:  Connected
+                                         );
+
+                    if (response.Result.ResultCode == ResultCode.OK &&
+                        stop.IdTag         is IdToken   whoStoppedIt &&
+                        response.IdTagInfo is IdTagInfo idTagInfo)
+                    {
+                        await chargePoint.Authorization.TheCentralSystemSaid(whoStoppedIt, idTagInfo);
+                    }
+
+                    return response.Result;
+
+                }
+
+                case meterValues: {
+
+                    if (!MeterValuesRequest.TryParse(Request, chargePoint.NextRequestId, destination, NetworkPath.Empty, out var meter, out _))
+                        return null;
+
+                    return (await chargePoint.SendMeterValues(
+                                      ConnectorId:        meter.ConnectorId,
+                                      MeterValues:        meter.MeterValues,
+                                      TransactionId:      meter.TransactionId,
+                                      CancellationToken:  Connected
+                                  )).Result;
+
+                }
+
+                default:
+                    return null;
+
+            }
+
+        }
+
+        #endregion
+
+        #region (private) Started(Message, Start, Response)
+
+        /// <summary>
+        /// The central system knows of the start of a transaction, and says what it calls it.
+        /// </summary>
+        private async Task Started(QueuedMessage             Message,
+                                   StartTransactionRequest   Start,
+                                   StartTransactionResponse  Response)
+        {
+
+            var reference = Message.Payload["transaction"]?.Value<String>();
+
+            // It may have ended meanwhile, or belong to a charge point that was restarted.
+            if (connectors.Values.FirstOrDefault(at => at.Transaction?.Reference == reference) is AtAConnector at)
+            {
+
+                Do(at, () => {
+
+                    if (at.Transaction is not ATransaction transaction || transaction.Reference != reference)
+                        return;
+
+                    var connector            = at.Connector;
+
+                    transaction.Id           = Response.TransactionId;
+                    connector.TransactionId  = Response.TransactionId;
+                    connector.IdTagInfo      = Response.IdTagInfo;
+
+                    if (Response.IdTagInfo.Status == AuthorizationStatus.Accepted)
+                        at.ParentIdTag     ??= Response.IdTagInfo.ParentIdTag;
+
+                    // 3.5: end the transaction, or only the energy.
+                    else if (StopTransactionOnInvalidId)
+                        End(at, Reasons.DeAuthorized);
+
+                    else
+                        transaction.EnergyLimit = MeterReadingOf(connector) + NumberOf(ConfigurationKey.Keys.MaxEnergyOnInvalidId, 0);
+
+                });
+
+                _ = Task.Run(() => Send(at));
+
+            }
+
+            // What waits already can say now which transaction it is about. This is written to the
+            // file of the queue together with the end of this message.
+            lock (queueLock)
+            {
+
+                foreach (var waiting in Queue.Pending)
+                    if (waiting.Id                                         != Message.Id &&
+                        waiting.Payload["transaction"]?.Value<String>()    == reference  &&
+                        waiting.Payload["request"] is JObject request                    &&
+                        request["transactionId"] is null)
+                    {
+                        request["transactionId"] = Response.TransactionId.Value;
+                    }
+
+                Queue.Remove(Message);
+
+            }
+
+            await chargePoint.Authorization.TheCentralSystemSaid(Start.IdTag, Response.IdTagInfo);
+
+        }
 
         #endregion
 
@@ -1144,6 +1664,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         {
 
             isDisposed = true;
+
+            GoOn();
 
             foreach (var at in connectors.Values)
                 lock (at)

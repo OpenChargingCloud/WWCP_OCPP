@@ -392,13 +392,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// A reset interrupts the transaction, and does not end it (B13.FR.04, B13.FR.10, B13.FR.20).
         /// </summary>
-        public IEnumerable<TransactionStep> Interrupt()
+        /// <param name="Unexpectedly">Whether there was no time to say so, as with a loss of power (E17).</param>
+        public IEnumerable<TransactionStep> Interrupt(Boolean Unexpectedly = false)
         {
 
             if (TransactionId is null || isInterrupted)
                 return [];
 
-            var step       = Step(TransactionEvents.Updated, TriggerReason.ResetCommand);
+            TransactionStep[] steps = Unexpectedly
+                                          ? []
+                                          : [ Step(TransactionEvents.Updated, TriggerReason.ResetCommand) ];
+
             isInterrupted  = true;
 
             if (chargingSince is DateTimeOffset since)
@@ -407,7 +411,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 chargingSince       = null;
             }
 
-            return [ step ];
+            return steps;
 
         }
 

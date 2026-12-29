@@ -32,6 +32,7 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.SMTP;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 using cloud.charging.open.protocols.OCPP;
@@ -742,6 +743,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 if (!ComesFromItsCSMS(connection))
                     return Task.CompletedTask;
 
+                // No answer, or an error, says "Rejected" here as well, but the central system did
+                // not: whatever it said before still holds.
+                if (response.Result.ResultCode != ResultCode.OK)
+                {
+
+                    if (LastRegistrationStatus != RegistrationStatus.Accepted)
+                    {
+                        this.DisableSendHeartbeats  = true;
+                        this.SendHeartbeatsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                    }
+
+                    return Task.CompletedTask;
+
+                }
+
                 this.LastRegistrationStatus     = response.Status;
 
                 if (response.Status == RegistrationStatus.Accepted)
@@ -796,7 +812,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #region ConnectWebSocketClient(...)
 
-        public override Task<HTTPResponse>
+        public override async Task<HTTPResponse>
 
             ConnectOCPPWebSocketClient(URL                                                             RemoteURL,
                                        I18NString?                                                     Description                      = null,
@@ -859,70 +875,97 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                                        CancellationToken                                               CancellationToken                = default,
                                        TimeSpan?                                                       HandshakeTimeout                 = null)
 
-            => base.ConnectOCPPWebSocketClient(
+        {
 
-                   RemoteURL,
-                   Description,
+            var before    = WWCPWebSocketClients.ToArray();
 
-                   NetworkingMode,
+            var response  = await base.ConnectOCPPWebSocketClient(
 
-                   VirtualHostname,
-                   HTTPUserAgent,
-                   HTTPAuthentication,
-                   SecWebSocketProtocols,
-                   RequestTimeout,
+                       RemoteURL,
+                       Description,
 
-                   NextHopNetworkingNodeId,
-                   RoutingNetworkingNodeIds,
+                       NetworkingMode,
 
-                   DisableWebSocketPings,
-                   WebSocketPingEvery,
-                   SlowNetworkSimulationDelay,
+                       VirtualHostname,
+                       HTTPUserAgent,
+                       HTTPAuthentication,
+                       SecWebSocketProtocols,
+                       RequestTimeout,
 
-                   DisableMaintenanceTasks,
-                   MaintenanceEvery,
+                       NextHopNetworkingNodeId,
+                       RoutingNetworkingNodeIds,
 
-                   TLSHostname,
-                   RemoteCertificateValidator,
-                   LocalCertificateSelector,
-                   ClientCertificates,
-                   ClientCertificateContext,
-                   ClientCertificateChain,
-                   TLSProtocols,
-                   CipherSuitesPolicy,
-                   CertificateChainPolicy,
-                   CertificateRevocationCheckMode,
-                   EnforceTLS,
-                   ApplicationProtocols,
-                   WebSocketOver,
-                   AllowRenegotiation,
-                   AllowTLSResume,
-                   TOTPConfig,
-                   TOTPLogin,
+                       DisableWebSocketPings,
+                       WebSocketPingEvery,
+                       SlowNetworkSimulationDelay,
 
-                   IPVersionPreference,
-                   ConnectTimeout,
-                   ReceiveTimeout,
-                   SendTimeout,
-                   TransmissionRetryDelay,
-                   MaxNumberOfRetries,
-                   InternalBufferSize,
+                       DisableMaintenanceTasks,
+                       MaintenanceEvery,
 
-                   DisableLogging,
-                   LoggingPath,
-                   LoggingContext,
-                   LogfileCreator,
-                   HTTPLogger,
+                       TLSHostname,
+                       RemoteCertificateValidator,
+                       LocalCertificateSelector,
+                       ClientCertificates,
+                       ClientCertificateContext,
+                       ClientCertificateChain,
+                       TLSProtocols,
+                       CipherSuitesPolicy,
+                       CertificateChainPolicy,
+                       CertificateRevocationCheckMode,
+                       EnforceTLS,
+                       ApplicationProtocols,
+                       WebSocketOver,
+                       AllowRenegotiation,
+                       AllowTLSResume,
+                       TOTPConfig,
+                       TOTPLogin,
 
-                   DNSClient,
-                   Logger,
-                   LoggerFactory,
+                       IPVersionPreference,
+                       ConnectTimeout,
+                       ReceiveTimeout,
+                       SendTimeout,
+                       TransmissionRetryDelay,
+                       MaxNumberOfRetries,
+                       InternalBufferSize,
 
-                   EventTrackingId,
-                   CancellationToken,
-                   HandshakeTimeout
+                       DisableLogging,
+                       LoggingPath,
+                       LoggingContext,
+                       LogfileCreator,
+                       HTTPLogger,
 
-               );
+                       DNSClient,
+                       Logger,
+                       LoggerFactory,
+
+                       EventTrackingId,
+                       CancellationToken,
+                       HandshakeTimeout
+
+                   );
+
+            if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CentralSystem) == NetworkingNode_Id.CentralSystem &&
+                WWCPWebSocketClients.Except(before).LastOrDefault() is IWWCPWebSocketClient client)
+            {
+                ConnectsToItsCentralSystem(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+            }
+
+            return response;
+
+        }
+
+        #endregion
+
+        #region (protected virtual) ConnectsToItsCentralSystem(Client, IsConnected)
+
+        /// <summary>
+        /// The charge point has a client that connects to its central system.
+        /// </summary>
+        /// <param name="Client">The client.</param>
+        /// <param name="IsConnected">Whether it is connected already. Otherwise it may still try by itself.</param>
+        protected virtual void ConnectsToItsCentralSystem(IWWCPWebSocketClient  Client,
+                                                          Boolean               IsConnected)
+        { }
 
         #endregion
 

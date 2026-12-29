@@ -41,7 +41,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
     /// this is how it reports them (3.5.1, 3.5.2). A node whose owner starts its transactions
     /// itself has neither.
     ///
-    /// Both survive a reset of the simulated charge point, but not the end of the process.
+    /// Both survive a reset of the simulated charge point, and the end of the process where the
+    /// charge point has a <see cref="ChargePointMemory"/>.
     /// </remarks>
     public sealed class ChargePointAuthorization
     {
@@ -195,10 +196,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                     return known;
                 }
 
-                var response = await chargePoint.Authorize(
-                                         IdTag:              IdTag,
-                                         CancellationToken:  CancellationToken
-                                     );
+                // No answer comes over a connection that is gone.
+                using var waiting  = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken, chargePoint.Connectivity.WhileConnected);
+
+                var       response = await chargePoint.Authorize(
+                                               IdTag:              IdTag,
+                                               CancellationToken:  waiting.Token
+                                           );
 
                 if (response.Result.ResultCode == ResultCode.OK)
                 {
@@ -270,7 +274,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             }
 
             else if (HasACache)
+            {
                 Cache.Remember(IdTag.ToString(), IdTagInfo);
+                chargePoint.Memory?.Save();
+            }
 
         }
 
@@ -289,6 +296,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                 return ClearCacheStatus.Rejected;
 
             Cache.Clear();
+            chargePoint.Memory?.Save();
 
             return ClearCacheStatus.Accepted;
 
@@ -315,24 +323,32 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         /// The central system sends the local authorization list, or what has changed in it (5.15).
         /// </summary>
         internal UpdateStatus UpdateTheLocalList(SendLocalListRequest Request)
+        {
 
-            => !HasAList
-                   ? UpdateStatus.NotSupported
-                   : LocalList.Update(
-                         Request.UpdateType == UpdateTypes.Full,
-                         Request.ListVersion,
-                         [.. Request.LocalAuthorizationList.Select(data => new LocalListEntry<IdTagInfo>(
-                                                                               data.IdTag.ToString(),
-                                                                               data.IdTagInfo.HasValue,
-                                                                               data.IdTagInfo ?? default
-                                                                           ))],
-                         LimitOf(ConfigurationKey.Keys.SendLocalListMaxLength),
-                         LimitOf(ConfigurationKey.Keys.LocalAuthListMaxLength)
-                     ) switch {
-                         LocalListUpdateResults.Accepted         => UpdateStatus.Accepted,
-                         LocalListUpdateResults.VersionMismatch  => UpdateStatus.VersionMismatch,
-                         _                                       => UpdateStatus.Failed
-                     };
+            if (!HasAList)
+                return UpdateStatus.NotSupported;
+
+            var result = LocalList.Update(
+                             Request.UpdateType == UpdateTypes.Full,
+                             Request.ListVersion,
+                             [.. Request.LocalAuthorizationList.Select(data => new LocalListEntry<IdTagInfo>(
+                                                                                   data.IdTag.ToString(),
+                                                                                   data.IdTagInfo.HasValue,
+                                                                                   data.IdTagInfo ?? default
+                                                                               ))],
+                             LimitOf(ConfigurationKey.Keys.SendLocalListMaxLength),
+                             LimitOf(ConfigurationKey.Keys.LocalAuthListMaxLength)
+                         );
+
+            chargePoint.Memory?.Save();
+
+            return result switch {
+                       LocalListUpdateResults.Accepted         => UpdateStatus.Accepted,
+                       LocalListUpdateResults.VersionMismatch  => UpdateStatus.VersionMismatch,
+                       _                                       => UpdateStatus.Failed
+                   };
+
+        }
 
         #endregion
 

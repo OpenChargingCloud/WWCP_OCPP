@@ -1017,6 +1017,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 this.Configuration.TryAdd(configurationKey.Key, configurationKey.Value);
 
             this.standardKeys   = new StandardConfigurationKeys(this);
+            this.Connectivity   = new ChargePointConnectivity (this);
             this.Transactions   = new ChargePointTransactions (this);
             this.Authorization  = new ChargePointAuthorization(this);
             this.Simulator      = new ChargePointSimulator    (this);
@@ -1084,6 +1085,92 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
         #endregion
 
+        #region (internal) Memory / RememberIn(Directory) / TryConfigure(Key, Value, out Status)
+
+        /// <summary>
+        /// What this node still knows when its process starts the next time, or null for nothing.
+        /// </summary>
+        internal ChargePointMemory? Memory { get; private set; }
+
+        /// <summary>
+        /// Know again what was known the last time, and remember from now on what happens: see
+        /// <see cref="ChargePointMemory"/>. This includes what the central system has not been told yet.
+        /// </summary>
+        /// <param name="Directory">Where to keep this. No other node may use it.</param>
+        public void RememberIn(String Directory)
+        {
+
+            if (Memory is not null || Connectivity.IsOnline)
+                throw new InvalidOperationException("A charge point remembers what it knew before it connects, and does so once!");
+
+            OfflineQueue        = new MessageQueue(
+                                      Path.Combine(Directory, "events.jsonl"),
+                                      Clock:  Clock
+                                  );
+
+            Transactions.Queue  = new MessageQueue(
+                                      Path.Combine(Directory, "transactions.jsonl"),
+                                      ChargePointTransactions.MaxMessages,
+                                      Clock:  Clock
+                                  );
+
+            var memory          = new ChargePointMemory(this, Directory);
+
+            memory.Restore();
+
+            Memory              = memory;
+
+        }
+
+        /// <summary>
+        /// Change a configuration key of this node.
+        /// </summary>
+        /// <returns>Whether it has the new value now, or will have it once it has booted.</returns>
+        internal Boolean TryConfigure(String                   Key,
+                                      String                   Value,
+                                      out ConfigurationStatus  Status)
+        {
+
+            var standardKey = standardKeys.Find(Key);
+
+            // A key the charge point does not have is not supported, and is not created either.
+            if (!Configuration.TryGetValue(Key, out var configurationData) && standardKey is null)
+            {
+                Status = ConfigurationStatus.NotSupported;
+                return false;
+            }
+
+            configurationData ??= new ConfigurationData(standardKey!.Value(), standardKey.AccessRights);
+
+            // A read-only key keeps its value, whoever asks; and a value has to be in range, and
+            // in the expected format (5.3).
+            if (configurationData.AccessRights == AccessRights.ReadOnly ||
+               (standardKey?.Check is Func<String, String?> check
+                    ? check(Value)
+                    : Value) is not String value)
+            {
+                Status = ConfigurationStatus.Rejected;
+                return false;
+            }
+
+            configurationData.Value = value;
+
+            if (standardKey is not null)
+            {
+                Configuration.TryAdd(standardKey.Name, configurationData);
+                standardKey.Changed?.Invoke(value);
+            }
+
+            Status = configurationData.RebootRequired
+                         ? ConfigurationStatus.RebootRequired
+                         : ConfigurationStatus.Accepted;
+
+            return true;
+
+        }
+
+        #endregion
+
         #region Availability / Simulator / Transactions / Authorization / (internal) IsAccepted / ValueOf(Key)
 
         /// <summary>
@@ -1096,6 +1183,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// The hardware of this node: cables, EVs, identification tags and the power switch.
         /// </summary>
         public ChargePointSimulator Simulator { get; }
+
+        /// <summary>
+        /// Whether this node is online, and what it tells its central system once it is again.
+        /// </summary>
+        public ChargePointConnectivity Connectivity { get; }
 
         /// <summary>
         /// The transactions of this node, where no owner has them.
@@ -1140,6 +1232,15 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                    : Configuration.TryGetValue(Key, out var configurationData)
                          ? configurationData.Value
                          : standardKeys.Find(Key)?.Value();
+
+        #endregion
+
+        #region (protected override) ConnectsToItsCentralSystem(Client, IsConnected)
+
+        /// <inheritdoc/>
+        protected override void ConnectsToItsCentralSystem(WWCP.WebSockets.IWWCPWebSocketClient  Client,
+                                                           Boolean                               IsConnected)
+            => Connectivity.Watch(Client, IsConnected);
 
         #endregion
 
@@ -2269,61 +2370,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     if (await source.ChangeAsync(request.Key, request.Value, SenderOf(request.NetworkPath), cancellationToken) is ConfigurationStatus status)
                         return new ChangeConfigurationResponse(request, status);
 
-                var standardKey = standardKeys.Find(request.Key);
-
-                if (Configuration.TryGetValue(request.Key, out var configurationData) || standardKey is not null)
+                if (TryConfigure(request.Key, request.Value, out var outcome) &&
+                    Configuration.TryGetValue(request.Key, out var configurationData) &&
+                    configurationData.AccessRights != AccessRights.WriteOnly)
                 {
-
-                    configurationData ??= new ConfigurationData(standardKey!.Value(), standardKey.AccessRights);
-
-                    // A read-only key keeps its value, whoever asks.
-                    if (configurationData.AccessRights == AccessRights.ReadOnly)
-                        return new ChangeConfigurationResponse(
-                                   request,
-                                   ConfigurationStatus.Rejected
-                               );
-
-                    var value = request.Value;
-
-                    if (standardKey?.Check is Func<String, String?> check)
-                    {
-
-                        value = check(value);
-
-                        // Out of range, or not in the expected format (5.3).
-                        if (value is null)
-                            return new ChangeConfigurationResponse(
-                                       request,
-                                       ConfigurationStatus.Rejected
-                                   );
-
-                    }
-
-                    configurationData.Value = value;
-
-                    if (standardKey is not null)
-                    {
-
-                        Configuration.TryAdd(standardKey.Name, configurationData);
-
-                        standardKey.Changed?.Invoke(value);
-
-                    }
-
-                    return new ChangeConfigurationResponse(
-                               request,
-                               configurationData.RebootRequired
-                                   ? ConfigurationStatus.RebootRequired
-                                   : ConfigurationStatus.Accepted
-                           );
-
+                    Memory?.Note(request.Key, configurationData.Value);
                 }
 
-                // A key the charge point does not have is not supported, and is not created either.
-                return new ChangeConfigurationResponse(
-                           request,
-                           ConfigurationStatus.NotSupported
-                       );
+                return new ChangeConfigurationResponse(request, outcome);
 
             };
 
