@@ -587,6 +587,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                          return false;
 
                                      evse.StateOfCharge = StateOfCharge;
+                                     station.BatterySwap?.StateOfChargeChanged(evse);
                                      return true;
 
                                  }
@@ -647,6 +648,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region DER controls
+
+        /// <inheritdoc/>
+        public Task<Boolean> DERControlTakesOver(DERControlType      ControlType,
+                                                 GridEventFaultType  Fault,
+                                                 String?             ExtraInfo   = null)
+
+            => station.DERControls.TakesOver(ControlType, Fault, ExtraInfo);
+
+
+        /// <inheritdoc/>
+        public Task<Boolean> DERControlReleases()
+
+            => station.DERControls.Releases();
+
+        #endregion
+
+
         #region Boot(Reason, CancellationToken = default)
 
         /// <inheritdoc/>
@@ -694,12 +713,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             {
 
                 station.ForgetRegistration();
+                station.EventStreams.WillBoot();
 
                 if (!OnlyRegister)
                 {
 
                     station.Transactions.InterruptedBy(Reason);
                     station.Transactions.ForgetAuthorizations();
+                    station.BatterySwap?.WillBoot();
 
                     if (ConnectAnew is not null)
                         await ConnectAnew(thisBoot.Token);
@@ -804,6 +825,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             // What could not be told before.
             else
                 await station.FlushOfflineQueueAsync();
+
+            await station.EventStreams.Update();
+            await station.DERControls. Update();
+            await (station.BatterySwap?.Tell() ?? Task.CompletedTask);
 
             // What an external system has set meanwhile comes before the transactions it is about.
             await station.SmartCharging.BackOnline();
@@ -1025,6 +1050,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             station.NetworkConfigurations.StopReconnecting();
             station.Transactions.         Dispose();
             station.                      ForgetPeriodicMonitors();
+            station.EventStreams.         Dispose();
+            station.DERControls.          Dispose();
+            station.BatterySwap?.         Dispose();
 
         }
 

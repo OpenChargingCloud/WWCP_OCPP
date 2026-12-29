@@ -44,7 +44,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// <summary>
         /// The translation of the messages of OCPP 2.1.
         /// </summary>
-        public static MessagesAsCBOR Of { get; } = new (typeof(OCPPMessagesAsCBOR).Assembly);
+        public static MessagesAsCBOR Of { get; } = new (
+
+                                                       typeof(OCPPMessagesAsCBOR).Assembly,
+
+                                                       // The classes keep a better name than their actions have.
+                                                       new Dictionary<String, String> {
+                                                           { "VATNumberValidation",      "VatNumberValidation"    },
+                                                           { "GetPeriodicEventStreams",  "GetPeriodicEventStream" }
+                                                       }
+
+                                                   );
 
 
         /// <inheritdoc cref="MessagesAsCBOR.Requests"/>

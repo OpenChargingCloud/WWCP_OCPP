@@ -27,11 +27,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// <param name="IsEVReady">Whether the EV takes energy as soon as it is offered.</param>
     /// <param name="IsEVSuspended">Whether the EV does not want any energy.</param>
     /// <param name="IsEVSESuspended">Whether the EVSE does not offer any energy.</param>
+    /// <param name="IsEnergyLimitReached">Whether the EVSE does not offer any energy, as there is as much of it already as there shall be.</param>
     public readonly record struct EVSEFacts(Boolean  IsParkingBayOccupied   = false,
                                             Boolean  IsEVConnected          = false,
                                             Boolean  IsEVReady              = false,
                                             Boolean  IsEVSuspended          = false,
-                                            Boolean  IsEVSESuspended        = false);
+                                            Boolean  IsEVSESuspended        = false,
+                                            Boolean  IsEnergyLimitReached   = false);
 
 
     /// <summary>

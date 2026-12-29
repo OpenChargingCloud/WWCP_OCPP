@@ -187,12 +187,13 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("PushDNS",                           "dns:run"),
             ActionPermission.Needs("NotifyWebPaymentFailed",            "session:run"),
             ActionPermission.Needs("BatterySwap",                       "session:run"),
-            ActionPermission.Needs("VATNumberValidation",               "session:run"),
+            ActionPermission.Needs("VatNumberValidation",               "session:run"),
             ActionPermission.Needs("NotifyDERAlarm",                    "power:read"),
             ActionPermission.Needs("NotifyDERStartStop",                "power:read"),
             ActionPermission.Needs("ReportDERControl",                  "power:read"),
             ActionPermission.Needs("OpenPeriodicEventStream",           "monitoring:read"),
             ActionPermission.Needs("ClosePeriodicEventStream",          "monitoring:read"),
+            ActionPermission.Needs("NotifyPeriodicEventStream",         "monitoring:read"),
 
             #endregion
 
@@ -216,7 +217,7 @@ namespace cloud.charging.open.protocols.OCPP.Node
             ActionPermission.Needs("GetDefaultChargingTariff",          "tariffs:read"),
             ActionPermission.Needs("GetUserChargingTariff",             "tariffs:read"),
             ActionPermission.Needs("GetDERControl",                     "power:read"),
-            ActionPermission.Needs("GetPeriodicEventStreams",           "monitoring:read"),
+            ActionPermission.Needs("GetPeriodicEventStream",            "monitoring:read"),
             ActionPermission.Needs("GetCertificateChainStatus",         "certificates:read"),
             ActionPermission.Needs("GetSignerRoles",                    "signatures:read"),
             ActionPermission.Needs("GetSignaturePolicy",                "signatures:read"),

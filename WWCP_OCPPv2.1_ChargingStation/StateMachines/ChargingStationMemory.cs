@@ -167,6 +167,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    new JProperty("evses",         new JArray(evses.    OrderBy(evse     => evse.Key).    Select(evse     => evse.    Value))),
 
                    new JProperty("chargingProfiles",  station.SmartCharging.ToJSON()),
+                   new JProperty("derControls",       station.DERControls.  ToJSON()),
 
                    new JProperty("reservations",  new JArray(station.Reservations.OrderBy(reservation => reservation.Created).Select(reservation => JSONObject.Create(
 
@@ -207,6 +208,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (private) SetAll(Data)
+
+        private Task<IReadOnlyList<SetVariableResult>> SetAll(IEnumerable<SetVariableData> Data)
+
+            => DeviceModel.SetVariablesAsync(
+                   new SetVariablesRequest(SourceRouting.To(station.Id), Data),
+                   (name, evse) => station.GetComponentConfigs(name, evse)
+               );
+
+        #endregion
+
         #region (internal) Restore()
 
         /// <summary>
@@ -232,10 +244,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             {
 
                 var request = new SetVariablesRequest(SourceRouting.To(station.Id), data);
-                var results = await DeviceModel.SetVariablesAsync(
-                                        request,
-                                        (name, evse) => station.GetComponentConfigs(name, evse)
-                                    );
+                var results = (await SetAll(data)).ToArray();
+
+                // What another variable did not allow yet may be possible now.
+                var again   = results.Select((result, index) => (result, index)).
+                                      Where (one => one.result.AttributeStatus == SetVariableStatus.Rejected).
+                                      Select(one => one.index).
+                                      ToArray();
+
+                if (again.Length > 0)
+                    foreach (var (index, result) in again.Zip(await SetAll([.. again.Select(index => data[index])])))
+                        results[index] = result;
 
                 foreach (var (one, result) in data.Zip(results))
                     if (result.AttributeStatus != SetVariableStatus.Accepted &&
@@ -291,6 +310,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             #endregion
 
             station.SmartCharging.Restore(ObjectsOf(json["chargingProfiles"]));
+            station.DERControls.  Restore(ObjectsOf(json["derControls"]));
 
             #region What is in service, and the transactions that were under way
 

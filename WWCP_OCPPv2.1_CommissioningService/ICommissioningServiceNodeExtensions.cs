@@ -3357,6 +3357,449 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CMS
 
         #endregion
 
+        #region SetDERControl                 (Destination, IsDefault, ControlId, ControlType, Curve = null, EnterService = null, FixedPowerFactorAbsorbing = null, FixedPowerFactorInjecting = null, FixedVAR = null, FrequencyDroop = null, Gradient = null, LimitMaxDischarge = null, ...)
+
+        /// <summary>
+        /// Set a DER control.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// <param name="IsDefault">Whether this is about default controls, or about scheduled ones.</param>
+        /// <param name="ControlId">The identification of the DER control.</param>
+        /// <param name="ControlType">The type of the DER control.</param>
+        /// <param name="Curve">The optional curve.</param>
+        /// <param name="EnterService">The optional enter service parameters.</param>
+        /// <param name="FixedPowerFactorAbsorbing">The optional fixed power factor when absorbing.</param>
+        /// <param name="FixedPowerFactorInjecting">The optional fixed power factor when injecting.</param>
+        /// <param name="FixedVAR">The optional fixed VAR.</param>
+        /// <param name="FrequencyDroop">The optional frequency droop.</param>
+        /// <param name="Gradient">The optional gradient.</param>
+        /// <param name="LimitMaxDischarge">The optional limit of the discharge power.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.SetDERControlResponse>
+
+            SetDERControl(this ICommissioningServiceNode  CSMS,
+
+                          SourceRouting                   Destination,
+                          Boolean                         IsDefault,
+                          DERControl_Id                   ControlId,
+                          DERControlType                  ControlType,
+                          DERCurve?                       Curve                       = null,
+                          DEREnterService?                EnterService                = null,
+                          DERFixedPowerFactor?            FixedPowerFactorAbsorbing   = null,
+                          DERFixedPowerFactor?            FixedPowerFactorInjecting   = null,
+                          DERFixedVAR?                    FixedVAR                    = null,
+                          DERFrequencyDroop?              FrequencyDroop              = null,
+                          DERGradient?                    Gradient                    = null,
+                          DERLimitMaxDischarge?           LimitMaxDischarge           = null,
+
+                          CustomData?                     CustomData                  = null,
+
+                          IEnumerable<KeyPair>?           SignKeys                    = null,
+                          IEnumerable<SignInfo>?          SignInfos                   = null,
+                          IEnumerable<Signature>?         Signatures                  = null,
+
+                          Request_Id?                     RequestId                   = null,
+                          DateTimeOffset?                 RequestTimestamp            = null,
+                          TimeSpan?                       RequestTimeout              = null,
+                          EventTracking_Id?               EventTrackingId             = null,
+                          SerializationFormats?           SerializationFormat         = null,
+                          CancellationToken               CancellationToken           = default)
+
+
+                => CSMS.OCPP.OUT.SetDERControl(
+                       new CSMS.SetDERControlRequest(
+
+                           Destination,
+
+                           IsDefault,
+                           ControlId,
+                           ControlType,
+                           Curve,
+                           EnterService,
+                           FixedPowerFactorAbsorbing,
+                           FixedPowerFactorInjecting,
+                           FixedVAR,
+                           FrequencyDroop,
+                           Gradient,
+                           LimitMaxDischarge,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
+        #region GetDERControl                 (Destination, GetDERControlRequestId, IsDefault = null, ControlType = null, ControlId = null, ...)
+
+        /// <summary>
+        /// Ask for a report of DER controls.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// <param name="GetDERControlRequestId">The identification of the GetDERControl request.</param>
+        /// <param name="IsDefault">Whether this is about default controls, or about scheduled ones.</param>
+        /// <param name="ControlType">The type of the DER control.</param>
+        /// <param name="ControlId">The identification of the DER control.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.GetDERControlResponse>
+
+            GetDERControl(this ICommissioningServiceNode  CSMS,
+
+                          SourceRouting                   Destination,
+                          Int32                           GetDERControlRequestId,
+                          Boolean?                        IsDefault             = null,
+                          DERControlType?                 ControlType           = null,
+                          DERControl_Id?                  ControlId             = null,
+
+                          CustomData?                     CustomData            = null,
+
+                          IEnumerable<KeyPair>?           SignKeys              = null,
+                          IEnumerable<SignInfo>?          SignInfos             = null,
+                          IEnumerable<Signature>?         Signatures            = null,
+
+                          Request_Id?                     RequestId             = null,
+                          DateTimeOffset?                 RequestTimestamp      = null,
+                          TimeSpan?                       RequestTimeout        = null,
+                          EventTracking_Id?               EventTrackingId       = null,
+                          SerializationFormats?           SerializationFormat   = null,
+                          CancellationToken               CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.GetDERControl(
+                       new CSMS.GetDERControlRequest(
+
+                           Destination,
+
+                           GetDERControlRequestId,
+                           IsDefault,
+                           ControlType,
+                           ControlId,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
+        #region ClearDERControl               (Destination, IsDefault, ControlType = null, ControlId = null, ...)
+
+        /// <summary>
+        /// Clear DER controls.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// <param name="IsDefault">Whether this is about default controls, or about scheduled ones.</param>
+        /// <param name="ControlType">The type of the DER control.</param>
+        /// <param name="ControlId">The identification of the DER control.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.ClearDERControlResponse>
+
+            ClearDERControl(this ICommissioningServiceNode  CSMS,
+
+                            SourceRouting                   Destination,
+                            Boolean                         IsDefault,
+                            DERControlType?                 ControlType           = null,
+                            DERControl_Id?                  ControlId             = null,
+
+                            CustomData?                     CustomData            = null,
+
+                            IEnumerable<KeyPair>?           SignKeys              = null,
+                            IEnumerable<SignInfo>?          SignInfos             = null,
+                            IEnumerable<Signature>?         Signatures            = null,
+
+                            Request_Id?                     RequestId             = null,
+                            DateTimeOffset?                 RequestTimestamp      = null,
+                            TimeSpan?                       RequestTimeout        = null,
+                            EventTracking_Id?               EventTrackingId       = null,
+                            SerializationFormats?           SerializationFormat   = null,
+                            CancellationToken               CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.ClearDERControl(
+                       new CSMS.ClearDERControlRequest(
+
+                           Destination,
+
+                           IsDefault,
+                           ControlType,
+                           ControlId,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
+        #region AdjustPeriodicEventStream     (Destination, StreamId, Parameters, ...)
+
+        /// <summary>
+        /// Change how often a periodic event stream is sent.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// <param name="StreamId">The identification of the stream.</param>
+        /// <param name="Parameters">How often to send the stream.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.AdjustPeriodicEventStreamResponse>
+
+            AdjustPeriodicEventStream(this ICommissioningServiceNode  CSMS,
+
+                                      SourceRouting                   Destination,
+                                      PeriodicEventStream_Id          StreamId,
+                                      PeriodicEventStreamParameters   Parameters,
+
+                                      CustomData?                     CustomData            = null,
+
+                                      IEnumerable<KeyPair>?           SignKeys              = null,
+                                      IEnumerable<SignInfo>?          SignInfos             = null,
+                                      IEnumerable<Signature>?         Signatures            = null,
+
+                                      Request_Id?                     RequestId             = null,
+                                      DateTimeOffset?                 RequestTimestamp      = null,
+                                      TimeSpan?                       RequestTimeout        = null,
+                                      EventTracking_Id?               EventTrackingId       = null,
+                                      SerializationFormats?           SerializationFormat   = null,
+                                      CancellationToken               CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.AdjustPeriodicEventStream(
+                       new CSMS.AdjustPeriodicEventStreamRequest(
+
+                           Destination,
+
+                           StreamId,
+                           Parameters,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
+        #region GetPeriodicEventStreams       (Destination, ...)
+
+        /// <summary>
+        /// Ask for all open periodic event streams.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.GetPeriodicEventStreamsResponse>
+
+            GetPeriodicEventStreams(this ICommissioningServiceNode  CSMS,
+
+                                    SourceRouting                   Destination,
+
+                                    CustomData?                     CustomData            = null,
+
+                                    IEnumerable<KeyPair>?           SignKeys              = null,
+                                    IEnumerable<SignInfo>?          SignInfos             = null,
+                                    IEnumerable<Signature>?         Signatures            = null,
+
+                                    Request_Id?                     RequestId             = null,
+                                    DateTimeOffset?                 RequestTimestamp      = null,
+                                    TimeSpan?                       RequestTimeout        = null,
+                                    EventTracking_Id?               EventTrackingId       = null,
+                                    SerializationFormats?           SerializationFormat   = null,
+                                    CancellationToken               CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.GetPeriodicEventStreams(
+                       new CSMS.GetPeriodicEventStreamsRequest(
+
+                           Destination,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
+        #region RequestBatterySwap            (Destination, RequestBatterySwapRequestId, IdToken, ...)
+
+        /// <summary>
+        /// Request a battery swap for the given identification token.
+        /// </summary>
+        /// <param name="Destination">The networking node identification.</param>
+        /// <param name="RequestBatterySwapRequestId">The identification of this swap.</param>
+        /// <param name="IdToken">Who swaps the batteries.</param>
+        /// 
+        /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
+        /// 
+        /// <param name="SignKeys">An optional enumeration of keys to sign this message.</param>
+        /// <param name="SignInfos">An optional enumeration of information to sign this message.</param>
+        /// <param name="Signatures">An optional enumeration of cryptographic signatures for this message.</param>
+        /// 
+        /// <param name="RequestId">An optional request identification.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional timeout for this request.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
+        /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        public static Task<CS.RequestBatterySwapResponse>
+
+            RequestBatterySwap(this ICommissioningServiceNode  CSMS,
+
+                               SourceRouting                   Destination,
+                               Int32                           RequestBatterySwapRequestId,
+                               IdToken                         IdToken,
+
+                               CustomData?                     CustomData            = null,
+
+                               IEnumerable<KeyPair>?           SignKeys              = null,
+                               IEnumerable<SignInfo>?          SignInfos             = null,
+                               IEnumerable<Signature>?         Signatures            = null,
+
+                               Request_Id?                     RequestId             = null,
+                               DateTimeOffset?                 RequestTimestamp      = null,
+                               TimeSpan?                       RequestTimeout        = null,
+                               EventTracking_Id?               EventTrackingId       = null,
+                               SerializationFormats?           SerializationFormat   = null,
+                               CancellationToken               CancellationToken     = default)
+
+
+                => CSMS.OCPP.OUT.RequestBatterySwap(
+                       new CSMS.RequestBatterySwapRequest(
+
+                           Destination,
+
+                           RequestBatterySwapRequestId,
+                           IdToken,
+
+                           SignKeys,
+                           SignInfos,
+                           Signatures,
+
+                           CustomData,
+
+                           RequestId        ?? CSMS.NextRequestId,
+                           RequestTimestamp ?? CSMS.Now,
+                           RequestTimeout   ?? CSMS.OCPP.DefaultRequestTimeout,
+                           EventTrackingId  ?? EventTracking_Id.New,
+                           NetworkPath.From(CSMS.Id),
+                           SerializationFormat,
+                           CancellationToken
+
+                       )
+                   );
+
+        #endregion
+
 
     }
 

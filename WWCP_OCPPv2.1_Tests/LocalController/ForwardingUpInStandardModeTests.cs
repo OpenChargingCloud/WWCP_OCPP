@@ -1781,6 +1781,94 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.LocalController
 
         #endregion
 
+
+        #region ADiagnosticsMessage_CanBeFiltered()
+
+        /// <summary>
+        /// The filter of a diagnostics message decides as that of any other message: what it
+        /// rejects is not forwarded, and what it lets pass is.
+        /// </summary>
+        [Test]
+        public async Task ADiagnosticsMessage_CanBeFiltered()
+        {
+
+            var cs1         = await AStation("CS-STD-40");
+            var filtered    = new List<NotifyDNSPushTestResultRequest>();
+            var forwards    = false;
+
+            OCPPv2_1.NetworkingNode.OnNotifyDNSPushTestResultRequestFilterDelegate filter = (timestamp, sender, connection, request, cancellationToken) => {
+
+                filtered.Add(request);
+
+                return Task.FromResult(
+                           forwards
+                               ? new OCPPv2_1.NetworkingNode.RequestForwardingDecision<NotifyDNSPushTestResultRequest, OCPPv2_1.CSMS.NotifyDNSPushTestResultResponse>(request, cloud.charging.open.protocols.OCPP.NetworkingNode.ForwardingDecisions.FORWARD)
+                               : OCPPv2_1.NetworkingNode.RequestForwardingDecision<NotifyDNSPushTestResultRequest, OCPPv2_1.CSMS.NotifyDNSPushTestResultResponse>.REJECT(request, "Not this one!")
+                       );
+
+            };
+
+            localController!.OCPP.FORWARD.OnNotifyDNSPushTestResultRequestFilter += filter;
+
+            try
+            {
+
+                var before    = localController.OCPP.FORWARD.ForwardedMessages;
+
+                var rejected  = await cs1.NotifyDNSPushTestResult(
+                                          TestRequestId:   42,
+                                          Stage:           "Subscribed",
+                                          RequestTimeout:  TimeSpan.FromSeconds(10)
+                                      );
+
+                var between   = localController.OCPP.FORWARD.ForwardedMessages;
+                forwards      = true;
+
+                await cs1.NotifyDNSPushTestResult(
+                          TestRequestId:   43,
+                          Stage:           "Subscribed",
+                          RequestTimeout:  TimeSpan.FromSeconds(10)
+                      );
+
+                Assert.Multiple(() => {
+                    Assert.That(rejected.Result.ResultCode,                      Is.EqualTo(ResultCode.Filtered),  $"{rejected.Result}");
+                    Assert.That(between,                                         Is.EqualTo(before),               "not forwarded");
+                    Assert.That(localController.OCPP.FORWARD.ForwardedMessages,  Is.GreaterThan(between),          "forwarded");
+                    Assert.That(filtered.Select(request => request.TestRequestId),  Is.EqualTo(new[] { 42, 43 }));
+                });
+
+            }
+            finally
+            {
+                localController!.OCPP.FORWARD.OnNotifyDNSPushTestResultRequestFilter -= filter;
+            }
+
+        }
+
+        #endregion
+
+        #region EveryDiagnosticsMessage_HasAFilter(Action)
+
+        /// <summary>
+        /// Without its method an action is treated by the default decision, and nobody is asked.
+        /// </summary>
+        [Test]
+        public void EveryDiagnosticsMessage_HasAFilter([Values("AdjustTimeScale", "AttachCable",   "GetDNSSubscriptions", "GetExecutingEnvironment", "GetPWMValue",
+                                                               "QueryDNS",        "QueryModbus",   "SetCEVoltage",        "SetCPVoltage",            "SetErrorState",
+                                                               "SetIDVoltage",    "SwipeRFIDCard", "TestDNSPush",         "TimeTravel",              "NotifyDNSPushTestResult")] String Action)
+        {
+
+            var forward = typeof(OCPPv2_1.NetworkingNode.OCPPWebSocketAdapterFORWARD);
+
+            Assert.Multiple(() => {
+                Assert.That(forward.GetMethod($"Forward_{Action}"),           Is.Not.Null);
+                Assert.That(forward.GetEvent ($"On{Action}RequestFilter"),    Is.Not.Null);
+            });
+
+        }
+
+        #endregion
+
     }
 
 }

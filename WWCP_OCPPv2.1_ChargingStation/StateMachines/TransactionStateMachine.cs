@@ -195,7 +195,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             return Report(
                        null,
-                       Facts.IsEVSuspended && !Facts.IsEVSESuspended
+                       Facts.IsEVSuspended && !Facts.IsEVSESuspended && !Facts.IsEnergyLimitReached
                            ? StopTransactionReason.StoppedByEV
                            : null
                    );
@@ -477,7 +477,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             return MayStart && TransactionId is null
                        ? Report(
-                             Authorization == AuthorizationStates.Authorized
+                             Authorization == AuthorizationStates.Authorized && !settings.IsOnlyEVConnected
                                  ? RemoteStartId.HasValue
                                        ? TriggerReason.RemoteStart
                                        : TriggerReason.Authorized
@@ -609,7 +609,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (chargingState != ChargingState)
             {
                 SetChargingState(chargingState);
-                Follow(steps, OCPPv2_1.TriggerReason.ChargingStateChanged, StoppedReason, IsAnEnd: false, IsTheEnd: false);
+
+                Follow(
+                    steps,
+
+                    // S04.FR.06
+                    chargingState == ChargingStates.SuspendedEVSE && Facts.IsEnergyLimitReached
+                        ? OCPPv2_1.TriggerReason.EnergyLimitReached
+                        : OCPPv2_1.TriggerReason.ChargingStateChanged,
+
+                    StoppedReason,
+                    IsAnEnd:   false,
+                    IsTheEnd:  false
+                );
+
             }
 
             return steps;
@@ -782,7 +795,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    : Authorization != AuthorizationStates.Authorized || (TransactionId is null && !MayStart)
                          ? ChargingStates.EVConnected
 
-                         : Facts.IsEVSESuspended || isEnergyWithheld
+                         : Facts.IsEVSESuspended || Facts.IsEnergyLimitReached || isEnergyWithheld
                                ? ChargingStates.SuspendedEVSE
 
                                : Facts.IsEVSuspended

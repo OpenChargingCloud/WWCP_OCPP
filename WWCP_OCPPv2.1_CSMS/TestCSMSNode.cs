@@ -1036,6 +1036,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
             #region OnBootNotification
 
             WireRegistration();
+            WireEventStreams();
+            WireDERControls();
+            WireBatterySwaps();
+            WireValidations();
 
             OCPP.IN.OnBootNotification += async (timestamp,
                                                  sender,
@@ -1216,6 +1220,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 // GeneratedAt
                 // MonitoringData
                 // ToBeContinued
+
+                EventStreams.Know(request.NetworkPath.Source, request.MonitoringData);
 
                 return Task.FromResult(
                            new NotifyMonitoringReportResponse(

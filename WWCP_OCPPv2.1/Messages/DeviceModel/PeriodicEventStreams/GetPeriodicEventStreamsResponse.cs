@@ -22,6 +22,7 @@ using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using System.Diagnostics.CodeAnalysis;
@@ -81,8 +82,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #region Constructor(s)
 
-        #region GetPeriodicEventStreamResponse(Request, Status = null, StatusInfo = null, ...)
-
         /// <summary>
         /// Create a new open periodic event stream response.
         /// </summary>
@@ -90,7 +89,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="Status">An optional response status.</param>
         /// <param name="StatusInfo">An optional element providing more information about the response status.</param>
         /// <param name="ConstantStreamData">An optional enumeration of the constant parts of periodic event streams.</param>
-        /// <param name="ResponseTimestamp">An optional response timestamp.</param>
+        /// 
+        /// <param name="Result">The machine-readable result code.</param>
+        /// <param name="ResponseTimestamp">The timestamp of the response message.</param>
+        /// 
+        /// <param name="Destination">The destination identification of the message within the overlay network.</param>
+        /// <param name="NetworkPath">The networking path of the message through the overlay network.</param>
         /// 
         /// <param name="SignKeys">An optional enumeration of keys to be used for signing this response.</param>
         /// <param name="SignInfos">An optional enumeration of information to be used for signing this response.</param>
@@ -98,29 +102,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// 
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
         public GetPeriodicEventStreamsResponse(GetPeriodicEventStreamsRequest    Request,
-                                               GenericStatus?                    Status               = null,
-                                               StatusInfo?                       StatusInfo           = null,
-                                               IEnumerable<ConstantStreamData>?  ConstantStreamData   = null,
-                                               DateTimeOffset?                   ResponseTimestamp    = null,
+                                               GenericStatus?                    Status                = null,
+                                               StatusInfo?                       StatusInfo            = null,
+                                               IEnumerable<ConstantStreamData>?  ConstantStreamData    = null,
 
-                                               IEnumerable<KeyPair>?             SignKeys             = null,
-                                               IEnumerable<SignInfo>?            SignInfos            = null,
-                                               IEnumerable<Signature>?           Signatures           = null,
+                                               Result?                           Result                = null,
+                                               DateTimeOffset?                   ResponseTimestamp     = null,
 
-                                               CustomData?                       CustomData           = null)
+                                               SourceRouting?                    Destination           = null,
+                                               NetworkPath?                      NetworkPath           = null,
+
+                                               IEnumerable<KeyPair>?             SignKeys              = null,
+                                               IEnumerable<SignInfo>?            SignInfos             = null,
+                                               IEnumerable<Signature>?           Signatures            = null,
+
+                                               CustomData?                       CustomData            = null,
+
+                                               SerializationFormats?             SerializationFormat   = null,
+                                               CancellationToken                 CancellationToken     = default)
 
             : base(Request,
-                   Result.OK(),
+                   Result ?? Result.OK(),
                    ResponseTimestamp,
 
-                   null,
-                   null,
+                   Destination,
+                   NetworkPath,
 
                    SignKeys,
                    SignInfos,
                    Signatures,
 
-                   CustomData)
+                   CustomData,
+
+                   SerializationFormat ?? SerializationFormats.JSON,
+                   CancellationToken)
 
         {
 
@@ -140,30 +155,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             }
 
         }
-
-        #endregion
-
-        #region GetPeriodicEventStreamResponse(Request, Result)
-
-        /// <summary>
-        /// Create a new open periodic event stream response.
-        /// </summary>
-        /// <param name="Request">The authorize request.</param>
-        /// <param name="Result">A result.</param>
-        public GetPeriodicEventStreamsResponse(GetPeriodicEventStreamsRequest  Request,
-                                               Result                          Result)
-
-            : base(Request,
-                   Result)
-
-        {
-
-            this.ConstantStreamData  = [];
-            this.Status              = GenericStatus.Rejected;
-
-        }
-
-        #endregion
 
         #endregion
 
@@ -257,25 +248,40 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (static) Parse   (Request, JSON, CustomGetPeriodicEventStreamResponseParser = null)
+        #region (static) Parse   (Request, JSON, Destination, NetworkPath, ...)
 
         /// <summary>
         /// Parse the given JSON representation of a get periodic event streams response.
         /// </summary>
         /// <param name="Request">The open periodic event stream request leading to this response.</param>
         /// <param name="JSON">The JSON to be parsed.</param>
+        /// <param name="Destination">The destination networking node identification or source routing path.</param>
+        /// <param name="NetworkPath">The network path of the response.</param>
+        /// <param name="ResponseTimestamp">The timestamp of the response message.</param>
         /// <param name="CustomGetPeriodicEventStreamResponseParser">A delegate to parse custom open periodic event stream responses.</param>
         public static GetPeriodicEventStreamsResponse Parse(GetPeriodicEventStreamsRequest                                 Request,
                                                             JObject                                                        JSON,
-                                                            CustomJObjectParserDelegate<GetPeriodicEventStreamsResponse>?  CustomGetPeriodicEventStreamResponseParser   = null)
+                                                            SourceRouting                                                  Destination,
+                                                            NetworkPath                                                    NetworkPath,
+                                                            DateTimeOffset?                                                ResponseTimestamp                            = null,
+                                                            CustomJObjectParserDelegate<GetPeriodicEventStreamsResponse>?  CustomGetPeriodicEventStreamResponseParser   = null,
+                                                            CustomJObjectParserDelegate<StatusInfo>?                       CustomStatusInfoParser                       = null,
+                                                            CustomJObjectParserDelegate<Signature>?                        CustomSignatureParser                        = null,
+                                                            CustomJObjectParserDelegate<CustomData>?                       CustomCustomDataParser                       = null)
         {
 
 
             if (TryParse(Request,
                          JSON,
+                         Destination,
+                         NetworkPath,
                          out var getPeriodicEventStreamResponse,
                          out var errorResponse,
-                         CustomGetPeriodicEventStreamResponseParser))
+                         ResponseTimestamp,
+                         CustomGetPeriodicEventStreamResponseParser,
+                         CustomStatusInfoParser,
+                         CustomSignatureParser,
+                         CustomCustomDataParser))
             {
                 return getPeriodicEventStreamResponse;
             }
@@ -287,21 +293,30 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (static) TryParse(Request, JSON, out GetPeriodicEventStreamResponse, out ErrorResponse, CustomGetPeriodicEventStreamResponseParser = null)
+        #region (static) TryParse(Request, JSON, Destination, NetworkPath, out GetPeriodicEventStreamResponse, out ErrorResponse, ...)
 
         /// <summary>
         /// Try to parse the given JSON representation of a get periodic event streams response.
         /// </summary>
         /// <param name="Request">The open periodic event stream request leading to this response.</param>
         /// <param name="JSON">The JSON to be parsed.</param>
+        /// <param name="Destination">The destination networking node identification or source routing path.</param>
+        /// <param name="NetworkPath">The network path of the response.</param>
         /// <param name="GetPeriodicEventStreamResponse">The parsed open periodic event stream response.</param>
         /// <param name="ErrorResponse">An optional error response.</param>
+        /// <param name="ResponseTimestamp">The timestamp of the response message.</param>
         /// <param name="CustomGetPeriodicEventStreamResponseParser">A delegate to parse custom open periodic event stream responses.</param>
         public static Boolean TryParse(GetPeriodicEventStreamsRequest                                 Request,
                                        JObject                                                        JSON,
+                                       SourceRouting                                                  Destination,
+                                       NetworkPath                                                    NetworkPath,
                                        [NotNullWhen(true)]  out GetPeriodicEventStreamsResponse?      GetPeriodicEventStreamResponse,
                                        [NotNullWhen(false)] out String?                               ErrorResponse,
-                                       CustomJObjectParserDelegate<GetPeriodicEventStreamsResponse>?  CustomGetPeriodicEventStreamResponseParser   = null)
+                                       DateTimeOffset?                                                ResponseTimestamp                            = null,
+                                       CustomJObjectParserDelegate<GetPeriodicEventStreamsResponse>?  CustomGetPeriodicEventStreamResponseParser   = null,
+                                       CustomJObjectParserDelegate<StatusInfo>?                       CustomStatusInfoParser                       = null,
+                                       CustomJObjectParserDelegate<Signature>?                        CustomSignatureParser                        = null,
+                                       CustomJObjectParserDelegate<CustomData>?                       CustomCustomDataParser                       = null)
         {
 
             try
@@ -381,15 +396,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
 
                 GetPeriodicEventStreamResponse = new GetPeriodicEventStreamsResponse(
+
                                                      Request,
+
                                                      Status,
                                                      StatusInfo,
                                                      ConstantStreamData,
+
                                                      null,
+                                                     ResponseTimestamp,
+
+                                                     Destination,
+                                                     NetworkPath,
+
                                                      null,
                                                      null,
                                                      Signatures,
+
                                                      CustomData
+
                                                  );
 
                 if (CustomGetPeriodicEventStreamResponseParser is not null)
@@ -478,13 +503,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         /// <param name="Request">The request leading to this response.</param>
         /// <param name="CBOR">The CBOR to be read.</param>
+        /// <param name="Destination">The destination networking node identification or source routing path.</param>
+        /// <param name="NetworkPath">The network path of the message.</param>
         /// <param name="GetPeriodicEventStreamResponse"></param>
         /// <param name="ErrorResponse">An optional error response.</param>
+        /// <param name="ResponseTimestamp">An optional response timestamp.</param>
         /// <param name="CustomGetPeriodicEventStreamResponseParser">A delegate to read custom GetPeriodicEventStreams responses.</param>
         public static Boolean TryParseCBOR(GetPeriodicEventStreamsRequest                              Request,
                                            CBORValue                                                   CBOR,
+                                           SourceRouting                                               Destination,
+                                           NetworkPath                                                 NetworkPath,
                                            [NotNullWhen(true)]  out GetPeriodicEventStreamsResponse?   GetPeriodicEventStreamResponse,
                                            [NotNullWhen(false)] out String?                            ErrorResponse,
+                                           DateTimeOffset?                                             ResponseTimestamp                            = null,
                                            CustomCBORParserDelegate<GetPeriodicEventStreamsResponse>?  CustomGetPeriodicEventStreamResponseParser   = null)
         {
 
@@ -561,15 +592,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
 
                 GetPeriodicEventStreamResponse = new GetPeriodicEventStreamsResponse(
+
                                                      Request,
+
                                                      Status,
                                                      StatusInfo,
                                                      ConstantStreamData,
+
                                                      null,
+                                                     ResponseTimestamp,
+
+                                                     Destination,
+                                                     NetworkPath,
+
                                                      null,
                                                      null,
                                                      Signatures,
+
                                                      CustomData
+
                                                  );
 
                 if (CustomGetPeriodicEventStreamResponseParser is not null)
@@ -621,12 +662,102 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #region Static methods
 
         /// <summary>
-        /// The open periodic event stream failed.
+        /// The get periodic event streams failed because of a request error.
         /// </summary>
-        public static GetPeriodicEventStreamsResponse Failed(GetPeriodicEventStreamsRequest Request)
+        /// <param name="Request">The get periodic event streams request.</param>
+        public static GetPeriodicEventStreamsResponse RequestError(GetPeriodicEventStreamsRequest  Request,
+                                                                   EventTracking_Id                EventTrackingId,
+                                                                   ResultCode                      ErrorCode,
+                                                                   String?                         ErrorDescription    = null,
+                                                                   JObject?                        ErrorDetails        = null,
+                                                                   DateTimeOffset?                 ResponseTimestamp   = null,
+
+                                                                   SourceRouting?                  Destination         = null,
+                                                                   NetworkPath?                    NetworkPath         = null,
+
+                                                                   IEnumerable<KeyPair>?           SignKeys            = null,
+                                                                   IEnumerable<SignInfo>?          SignInfos           = null,
+                                                                   IEnumerable<Signature>?         Signatures          = null,
+
+                                                                   CustomData?                     CustomData          = null)
+
+            => new (
+
+                   Request,
+                   GenericStatus.Rejected,
+                   Result:             Result.FromErrorResponse(
+                                           ErrorCode,
+                                           ErrorDescription,
+                                           ErrorDetails
+                                       ),
+                   ResponseTimestamp:  ResponseTimestamp,
+
+                   Destination:        Destination,
+                   NetworkPath:        NetworkPath,
+
+                   SignKeys:           SignKeys,
+                   SignInfos:          SignInfos,
+                   Signatures:         Signatures,
+
+                   CustomData:         CustomData
+
+               );
+
+
+        /// <summary>
+        /// The get periodic event streams failed.
+        /// </summary>
+        /// <param name="Request">The get periodic event streams request.</param>
+        /// <param name="ErrorDescription">An error description.</param>
+        public static GetPeriodicEventStreamsResponse FormationViolation(GetPeriodicEventStreamsRequest  Request,
+                                                                         String                          ErrorDescription)
 
             => new (Request,
-                    Result.Server());
+                    GenericStatus.Rejected,
+                    Result:  Result.FormationViolation(
+                                 $"Invalid data format: {ErrorDescription}"
+                             ));
+
+
+        /// <summary>
+        /// The get periodic event streams failed.
+        /// </summary>
+        /// <param name="Request">The get periodic event streams request.</param>
+        /// <param name="ErrorDescription">An error description.</param>
+        public static GetPeriodicEventStreamsResponse SignatureError(GetPeriodicEventStreamsRequest  Request,
+                                                                     String                          ErrorDescription)
+
+            => new (Request,
+                    GenericStatus.Rejected,
+                    Result:  Result.SignatureError(
+                                 $"Invalid signature(s): {ErrorDescription}"
+                             ));
+
+
+        /// <summary>
+        /// The get periodic event streams failed.
+        /// </summary>
+        /// <param name="Request">The get periodic event streams request.</param>
+        /// <param name="Description">An optional error description.</param>
+        public static GetPeriodicEventStreamsResponse Failed(GetPeriodicEventStreamsRequest  Request,
+                                                             String?                         Description   = null)
+
+            => new (Request,
+                    GenericStatus.Rejected,
+                    Result:  Result.Server(Description));
+
+
+        /// <summary>
+        /// The get periodic event streams failed because of an exception.
+        /// </summary>
+        /// <param name="Request">The get periodic event streams request.</param>
+        /// <param name="Exception">The exception.</param>
+        public static GetPeriodicEventStreamsResponse ExceptionOccurred(GetPeriodicEventStreamsRequest  Request,
+                                                                        Exception                       Exception)
+
+            => new (Request,
+                    GenericStatus.Rejected,
+                    Result:  Result.FromException(Exception));
 
         #endregion
 

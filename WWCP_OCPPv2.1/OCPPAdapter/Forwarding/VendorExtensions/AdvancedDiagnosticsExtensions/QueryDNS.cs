@@ -1,0 +1,237 @@
+/*
+ * Copyright (c) 2014-2025 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * This file is part of WWCP OCPP <https://github.com/OpenChargingCloud/WWCP_OCPP>
+ *
+ * Licensed under the Affero GPL license, Version 3.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.gnu.org/licenses/agpl.html
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#region Usings
+
+using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.Hermod;
+using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
+using org.GraphDefined.Vanaheimr.Hermod.Messaging;
+
+using cloud.charging.open.protocols.OCPP.WebSockets;
+using cloud.charging.open.protocols.OCPP.NetworkingNode;
+using cloud.charging.open.protocols.OCPPv2_1.CS;
+using cloud.charging.open.protocols.OCPPv2_1.CSMS;
+
+#endregion
+
+namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
+{
+
+    #region Delegates
+
+    /// <summary>
+    /// A QueryDNS request.
+    /// </summary>
+    /// <param name="Timestamp">The timestamp of the request.</param>
+    /// <param name="Sender">The sender of the request.</param>
+    /// <param name="Connection">The HTTP WebSocket connection.</param>
+    /// <param name="Request">The request.</param>
+    /// <param name="CancellationToken">A token to cancel this request.</param>
+    public delegate Task<RequestForwardingDecision<QueryDNSRequest, QueryDNSResponse>>
+
+        OnQueryDNSRequestFilterDelegate(DateTimeOffset      Timestamp,
+                                        IEventSender        Sender,
+                                        IMessageConnection  Connection,
+                                        QueryDNSRequest     Request,
+                                        CancellationToken   CancellationToken);
+
+
+    /// <summary>
+    /// A filtered QueryDNS request.
+    /// </summary>
+    /// <param name="Timestamp">The timestamp of the request.</param>
+    /// <param name="Sender">The sender of the request.</param>
+    /// <param name="Connection">The HTTP WebSocket connection.</param>
+    /// <param name="Request">The request.</param>
+    /// <param name="ForwardingDecision">The forwarding decision.</param>
+    /// <param name="CancellationToken">A token to cancel this request.</param>
+    public delegate Task
+
+        OnQueryDNSRequestFilteredDelegate(DateTimeOffset                                                Timestamp,
+                                          IEventSender                                                  Sender,
+                                          IMessageConnection                                            Connection,
+                                          QueryDNSRequest                                               Request,
+                                          RequestForwardingDecision<QueryDNSRequest, QueryDNSResponse>  ForwardingDecision,
+                                          CancellationToken                                             CancellationToken);
+
+    #endregion
+
+    public partial class OCPPWebSocketAdapterFORWARD
+    {
+
+        #region Events
+
+        public event OnQueryDNSRequestReceivedDelegate?    OnQueryDNSRequestReceived;
+        public event OnQueryDNSRequestFilterDelegate?      OnQueryDNSRequestFilter;
+        public event OnQueryDNSRequestFilteredDelegate?    OnQueryDNSRequestFiltered;
+        public event OnQueryDNSRequestSentDelegate?        OnQueryDNSRequestSent;
+
+        public event OnQueryDNSResponseReceivedDelegate?   OnQueryDNSResponseReceived;
+        public event OnQueryDNSResponseSentDelegate?       OnQueryDNSResponseSent;
+
+        #endregion
+
+        public async Task<RequestForwardingDecision>
+
+            Forward_QueryDNS(OCPP_JSONRequestMessage    JSONRequestMessage,
+                             OCPP_BinaryRequestMessage  BinaryRequestMessage,
+                             IMessageConnection         WebSocketConnection,
+                             CancellationToken          CancellationToken   = default)
+
+        {
+
+            #region Parse the QueryDNS request
+
+            if (!QueryDNSRequest.TryParse(JSONRequestMessage.Payload,
+                                          JSONRequestMessage.RequestId,
+                                          JSONRequestMessage.Destination,
+                                          JSONRequestMessage.NetworkPath,
+                                          out var request,
+                                          out var errorResponse,
+                                          JSONRequestMessage.RequestTimestamp,
+                                          JSONRequestMessage.RequestTimeout - Now,
+                                          JSONRequestMessage.EventTrackingId,
+                                          parentNetworkingNode.OCPP.CustomQueryDNSRequestParser))
+            {
+                return RequestForwardingDecision.REJECT(errorResponse);
+            }
+
+            #endregion
+
+            #region Send OnQueryDNSRequestReceived event
+
+            await LogEvent(
+                      OnQueryDNSRequestReceived,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          Now,
+                          parentNetworkingNode,
+                          WebSocketConnection,
+                          request,
+                          CancellationToken
+                      )
+                  );
+
+            #endregion
+
+
+            #region Send OnQueryDNSRequestFilter event
+
+            var forwardingDecision = await CallFilter(
+                                               OnQueryDNSRequestFilter,
+                                               filter => filter.Invoke(
+                                                             Now,
+                                                             parentNetworkingNode,
+                                                             WebSocketConnection,
+                                                             request,
+                                                             CancellationToken
+                                                         )
+                                           );
+
+            #endregion
+
+            #region Default result
+
+            if (forwardingDecision is null && DefaultForwardingDecision == ForwardingDecisions.FORWARD)
+                forwardingDecision = new RequestForwardingDecision<QueryDNSRequest, QueryDNSResponse>(
+                                         request,
+                                         ForwardingDecisions.FORWARD
+                                     );
+
+            if (forwardingDecision is null ||
+               (forwardingDecision.Result == ForwardingDecisions.REJECT && forwardingDecision.RejectResponse is null))
+            {
+
+                var response = forwardingDecision?.RejectResponse ??
+                                   new QueryDNSResponse(
+                                       request,
+                                       GenericStatus.Rejected,
+                                       Result: Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
+                                   );
+
+                forwardingDecision = new RequestForwardingDecision<QueryDNSRequest, QueryDNSResponse>(
+                                         request,
+                                         ForwardingDecisions.REJECT,
+                                         response,
+                                         response.ToJSON(
+                                             parentNetworkingNode.OCPP.CustomQueryDNSResponseSerializer,
+                                             parentNetworkingNode.OCPP.CustomStatusInfoSerializer,
+                                             parentNetworkingNode.OCPP.CustomSignatureSerializer,
+                                             parentNetworkingNode.OCPP.CustomCustomDataSerializer
+                                         )
+                                     );
+
+            }
+
+            #endregion
+
+            if (forwardingDecision.NewRequest is not null)
+                forwardingDecision.NewJSONRequest = forwardingDecision.NewRequest.ToJSON(
+                                                        parentNetworkingNode.OCPP.CustomQueryDNSRequestSerializer,
+                                                        parentNetworkingNode.OCPP.CustomSignatureSerializer,
+                                                        parentNetworkingNode.OCPP.CustomCustomDataSerializer
+                                                    );
+
+            #region Send OnQueryDNSRequestFiltered event
+
+            await LogEvent(
+                      OnQueryDNSRequestFiltered,
+                      loggingDelegate => loggingDelegate.Invoke(
+                          Now,
+                          parentNetworkingNode,
+                          WebSocketConnection,
+                          request,
+                          forwardingDecision,
+                          CancellationToken
+                      )
+                  );
+
+            #endregion
+
+
+            #region Attach OnQueryDNSRequestSent event
+
+            if (forwardingDecision.Result == ForwardingDecisions.FORWARD)
+            {
+
+                var sentLogging = OnQueryDNSRequestSent;
+                if (sentLogging is not null)
+                    forwardingDecision.SentMessageLogger = async (sentMessageResult) =>
+                        await LogEvent(
+                                  OnQueryDNSRequestSent,
+                                  loggingDelegate => loggingDelegate.Invoke(
+                                      Now,
+                                      parentNetworkingNode,
+                                      sentMessageResult.Connection,
+                                      request,
+                                      sentMessageResult.Result,
+                                      CancellationToken
+                                  )
+                              );
+
+            }
+
+            #endregion
+
+            return forwardingDecision;
+
+
+        }
+
+    }
+
+}

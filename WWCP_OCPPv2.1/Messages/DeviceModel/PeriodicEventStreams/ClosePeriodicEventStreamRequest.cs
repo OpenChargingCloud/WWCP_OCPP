@@ -181,11 +181,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="RequestId">The request identification.</param>
         /// <param name="Destination">The destination networking node identification or source routing path.</param>
         /// <param name="NetworkPath">The network path of the request.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional request timeout.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
         /// <param name="CustomClosePeriodicEventStreamRequestParser">A delegate to parse custom ClosePeriodicEventStream requests.</param>
         public static ClosePeriodicEventStreamRequest Parse(JObject                                                        JSON,
                                                             Request_Id                                                     RequestId,
                                                             SourceRouting                                                  Destination,
                                                             NetworkPath                                                    NetworkPath,
+                                                            DateTimeOffset?                                                RequestTimestamp                              = null,
+                                                            TimeSpan?                                                      RequestTimeout                                = null,
+                                                            EventTracking_Id?                                              EventTrackingId                               = null,
                                                             CustomJObjectParserDelegate<ClosePeriodicEventStreamRequest>?  CustomClosePeriodicEventStreamRequestParser   = null)
         {
 
@@ -196,6 +202,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                          NetworkPath,
                          out var closePeriodicEventStreamRequest,
                          out var errorResponse,
+                         RequestTimestamp,
+                         RequestTimeout,
+                         EventTrackingId,
                          CustomClosePeriodicEventStreamRequestParser))
             {
                 return closePeriodicEventStreamRequest;
@@ -210,8 +219,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #region (static) TryParse(JSON, RequestId, Destination, NetworkPath, out ClosePeriodicEventStreamRequest, out ErrorResponse, ...)
 
-        // Note: The following is needed to satisfy pattern matching delegates! Do not refactor it!
-
         /// <summary>
         /// Try to parse the given JSON representation of a ClosePeriodicEventStream request.
         /// </summary>
@@ -221,31 +228,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="NetworkPath">The network path of the request.</param>
         /// <param name="ClosePeriodicEventStreamRequest">The parsed ClosePeriodicEventStream request.</param>
         /// <param name="ErrorResponse">An optional error response.</param>
-        public static Boolean TryParse(JObject                                                    JSON,
-                                       Request_Id                                                 RequestId,
-                                       SourceRouting                                              Destination,
-                                       NetworkPath                                                NetworkPath,
-                                       [NotNullWhen(true)]  out ClosePeriodicEventStreamRequest?  ClosePeriodicEventStreamRequest,
-                                       [NotNullWhen(false)] out String?                           ErrorResponse)
-
-            => TryParse(JSON,
-                        RequestId,
-                        Destination,
-                        NetworkPath,
-                        out ClosePeriodicEventStreamRequest,
-                        out ErrorResponse,
-                        null);
-
-
-        /// <summary>
-        /// Try to parse the given JSON representation of a ClosePeriodicEventStream request.
-        /// </summary>
-        /// <param name="JSON">The JSON to be parsed.</param>
-        /// <param name="RequestId">The request identification.</param>
-        /// <param name="Destination">The destination networking node identification or source routing path.</param>
-        /// <param name="NetworkPath">The network path of the request.</param>
-        /// <param name="ClosePeriodicEventStreamRequest">The parsed ClosePeriodicEventStream request.</param>
-        /// <param name="ErrorResponse">An optional error response.</param>
+        /// <param name="RequestTimestamp">An optional request timestamp.</param>
+        /// <param name="RequestTimeout">An optional request timeout.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
         /// <param name="CustomClosePeriodicEventStreamRequestParser">A delegate to parse custom ClosePeriodicEventStream requests.</param>
         public static Boolean TryParse(JObject                                                        JSON,
                                        Request_Id                                                     RequestId,
@@ -253,7 +238,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                        NetworkPath                                                    NetworkPath,
                                        [NotNullWhen(true)]  out ClosePeriodicEventStreamRequest?      ClosePeriodicEventStreamRequest,
                                        [NotNullWhen(false)] out String?                               ErrorResponse,
-                                       CustomJObjectParserDelegate<ClosePeriodicEventStreamRequest>?  CustomClosePeriodicEventStreamRequestParser)
+                                       DateTimeOffset?                                                RequestTimestamp                              = null,
+                                       TimeSpan?                                                      RequestTimeout                                = null,
+                                       EventTracking_Id?                                              EventTrackingId                               = null,
+                                       CustomJObjectParserDelegate<ClosePeriodicEventStreamRequest>?  CustomClosePeriodicEventStreamRequestParser   = null)
         {
 
             try
@@ -315,9 +303,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                       CustomData,
 
                                                       RequestId,
-                                                      null,
-                                                      null,
-                                                      null,
+                                                      RequestTimestamp,
+                                                      RequestTimeout,
+                                                      EventTrackingId,
                                                       NetworkPath
 
                                                   );

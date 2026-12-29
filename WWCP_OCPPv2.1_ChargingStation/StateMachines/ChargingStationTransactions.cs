@@ -63,6 +63,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             public ITimer?                           MeterValues      { get; set; }
 
             /// <summary>
+            /// How often the meter values are taken, or zero.
+            /// </summary>
+            public TimeSpan                          SampledEvery     { get; set; }
+
+            /// <summary>
             /// The clock-aligned meter values for the end of the transaction, see <see cref="AlignedDataCtrlr"/>.
             /// </summary>
             public List<MeterValue>                  Collected        { get; } = [];
@@ -155,7 +160,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Whether transactions go on after a reset, where the CSMS wants them to.
         /// </summary>
         internal Boolean CanBeResumed
-            => Settings.ResumptionTimeout > TimeSpan.Zero;
+            => Settings.ResumptionTimeout > TimeSpan.Zero &&
+
+               // S04.FR.11: batteries are charged by new transactions after a reboot.
+               station.BatterySwap is null;
 
         #endregion
 
@@ -286,7 +294,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    HardwareEvents.FaultCleared      => [],
                    HardwareEvents.EVSEReset         => [],
                    HardwareEvents.PowerChanged      => [],
-                   HardwareEvents.StateOfChargeChanged  => [],
+
+                   // Nobody but a battery swap station stops at a state of charge.
+                   HardwareEvents.StateOfChargeChanged
+                       when station.BatterySwap is null  => [],
 
                    HardwareEvents.MeterChanged      => machine.MeterChanged(EVSE.MeterReading?.Value ?? 0),
 
@@ -320,7 +331,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    EVSE.IsEVSuspended,
                    EVSE.IsEVSESuspended                ||
                    station.SmartCharging.IsStopped(EVSE) ||
-                   EVSE.Connectors.Any(connector => connector.IsPluggedIn && connector.Lock is { Active: false, Problem: true })
+                   EVSE.Connectors.Any(connector => connector.IsPluggedIn && connector.Lock is { Active: false, Problem: true }),
+                   station.BatterySwap?.IsFull(EVSE) == true
                );
 
         #endregion
@@ -540,7 +552,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             foreach (var evse in station.EVSEs)
                 Do(evse, machine => machine.TransactionId is null
                                         ? []
-                                        : Settings.ResumptionTimeout > TimeSpan.Zero
+                                        : CanBeResumed
                                               ? [ .. machine.Interrupt(Unexpectedly: true),
                                                   .. machine.Resume(Settings.AllowEnergyTransferResumption, FactsOf(evse)) ]
                                               : machine.Abort(TriggerReason.AbnormalCondition, because));
@@ -628,6 +640,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region (internal) BeginsAnew(EVSE, IdToken)
+
+        /// <summary>
+        /// What is connected counts as if it had just been connected, and is charged for somebody
+        /// known already (S04.FR.11).
+        /// </summary>
+        internal void BeginsAnew(ChargingStationEVSE  EVSE,
+                                 IdToken              IdToken)
+
+            => Do(EVSE, machine => [
+                   .. machine.HardwareChanged(new EVSEFacts()),
+                   .. machine.Authorize      (IdToken),
+                   .. machine.HardwareChanged(FactsOf(EVSE), SignsMeterValues)
+               ]);
+
+        #endregion
+
+
         #region (internal) AvailabilityChanged(EVSE)
 
         /// <summary>
@@ -685,6 +715,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         private void Lock(ChargingStationEVSE EVSE)
         {
+
+            // A battery in its slot has no cable.
+            if (station.BatterySwap is not null)
+                return;
+
             foreach (var connector in EVSE.Connectors)
                 if (connector.IsPluggedIn && connector.Lock is { Active: false } itsLock)
                     Move(EVSE, connector.Id, itsLock, true);
@@ -944,6 +979,46 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region (internal) SampledDataChanged() / (private) TakeSamples(At)
+
+        /// <summary>
+        /// The interval of the meter values may be another one, also for the transactions under way:
+        /// those of a battery swap station take days.
+        /// </summary>
+        internal void SampledDataChanged()
+        {
+            foreach (var at in evses.Values)
+                lock (at)
+                    if (!isDisposed && at.Machine.TransactionId.HasValue)
+                        TakeSamples(at);
+        }
+
+
+        private void TakeSamples(AtAnEVSE At)
+        {
+
+            var interval = SampledData?.TxUpdatedInterval is TimeSpan configured && configured > TimeSpan.Zero
+                               ? configured
+                               : TimeSpan.Zero;
+
+            if (At.MeterValues is not null && At.SampledEvery == interval)
+                return;
+
+            At.MeterValues?.Dispose();
+            At.SampledEvery  = interval;
+            At.MeterValues   = interval > TimeSpan.Zero
+                                   ? station.Clock.CreateTimer(
+                                         _ => InTheBackground(At.EVSE, machine => machine.MeterValuesAreDue()),
+                                         null,
+                                         interval,
+                                         interval
+                                     )
+                                   : null;
+
+        }
+
+        #endregion
+
         #region (private) SignsMeterValues / SampledData
 
         private SampledDataCtrlr? SampledData
@@ -1077,13 +1152,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         At.Collected.Clear();
                         evse.SignedStopMeterValue   = null;
 
-                        if (SampledData?.TxUpdatedInterval is TimeSpan interval && interval > TimeSpan.Zero)
-                            At.MeterValues          = station.Clock.CreateTimer(
-                                                          _ => InTheBackground(evse, machine => machine.MeterValuesAreDue()),
-                                                          null,
-                                                          interval,
-                                                          interval
-                                                      );
+                        TakeSamples(At);
 
                         break;
 
@@ -1445,7 +1514,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// whenever they are due (E01.FR.09, E02.FR.10, E06.FR.11, J01.FR.22).
         /// </summary>
         /// <remarks>
-        /// The meter of the simulator knows the imported energy, and nothing else.
+        /// The meter of the simulator knows the imported energy, and the EV its state of charge.
         /// </remarks>
         private IEnumerable<MeterValue>? MeterValuesOf(AtAnEVSE         At,
                                                        TransactionStep  Step)
@@ -1455,8 +1524,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             var sampled  = SampledData;
 
             if (Step.EventType == TransactionEvents.Started)
-                return Has(sampled?.TxStartedMeasurands)
-                           ? [ EnergyOf(evse, Step.Timestamp, evse.MeterStartValue, ReadingContext.TransactionBegin, SignsMeterValues) ]
+                return ValuesOf(evse, Step.Timestamp, evse.MeterStartValue, ReadingContext.TransactionBegin, sampled?.TxStartedMeasurands) is MeterValue atTheBeginning
+                           ? [ atTheBeginning ]
                            : null;
 
             if (Step.EventType == TransactionEvents.Ended)
@@ -1464,8 +1533,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 var atTheEnd = CollectedAt(At, Step);
 
-                if (Has(sampled?.TxEndedMeasurands))
-                    atTheEnd.Add(EnergyOf(evse, Step.Timestamp, evse.MeterStopValue, ReadingContext.TransactionEnd, SignsMeterValues));
+                if (ValuesOf(evse, Step.Timestamp, evse.MeterStopValue, ReadingContext.TransactionEnd, sampled?.TxEndedMeasurands) is MeterValue last)
+                    atTheEnd.Add(last);
 
                 return atTheEnd.Count > 0
                            ? atTheEnd
@@ -1473,13 +1542,48 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
-            if (Step.TriggerReason == TriggerReason.MeterValuePeriodic && Has(sampled?.TxUpdatedMeasurands))
-                return [ EnergyOf(evse, Step.Timestamp, evse.MeterReading?.Value, ReadingContext.SamplePeriodic, SignsMeterValues) ];
+            if (Step.TriggerReason == TriggerReason.MeterValuePeriodic &&
+                ValuesOf(evse, Step.Timestamp, evse.MeterReading?.Value, ReadingContext.SamplePeriodic, sampled?.TxUpdatedMeasurands) is MeterValue sample)
+            {
+                return [ sample ];
+            }
 
             if (Step.TriggerReason == TriggerReason.MeterValueClock)
                 return [ EnergyOf(evse, At.AlignedAt,   evse.MeterReading?.Value, ReadingContext.SampleClock,    SignsAlignedValues) ];
 
             return null;
+
+        }
+
+
+        /// <summary>
+        /// The sampled measurands, or null where there are none.
+        /// </summary>
+        private MeterValue? ValuesOf(ChargingStationEVSE      EVSE,
+                                     DateTimeOffset           Timestamp,
+                                     Decimal?                 Energy,
+                                     ReadingContext           Context,
+                                     IEnumerable<Measurand>?  Measurands)
+        {
+
+            var values = new List<SampledValue>();
+
+            if (Has(Measurands))
+                values.AddRange(EnergyOf(EVSE, Timestamp, Energy, Context, SignsMeterValues).SampledValues);
+
+            // S04.FR.04: not every EV says it.
+            if (Measurands?.Contains(Measurand.SoC) == true && EVSE.StateOfCharge is PercentageByte stateOfCharge)
+                values.Add(new SampledValue(
+                               Value:                 stateOfCharge.Value,
+                               Context:               Context,
+                               Measurand:             Measurand.SoC,
+                               MeasurementLocation:   MeasurementLocation.EV,
+                               UnitOfMeasure:         UnitsOfMeasure.Percent()
+                           ));
+
+            return values.Count > 0
+                       ? new MeterValue(Timestamp, values)
+                       : null;
 
         }
 

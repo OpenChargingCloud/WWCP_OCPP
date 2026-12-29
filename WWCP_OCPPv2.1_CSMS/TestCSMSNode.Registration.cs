@@ -67,7 +67,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             // Before the answer: whoever is accepted by it may send something else right after.
             if (status == RegistrationStatus.Accepted)
+            {
                 notAccepted.TryRemove(Request.NetworkPath.Source, out _);
+                EventStreams.Forget(Request.NetworkPath.Source);
+            }
             else
                 notAccepted[Request.NetworkPath.Source] = [];
 

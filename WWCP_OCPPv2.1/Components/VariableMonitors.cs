@@ -66,6 +66,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public EventNotificationType  Origin        { get; }
 
         /// <summary>
+        /// How often the periodic event stream of this monitor is to be sent, or null where it tells
+        /// of its events one by one (N11).
+        /// </summary>
+        public PeriodicEventStreamParameters?  Stream  { get; set; }
+
+        /// <summary>
         /// When a periodic monitor tells of its variable the next time.
         /// </summary>
         public DateTimeOffset?        Due           { get; internal set; }
@@ -328,7 +334,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                         id ??= VariableMonitoring_Id.Parse(++lastId);
 
                         var monitor  = new VariableMonitor(id.Value, data.Component, data.Variable, data.MonitorType, data.Value,
-                                                           data.Severity, data.Transaction ?? false, reference);
+                                                           data.Severity, data.Transaction ?? false, reference) {
+                                           Stream = StreamOf(data)
+                                       };
 
                         // A threshold that is not exceeded any more only because it was moved is told as
                         // cleared, and one that still is, once more (N07.FR.10).
@@ -405,7 +413,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             => new (VariableMonitoring_Id.Parse(++lastId), Data.Component, Data.Variable, Data.MonitorType, Data.Value,
                     Data.Severity, Data.Transaction ?? false, null, Origin) {
-                   IsNew = true
+                   IsNew   = true,
+                   Stream  = StreamOf(Data)
                };
 
         /// <summary>
@@ -415,7 +424,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             => new (Monitor.Id, Monitor.Component, Monitor.Variable, Monitor.Type, Monitor.Value,
                     Monitor.Severity, Monitor.Transaction, null, Monitor.Origin) {
-                   IsNew = true
+                   IsNew   = true,
+                   Stream  = Monitor.Stream
                };
 
         #endregion
@@ -732,6 +742,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                                                                            monitor.Reference is not null
                                                                                ? new JProperty("reference",    monitor.Reference)
+                                                                               : null,
+
+                                                                           monitor.Stream is not null
+                                                                               ? new JProperty("stream",       monitor.Stream.ToJSON())
                                                                                : null
 
                                                                      ))))
@@ -792,7 +806,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                      json["transaction"]?.Value<Boolean>() ?? false,
                                      json["reference"]?.  Value<String>()
                                  ) {
-                                     Tripped = json["tripped"]?.Value<Boolean>() ?? false
+                                     Tripped  = json["tripped"]?.Value<Boolean>() ?? false,
+                                     Stream   = json["stream"] is JObject stream
+                                                    ? PeriodicEventStreamParameters.Parse(stream)
+                                                    : null
                                  });
 
                 }
@@ -861,6 +878,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                 return (SetMonitoringStatus.Rejected,
                         new StatusInfo("ValueOutOfRange", $"An interval is between 1 and {MaxInterval} seconds."));
 
+            if (WhyNot(Data.PeriodicEventStreamParameters) is StatusInfo whyNot)
+                return (SetMonitoringStatus.Rejected, whyNot);
+
             if (Data.VariableMonitoringId is VariableMonitoring_Id id)
             {
 
@@ -896,6 +916,49 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             return (SetMonitoringStatus.Accepted, null);
 
         }
+
+        #endregion
+
+        #region (static) WhyNot(Parameters) / (private static) StreamOf(Data)
+
+        /// <summary>
+        /// The number of values a periodic event stream collects at most.
+        /// </summary>
+        public const Int32 MaxStreamValues = 1000;
+
+        /// <summary>
+        /// Why there cannot be a periodic event stream like this, or null.
+        /// </summary>
+        public static StatusInfo? WhyNot(PeriodicEventStreamParameters? Parameters)
+        {
+
+            if (Parameters is null)
+                return null;
+
+            // N11.FR.09: it would never be sent.
+            if (!(Parameters.MaxTime  > TimeSpan.Zero) &&
+                !(Parameters.MaxItems > 0))
+            {
+                return new StatusInfo("MissingParam", "A periodic event stream needs an interval, a number of values, or both.");
+            }
+
+            if (Parameters.MaxItems > MaxStreamValues)
+                return new StatusInfo("ValueOutOfRange", $"A periodic event stream sends at most {MaxStreamValues} values at once.");
+
+            return null;
+
+        }
+
+        /// <summary>
+        /// The stream of a monitor that can have one: a stream says neither whether a threshold was
+        /// exceeded, nor whether it is not any more.
+        /// </summary>
+        private static PeriodicEventStreamParameters? StreamOf(SetMonitoringData Data)
+
+            => Data.MonitorType == MonitorType.UpperThreshold ||
+               Data.MonitorType == MonitorType.LowerThreshold
+                   ? null
+                   : Data.PeriodicEventStreamParameters;
 
         #endregion
 

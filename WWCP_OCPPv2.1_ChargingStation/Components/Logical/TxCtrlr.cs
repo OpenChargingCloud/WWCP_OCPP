@@ -237,61 +237,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
-            #region TxStartPoint
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "TxStartPoint",
-                    ValueGetter:      () => this.TxStartPoint.Any()
-                                                ? this.TxStartPoint.AggregateWith(',')
-                                                : null,
-
-                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, TxStartPoints, points => this.TxStartPoint = [.. points.Select(OCPPv2_1.TxStartPoint.Parse)]),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList,
-                                          ValuesList:  TxStartPoints
-                                      ),
-
-                    Description:      I18NString.Create("Defines when the Charging Station starts a new transaction: first transactioneventRequest: eventType = Started. When any event in the given list occurs, the Charging Station SHALL start a transaction The Charging Station SHALL only send the Started event once for every transaction. It is advised to put all events that should be part of a transaction in the list, in case the start event never occurs. Because the possible events don’t always have to come in the same order it is possible to provide a list of events. Which ever comes first will then cause a transaction to be started. For example: EVConnected, Authorized would mean that a transaction is started when an EV is detected (Cable is connected), or when an EV Driver swipes his RFID card and the CSMS successfully authorizes the ID for charging.")
-
-                )
-            );
-
-            #endregion
-
-            #region TxStopPoint
-
-            variableConfigs.Add(
-                new VariableConfig(
-
-                    Name:             "TxStopPoint",
-                    ValueGetter:      () => this.TxStopPoint.Any()
-                                                ? this.TxStopPoint.AggregateWith(',')
-                                                : null,
-
-                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, TxStopPoints,  points => this.TxStopPoint  = [.. points.Select(OCPPv2_1.TxStopPoint. Parse)]),
-
-                    Attributes:       new VariableAttribute(
-                                          Mutability:  MutabilityTypes.ReadWrite
-                                      ),
-
-                    Characteristics:  new VariableCharacteristics(
-                                          DataType:    DataTypes.MemberList,
-                                          ValuesList:  TxStopPoints
-                                      ),
-
-                    Description:      I18NString.Create("Defines when the Charging Station ends a transaction: last transactioneventRequest: eventType = Ended. When any event in the given list is no longer valid, the Charging Station SHALL end the transaction. The Charging Station SHALL only send the Ended event once for every transaction. MaxEnergyOnInvalidId integer Maximum amount of energy in Wh delivered when an identifier is deauthorized by the CSMS after start of a transaction.")
-
-                )
-            );
-
-            #endregion
+            AddThePoints(TxStartPoints, TxStopPoints);
 
             #region StopTxOnInvalidId
 
@@ -428,6 +374,107 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
+
+        }
+
+        #endregion
+
+
+        #region (internal) IsOnlyEVConnected / OnlyEVConnected() / (private) AddThePoints(...)
+
+        /// <summary>
+        /// Whether a transaction starts because something was connected, whoever is authorized
+        /// (S04.FR.01).
+        /// </summary>
+        internal Boolean IsOnlyEVConnected    { get; private set; }
+
+        /// <summary>
+        /// Transactions start when something is connected, and end when it is not any more: the
+        /// CSMS cannot change this (S04.FR.08, S04.FR.09).
+        /// </summary>
+        internal void OnlyEVConnected()
+        {
+
+            this.IsOnlyEVConnected  = true;
+
+            this.TxStartPoint  = [ OCPPv2_1.TxStartPoint.EVConnected ];
+            this.TxStopPoint   = [ OCPPv2_1.TxStopPoint. EVConnected ];
+
+            variableConfigs.RemoveAll(variable => variable.Name is "TxStartPoint" or "TxStopPoint");
+
+            AddThePoints(
+                [ "EVConnected" ],
+                [ "EVConnected" ],
+                AreFixed: true
+            );
+
+        }
+
+
+        private void AddThePoints(String[]  StartPoints,
+                                  String[]  StopPoints,
+                                  Boolean   AreFixed   = false)
+        {
+
+            #region TxStartPoint
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "TxStartPoint",
+                    ValueGetter:      () => this.TxStartPoint.Any()
+                                                ? this.TxStartPoint.AggregateWith(',')
+                                                : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, StartPoints, points => this.TxStartPoint = [.. points.Select(OCPPv2_1.TxStartPoint.Parse)]),
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  AreFixed
+                                                           ? MutabilityTypes.ReadOnly
+                                                           : MutabilityTypes.ReadWrite
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          DataType:    DataTypes.MemberList,
+                                          ValuesList:  StartPoints
+                                      ),
+
+                    Description:      I18NString.Create("Defines when the Charging Station starts a new transaction: first transactioneventRequest: eventType = Started. When any event in the given list occurs, the Charging Station SHALL start a transaction The Charging Station SHALL only send the Started event once for every transaction. It is advised to put all events that should be part of a transaction in the list, in case the start event never occurs. Because the possible events don’t always have to come in the same order it is possible to provide a list of events. Which ever comes first will then cause a transaction to be started. For example: EVConnected, Authorized would mean that a transaction is started when an EV is detected (Cable is connected), or when an EV Driver swipes his RFID card and the CSMS successfully authorizes the ID for charging.")
+
+                )
+            );
+
+            #endregion
+
+            #region TxStopPoint
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "TxStopPoint",
+                    ValueGetter:      () => this.TxStopPoint.Any()
+                                                ? this.TxStopPoint.AggregateWith(',')
+                                                : null,
+
+                    ValueSetter:      (newValue, oldValue) => SetPoints(newValue, StopPoints,  points => this.TxStopPoint  = [.. points.Select(OCPPv2_1.TxStopPoint. Parse)]),
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  AreFixed
+                                                           ? MutabilityTypes.ReadOnly
+                                                           : MutabilityTypes.ReadWrite
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          DataType:    DataTypes.MemberList,
+                                          ValuesList:  StopPoints
+                                      ),
+
+                    Description:      I18NString.Create("Defines when the Charging Station ends a transaction: last transactioneventRequest: eventType = Ended. When any event in the given list is no longer valid, the Charging Station SHALL end the transaction. The Charging Station SHALL only send the Ended event once for every transaction. MaxEnergyOnInvalidId integer Maximum amount of energy in Wh delivered when an identifier is deauthorized by the CSMS after start of a transaction.")
+
+                )
+            );
+
+            #endregion
 
         }
 

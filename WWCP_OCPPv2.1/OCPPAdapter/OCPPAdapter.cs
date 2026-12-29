@@ -186,6 +186,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<CS.NotifyEVChargingScheduleRequest>?                     CustomNotifyEVChargingScheduleRequestSerializer              { get; set; }
         public CustomJObjectSerializerDelegate<CS.NotifyPriorityChargingRequest>?                       CustomNotifyPriorityChargingRequestSerializer                { get; set; }
         public CustomJObjectSerializerDelegate<CS.NotifySettlementRequest>?                             CustomNotifySettlementRequestSerializer                      { get; set; }
+
+        public CustomJObjectSerializerDelegate<CS.ReportDERControlRequest>?                             CustomReportDERControlRequestSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CS.GetCertificateChainStatusRequest>?                    CustomGetCertificateChainStatusRequestSerializer             { get; set; }
+        public CustomJObjectSerializerDelegate<CS.OpenPeriodicEventStreamRequest>?                      CustomOpenPeriodicEventStreamRequestSerializer               { get; set; }
+        public CustomJObjectSerializerDelegate<CS.ClosePeriodicEventStreamRequest>?                     CustomClosePeriodicEventStreamRequestSerializer              { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyPeriodicEventStreamMessage>?                    CustomNotifyPeriodicEventStreamMessageSerializer             { get; set; }
         public CustomJObjectSerializerDelegate<CS.PullDynamicScheduleUpdateRequest>?                    CustomPullDynamicScheduleUpdateRequestSerializer             { get; set; }
 
         public CustomJObjectSerializerDelegate<CS.NotifyDisplayMessagesRequest>?                        CustomNotifyDisplayMessagesRequestSerializer                 { get; set; }
@@ -246,6 +252,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<CS.UnlockConnectorResponse>?                             CustomUnlockConnectorResponseSerializer                      { get; set; }
 
         public CustomJObjectSerializerDelegate<CS.AFRRSignalResponse>?                                  CustomAFRRSignalResponseSerializer                           { get; set; }
+
+        public CustomJObjectSerializerDelegate<CS.SetDERControlResponse>?                               CustomSetDERControlResponseSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<CS.GetDERControlResponse>?                               CustomGetDERControlResponseSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<CS.ClearDERControlResponse>?                             CustomClearDERControlResponseSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<CS.ReportDERControlResponse>?                            CustomReportDERControlResponseSerializer                     { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyDERAlarmResponse>?                              CustomNotifyDERAlarmResponseSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CS.NotifyDERStartStopResponse>?                          CustomNotifyDERStartStopResponseSerializer                   { get; set; }
+        public CustomJObjectSerializerDelegate<CS.BatterySwapResponse>?                                 CustomBatterySwapResponseSerializer                          { get; set; }
+        public CustomJObjectSerializerDelegate<CS.RequestBatterySwapResponse>?                          CustomRequestBatterySwapResponseSerializer                   { get; set; }
+        public CustomJObjectSerializerDelegate<CS.VATNumberValidationResponse>?                         CustomVATNumberValidationResponseSerializer                  { get; set; }
+        public CustomJObjectSerializerDelegate<CS.AdjustPeriodicEventStreamResponse>?                   CustomAdjustPeriodicEventStreamResponseSerializer            { get; set; }
+        public CustomJObjectSerializerDelegate<CS.GetPeriodicEventStreamsResponse>?                     CustomGetPeriodicEventStreamsResponseSerializer              { get; set; }
 
         public CustomJObjectSerializerDelegate<CS.SetDisplayMessageResponse>?                           CustomSetDisplayMessageResponseSerializer                    { get; set; }
         public CustomJObjectSerializerDelegate<CS.GetDisplayMessagesResponse>?                          CustomGetDisplayMessagesResponseSerializer                   { get; set; }
@@ -320,6 +338,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         public CustomJObjectSerializerDelegate<CSMS.AFRRSignalRequest>?                              CustomAFRRSignalRequestSerializer                            { get; set; }
 
+        public CustomJObjectSerializerDelegate<CSMS.SetDERControlRequest>?                           CustomSetDERControlRequestSerializer                         { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.GetDERControlRequest>?                           CustomGetDERControlRequestSerializer                         { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.ClearDERControlRequest>?                         CustomClearDERControlRequestSerializer                       { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.NotifyDERAlarmRequest>?                          CustomNotifyDERAlarmRequestSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.NotifyDERStartStopRequest>?                      CustomNotifyDERStartStopRequestSerializer                    { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.BatterySwapRequest>?                             CustomBatterySwapRequestSerializer                           { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.RequestBatterySwapRequest>?                      CustomRequestBatterySwapRequestSerializer                    { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.VATNumberValidationRequest>?                     CustomVATNumberValidationRequestSerializer                   { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.AdjustPeriodicEventStreamRequest>?               CustomAdjustPeriodicEventStreamRequestSerializer             { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.GetPeriodicEventStreamsRequest>?                 CustomGetPeriodicEventStreamsRequestSerializer               { get; set; }
+
         public CustomJObjectSerializerDelegate<CSMS.SetDisplayMessageRequest>?                       CustomSetDisplayMessageRequestSerializer                     { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.GetDisplayMessagesRequest>?                      CustomGetDisplayMessagesRequestSerializer                    { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.ClearDisplayMessageRequest>?                     CustomClearDisplayMessageRequestSerializer                   { get; set; }
@@ -370,6 +399,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<CSMS.NotifyEVChargingScheduleResponse>?               CustomNotifyEVChargingScheduleResponseSerializer             { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.NotifyPriorityChargingResponse>?                 CustomNotifyPriorityChargingResponseSerializer               { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.NotifySettlementResponse>?                       CustomNotifySettlementResponseSerializer                     { get; set; }
+
+        public CustomJObjectSerializerDelegate<CSMS.GetCertificateChainStatusResponse>?              CustomGetCertificateChainStatusResponseSerializer            { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.OpenPeriodicEventStreamResponse>?                CustomOpenPeriodicEventStreamResponseSerializer              { get; set; }
+        public CustomJObjectSerializerDelegate<CSMS.ClosePeriodicEventStreamResponse>?               CustomClosePeriodicEventStreamResponseSerializer             { get; set; }
         public CustomJObjectSerializerDelegate<CSMS.PullDynamicScheduleUpdateResponse>?              CustomPullDynamicScheduleUpdateResponseSerializer            { get; set; }
 
         public CustomJObjectSerializerDelegate<CSMS.NotifyDisplayMessagesResponse>?                  CustomNotifyDisplayMessagesResponseSerializer                { get; set; }
@@ -507,6 +540,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectSerializerDelegate<EVSE>?                                                  CustomEVSESerializer                                         { get; set; }
         public CustomJObjectSerializerDelegate<Variable>?                                              CustomVariableSerializer                                     { get; set; }
         public CustomJObjectSerializerDelegate<PeriodicEventStreamParameters>?                         CustomPeriodicEventStreamParametersSerializer                { get; set; }
+        public CustomJObjectSerializerDelegate<DERCurve>?                                              CustomDERCurveSerializer                                     { get; set; }
+        public CustomJObjectSerializerDelegate<DERCurvePoint>?                                         CustomDERCurvePointSerializer                                { get; set; }
+        public CustomJObjectSerializerDelegate<Hysteresis>?                                            CustomHysteresisSerializer                                   { get; set; }
+        public CustomJObjectSerializerDelegate<ReactivePowerParameters>?                               CustomReactivePowerParametersSerializer                      { get; set; }
+        public CustomJObjectSerializerDelegate<VoltageParameters>?                                     CustomVoltageParametersSerializer                            { get; set; }
+        public CustomJObjectSerializerDelegate<DEREnterService>?                                       CustomDEREnterServiceSerializer                              { get; set; }
+        public CustomJObjectSerializerDelegate<DERFixedPowerFactor>?                                   CustomFixedPowerFactorSerializer                             { get; set; }
+        public CustomJObjectSerializerDelegate<DERFixedVAR>?                                           CustomFixedVARSerializer                                     { get; set; }
+        public CustomJObjectSerializerDelegate<DERFrequencyDroop>?                                     CustomFrequencyDroopSerializer                               { get; set; }
+        public CustomJObjectSerializerDelegate<DERGradient>?                                           CustomDERGradientSerializer                                  { get; set; }
+        public CustomJObjectSerializerDelegate<DERLimitMaxDischarge>?                                  CustomDERLimitMaxDischargeSerializer                         { get; set; }
+        public CustomJObjectSerializerDelegate<BatteryData>?                                           CustomBatteryDataSerializer                                  { get; set; }
+        public CustomJObjectSerializerDelegate<CertificateStatusRequestInfo>?                          CustomCertificateStatusRequestInfoSerializer                 { get; set; }
+        public CustomJObjectSerializerDelegate<CertificateStatusInfo>?                                 CustomCertificateStatusInfoSerializer                        { get; set; }
+        public CustomJObjectSerializerDelegate<ConstantStreamData>?                                    CustomConstantStreamDataSerializer                           { get; set; }
+        public CustomJObjectSerializerDelegate<StreamDataElement>?                                     CustomStreamDataElementSerializer                            { get; set; }
         public CustomJObjectSerializerDelegate<LogParameters>?                                         CustomLogParametersSerializer                                { get; set; }
         public CustomJObjectSerializerDelegate<SetVariableData>?                                       CustomSetVariableDataSerializer                              { get; set; }
         public CustomJObjectSerializerDelegate<GetVariableData>?                                       CustomGetVariableDataSerializer                              { get; set; }
@@ -658,6 +707,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public CustomJObjectParserDelegate<CSMS.NotifyPriorityChargingResponse>?              CustomNotifyPriorityChargingResponseParser               { get; set; }
         public CustomJObjectParserDelegate<CS.  NotifySettlementRequest>?                     CustomNotifySettlementRequestParser                      { get; set; }
         public CustomJObjectParserDelegate<CSMS.NotifySettlementResponse>?                    CustomNotifySettlementResponseParser                     { get; set; }
+
+        public CustomJObjectParserDelegate<CS.  ReportDERControlRequest>?                     CustomReportDERControlRequestParser                      { get; set; }
+        public CustomJObjectParserDelegate<CS.  ReportDERControlResponse>?                    CustomReportDERControlResponseParser                     { get; set; }
+        public CustomJObjectParserDelegate<CS.  GetCertificateChainStatusRequest>?            CustomGetCertificateChainStatusRequestParser             { get; set; }
+        public CustomJObjectParserDelegate<CSMS.GetCertificateChainStatusResponse>?           CustomGetCertificateChainStatusResponseParser            { get; set; }
+        public CustomJObjectParserDelegate<CS.  OpenPeriodicEventStreamRequest>?              CustomOpenPeriodicEventStreamRequestParser               { get; set; }
+        public CustomJObjectParserDelegate<CSMS.OpenPeriodicEventStreamResponse>?             CustomOpenPeriodicEventStreamResponseParser              { get; set; }
+        public CustomJObjectParserDelegate<CS.  ClosePeriodicEventStreamRequest>?             CustomClosePeriodicEventStreamRequestParser              { get; set; }
+        public CustomJObjectParserDelegate<CSMS.ClosePeriodicEventStreamResponse>?            CustomClosePeriodicEventStreamResponseParser             { get; set; }
+        public CustomJObjectParserDelegate<CS.  NotifyPeriodicEventStreamMessage>?            CustomNotifyPeriodicEventStreamMessageParser             { get; set; }
         public CustomJObjectParserDelegate<CS.  PullDynamicScheduleUpdateRequest>?            CustomPullDynamicScheduleUpdateRequestParser             { get; set; }
         public CustomJObjectParserDelegate<CSMS.PullDynamicScheduleUpdateResponse>?           CustomPullDynamicScheduleUpdateResponseParser            { get; set; }
         public CustomJObjectParserDelegate<CS.  ReportChargingProfilesRequest>?               CustomReportChargingProfilesRequestParser                { get; set; }
@@ -852,6 +911,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         public CustomJObjectParserDelegate<CSMS.AFRRSignalRequest>?                           CustomAFRRSignalRequestParser                            { get; set; }
         public CustomJObjectParserDelegate<CS.  AFRRSignalResponse>?                          CustomAFRRSignalResponseParser                           { get; set; }
+
+        public CustomJObjectParserDelegate<CSMS.SetDERControlRequest>?                        CustomSetDERControlRequestParser                         { get; set; }
+        public CustomJObjectParserDelegate<CS.  SetDERControlResponse>?                       CustomSetDERControlResponseParser                        { get; set; }
+        public CustomJObjectParserDelegate<CSMS.GetDERControlRequest>?                        CustomGetDERControlRequestParser                         { get; set; }
+        public CustomJObjectParserDelegate<CS.  GetDERControlResponse>?                       CustomGetDERControlResponseParser                        { get; set; }
+        public CustomJObjectParserDelegate<CSMS.ClearDERControlRequest>?                      CustomClearDERControlRequestParser                       { get; set; }
+        public CustomJObjectParserDelegate<CS.  ClearDERControlResponse>?                     CustomClearDERControlResponseParser                      { get; set; }
+        public CustomJObjectParserDelegate<CSMS.NotifyDERAlarmRequest>?                       CustomNotifyDERAlarmRequestParser                        { get; set; }
+        public CustomJObjectParserDelegate<CS.  NotifyDERAlarmResponse>?                      CustomNotifyDERAlarmResponseParser                       { get; set; }
+        public CustomJObjectParserDelegate<CSMS.NotifyDERStartStopRequest>?                   CustomNotifyDERStartStopRequestParser                    { get; set; }
+        public CustomJObjectParserDelegate<CS.  NotifyDERStartStopResponse>?                  CustomNotifyDERStartStopResponseParser                   { get; set; }
+        public CustomJObjectParserDelegate<CSMS.BatterySwapRequest>?                          CustomBatterySwapRequestParser                           { get; set; }
+        public CustomJObjectParserDelegate<CS.  BatterySwapResponse>?                         CustomBatterySwapResponseParser                          { get; set; }
+        public CustomJObjectParserDelegate<CSMS.RequestBatterySwapRequest>?                   CustomRequestBatterySwapRequestParser                    { get; set; }
+        public CustomJObjectParserDelegate<CS.  RequestBatterySwapResponse>?                  CustomRequestBatterySwapResponseParser                   { get; set; }
+        public CustomJObjectParserDelegate<CSMS.VATNumberValidationRequest>?                  CustomVATNumberValidationRequestParser                   { get; set; }
+        public CustomJObjectParserDelegate<CS.  VATNumberValidationResponse>?                 CustomVATNumberValidationResponseParser                  { get; set; }
+        public CustomJObjectParserDelegate<CSMS.AdjustPeriodicEventStreamRequest>?            CustomAdjustPeriodicEventStreamRequestParser             { get; set; }
+        public CustomJObjectParserDelegate<CS.  AdjustPeriodicEventStreamResponse>?           CustomAdjustPeriodicEventStreamResponseParser            { get; set; }
+        public CustomJObjectParserDelegate<CSMS.GetPeriodicEventStreamsRequest>?              CustomGetPeriodicEventStreamsRequestParser               { get; set; }
+        public CustomJObjectParserDelegate<CS.  GetPeriodicEventStreamsResponse>?             CustomGetPeriodicEventStreamsResponseParser              { get; set; }
 
         #endregion
 

@@ -186,6 +186,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.TxUpdatedMeasurands  = TxUpdatedMeasurands;
             this.TxUpdatedInterval    = TxUpdatedInterval;
 
+            // What the owner measures already, and what a simulated EV and its meter know.
+            var supported             = TxStartedMeasurands.
+                                            Concat  (TxUpdatedMeasurands).
+                                            Concat  (TxEndedMeasurands).
+                                            Concat  ([ Measurand.Energy_Active_Import_Register, Measurand.SoC ]).
+                                            Distinct().
+                                            ToArray ();
+
 
             #region Enabled
 
@@ -253,6 +261,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                       : "false"
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetBoolean(newValue, value => this.SignReadings = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
@@ -278,12 +288,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxStartedMeasurands.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetMeasurands(newValue, supported, value => this.TxStartedMeasurands = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.MemberList,
+                                          ValuesList:  supported.Select(measurand => measurand.ToString()),
                                           MaxLimit:    999 // Defined by the implementer!
                                       ),
 
@@ -311,12 +324,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxUpdatedMeasurands.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetMeasurands(newValue, supported, value => this.TxUpdatedMeasurands = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.MemberList,
+                                          ValuesList:  supported.Select(measurand => measurand.ToString()),
                                           MaxLimit:    999 // Defined by the implementer!
                                       ),
 
@@ -343,12 +359,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                                 ? this.TxEndedMeasurands.AggregateWith(',')
                                                 : null,
 
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetMeasurands(newValue, supported, value => this.TxEndedMeasurands = value),
+
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
                                       ),
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.MemberList,
+                                          ValuesList:  supported.Select(measurand => measurand.ToString()),
                                           MaxLimit:    999 // Defined by the implementer!
                                       ),
 
@@ -400,6 +419,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                     ValueGetter:      () => this.TxUpdatedInterval.HasValue
                                                 ? ((UInt32) Math.Round(this.TxUpdatedInterval.Value.TotalSeconds)).ToString()
                                                 : null,
+
+                    ValueSetter:      (newValue, oldValue) => VariableSetters.SetSeconds(newValue, 0, value => this.TxUpdatedInterval = value),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite

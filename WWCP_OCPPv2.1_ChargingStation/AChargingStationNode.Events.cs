@@ -175,8 +175,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             MonitorsChecked();
             WaitForPeriodicMonitors();
 
-            if (events.Count > 0)
-                await QueueEventsAsync(events);
+            var oneByOne = IntoStreams(events);
+
+            if (oneByOne.Count > 0)
+                await QueueEventsAsync(oneByOne);
 
             return events.Count;
 
@@ -184,7 +186,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (protected virtual) MonitorsAskedNow / TransactionsAtComponents / MonitorsChecked()
+        #region (protected virtual) MonitorsAskedNow / TransactionsAtComponents / MonitorsChecked() / IntoStreams(Events)
 
         /// <summary>
         /// The number of the least severe monitor to ask now, or null for all of them. The others
@@ -205,6 +207,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         protected virtual void MonitorsChecked()
         { }
+
+        /// <summary>
+        /// Take the events whose monitor has a periodic event stream.
+        /// </summary>
+        /// <returns>The events to tell of with a NotifyEvent: all of them where this node has no streams.</returns>
+        protected virtual IReadOnlyList<EventData> IntoStreams(IReadOnlyList<EventData> Events)
+            => Events;
 
         #endregion
 

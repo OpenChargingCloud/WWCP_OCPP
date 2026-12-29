@@ -150,6 +150,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
 
         /// <summary>
+        /// Let the inverters deviate from what they would do otherwise, because of a fault of the
+        /// grid and a DER control the CSMS has set (R05).
+        /// </summary>
+        /// <param name="ControlType">The type of the DER control. There has to be one that counts now.</param>
+        /// <param name="Fault">What is wrong with the grid.</param>
+        /// <param name="ExtraInfo">Anything else the CSMS may want to know.</param>
+        /// <returns>Whether this is news.</returns>
+        Task<Boolean> DERControlTakesOver(DERControlType ControlType, GridEventFaultType Fault, String? ExtraInfo = null);
+
+        /// <summary>
+        /// Let no DER control influence the inverters any more.
+        /// </summary>
+        Task<Boolean> DERControlReleases();
+
+
+        /// <summary>
         /// Boot the charging station: anew, when it runs already.
         /// </summary>
         /// <param name="Reason">Why it boots.</param>

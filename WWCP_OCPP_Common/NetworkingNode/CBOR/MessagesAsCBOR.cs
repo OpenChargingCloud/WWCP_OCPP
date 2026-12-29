@@ -110,7 +110,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         /// that reads and writes both forms.
         /// </summary>
         /// <param name="Messages">The assembly of the messages of one version of OCPP.</param>
-        public MessagesAsCBOR(Assembly Messages)
+        /// <param name="ActionNames">The actions whose classes are not named after them, by the names of the classes without their suffix.</param>
+        public MessagesAsCBOR(Assembly                              Messages,
+                              IReadOnlyDictionary<String, String>?  ActionNames   = null)
         {
 
             // Two classes may bear one name: a message of its own, and the same message
@@ -154,6 +156,18 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                 {
                     responses.Add(action, forms);
                 }
+
+            }
+
+            // On the wire a message has the name of its action, whatever its class is called.
+            foreach (var (className, action) in ActionNames ?? new Dictionary<String, String>())
+            {
+
+                if (requests. TryGetValue(className, out var request))
+                    requests. TryAdd(action, request);
+
+                if (responses.TryGetValue(className, out var response))
+                    responses.TryAdd(action, response);
 
             }
 

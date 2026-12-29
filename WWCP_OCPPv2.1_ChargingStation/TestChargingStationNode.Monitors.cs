@@ -37,7 +37,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// The MonitoringCtrlr of this node.
         /// </summary>
-        public MonitoringCtrlr  MonitoringSettings    { get; }
+        public MonitoringCtrlr              MonitoringSettings    { get; }
+
+        /// <summary>
+        /// The periodic event streams of this node.
+        /// </summary>
+        public ChargingStationEventStreams  EventStreams          { get; }
 
         /// <summary>
         /// The monitors that are not asked now: all of them while monitoring is off or the CSMS has
@@ -66,6 +71,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         #endregion
 
 
+        #region (protected override) IntoStreams(Events)
+
+        /// <inheritdoc/>
+        protected override IReadOnlyList<EventData> IntoStreams(IReadOnlyList<EventData> Events)
+            => EventStreams.Take(Events);
+
+        #endregion
+
         #region (protected override) MonitorsChecked()
 
         /// <inheritdoc/>
@@ -93,6 +106,83 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             {
                 DebugX.LogException(e, $"Charging station '{Id}': checking its monitors");
             }
+
+        }
+
+        #endregion
+
+        #region (private) MonitorsChanged()
+
+        /// <summary>
+        /// The CSMS has changed the monitors: open and close their event streams. A threshold may be
+        /// exceeded already, and a periodic monitor needs its clock.
+        /// </summary>
+        private async Task MonitorsChanged()
+        {
+            await EventStreams.Update();
+            await TellOfMonitors();
+        }
+
+        #endregion
+
+        #region (private) WireEventStreams()
+
+        private void WireEventStreams()
+        {
+
+            OCPP.IN.OnAdjustPeriodicEventStream += (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    ct) => {
+
+                var reason = EventStreams.Adjust(request.StreamId, request.Parameters);
+
+                if (reason is null)
+                {
+                    Memory?.Save();
+                    AfterTheResponse(request, EventStreams.Update);
+                }
+
+                return Task.FromResult(
+                           new AdjustPeriodicEventStreamResponse(
+                               request,
+                               reason is null
+                                   ? GenericStatus.Accepted
+                                   : GenericStatus.Rejected,
+                               reason
+                           )
+                       );
+
+            };
+
+            OCPP.OUT.OnAdjustPeriodicEventStreamResponseSent += (timestamp,
+                                                                 sender,
+                                                                 connection,
+                                                                 request,
+                                                                 response,
+                                                                 runtime,
+                                                                 sentMessageResult,
+                                                                 ct) => ResponseSent(request, sentMessageResult);
+
+            OCPP.IN.OnGetPeriodicEventStreams += (timestamp,
+                                                  sender,
+                                                  connection,
+                                                  request,
+                                                  ct)
+
+                => Task.FromResult(
+                       new GetPeriodicEventStreamsResponse(
+                           request,
+                           ConstantStreamData:  EventStreams.Open
+                       )
+                   );
+
+            OCPP.OUT.OnSetMonitoringBaseResponseSent       += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct)
+                => ResponseSent(request, sentMessageResult);
+
+            OCPP.OUT.OnClearVariableMonitoringResponseSent += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct)
+                => ResponseSent(request, sentMessageResult);
 
         }
 

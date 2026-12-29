@@ -125,6 +125,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// </summary>
         public Byte?            OfflineQueuingSeverity    { get; set; }
 
+        /// <summary>
+        /// The maximum number of open periodic event streams (N11), or null where there are none.
+        /// </summary>
+        public UInt16?          MaxPeriodicEventStreams   { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -394,6 +399,29 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                       ),
 
                     Description:      I18NString.Create("When set and the charging station is offline, the charging station shall queue any notifyEventRequest messages triggered by a monitor with a severity number equal to or lower than the severity configured here. Value ranging from 0 (Emergency) to 9 (Debug).")
+
+                )
+            );
+
+            #endregion
+
+            #region MaxPeriodicEventStreams
+
+            variableConfigs.Add(
+                new VariableConfig(
+
+                    Name:             "MaxPeriodicEventStreams",
+                    ValueGetter:      () => this.MaxPeriodicEventStreams?.ToString(),
+
+                    Attributes:       new VariableAttribute(
+                                          Mutability:  MutabilityTypes.ReadOnly
+                                      ),
+
+                    Characteristics:  new VariableCharacteristics(
+                                          DataType:    DataTypes.Integer
+                                      ),
+
+                    Description:      I18NString.Create("The maximum number of open periodic event streams that the charging station supports.")
 
                 )
             );

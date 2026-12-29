@@ -259,11 +259,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="RequestId">The request identification.</param>
         /// <param name="Destination">The destination networking node identification or source routing path.</param>
         /// <param name="NetworkPath">The network path of the request.</param>
+        /// <param name="MessageTimestamp">An optional message timestamp.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this message with other events.</param>
         /// <param name="CustomNotifyPeriodicEventStreamMessageParser">A delegate to parse custom NotifyPeriodicEventStream requests.</param>
         public static NotifyPeriodicEventStreamMessage Parse(JObject                                                         JSON,
                                                              Request_Id                                                      RequestId,
                                                              SourceRouting                                                   Destination,
                                                              NetworkPath                                                     NetworkPath,
+                                                             DateTimeOffset?                                                 MessageTimestamp                               = null,
+                                                             EventTracking_Id?                                               EventTrackingId                                = null,
                                                              CustomJObjectParserDelegate<NotifyPeriodicEventStreamMessage>?  CustomNotifyPeriodicEventStreamMessageParser   = null)
         {
 
@@ -274,6 +278,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                          NetworkPath,
                          out var notifyPeriodicEventStreamRequest,
                          out var errorResponse,
+                         MessageTimestamp,
+                         EventTrackingId,
                          CustomNotifyPeriodicEventStreamMessageParser))
             {
                 return notifyPeriodicEventStreamRequest;
@@ -288,33 +294,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #region (static) TryParse(JSON, RequestId, Destination, NetworkPath, out NotifyPeriodicEventStreamMessage, out ErrorResponse, ...)
 
-        // Note: The following is needed to satisfy pattern matching delegates! Do not refactor it!
-
-        /// <summary>
-        /// Try to parse the given JSON representation of a NotifyPeriodicEventStream request.
-        /// </summary>
-        /// <param name="JSON">The JSON to be parsed.</param>
-        /// <param name="RequestId">The request identification.</param>
-        /// <param name="Destination">The destination networking node identification or source routing path.</param>
-        /// <param name="NetworkPath">The network path of the request.</param>
-        /// <param name="NotifyPeriodicEventStreamMessage">The parsed NotifyPeriodicEventStream request.</param>
-        /// <param name="ErrorResponse">An optional error response.</param>
-        public static Boolean TryParse(JObject                                                     JSON,
-                                       Request_Id                                                  RequestId,
-                                       SourceRouting                                               Destination,
-                                       NetworkPath                                                 NetworkPath,
-                                       [NotNullWhen(true)]  out NotifyPeriodicEventStreamMessage?  NotifyPeriodicEventStreamMessage,
-                                       [NotNullWhen(false)] out String?                            ErrorResponse)
-
-            => TryParse(JSON,
-                        RequestId,
-                        Destination,
-                        NetworkPath,
-                        out NotifyPeriodicEventStreamMessage,
-                        out ErrorResponse,
-                        null);
-
-
         /// <summary>
         /// Try to parse the given JSON representation of a NotifyPeriodicEventStream request.
         /// </summary>
@@ -324,6 +303,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="NetworkPath">The network path of the request.</param>
         /// <param name="NotifyPeriodicEventStreamMessage">The parsed NotifyPeriodicEventStream message.</param>
         /// <param name="ErrorResponse">An optional error response.</param>
+        /// <param name="MessageTimestamp">An optional message timestamp.</param>
+        /// <param name="EventTrackingId">An optional event tracking identification for correlating this message with other events.</param>
         /// <param name="CustomNotifyPeriodicEventStreamMessageParser">A delegate to parse custom NotifyPeriodicEventStream requests.</param>
         public static Boolean TryParse(JObject                                                         JSON,
                                        Request_Id                                                      RequestId,
@@ -331,7 +312,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                        NetworkPath                                                     NetworkPath,
                                        [NotNullWhen(true)]  out NotifyPeriodicEventStreamMessage?      NotifyPeriodicEventStreamMessage,
                                        [NotNullWhen(false)] out String?                                ErrorResponse,
-                                       CustomJObjectParserDelegate<NotifyPeriodicEventStreamMessage>?  CustomNotifyPeriodicEventStreamMessageParser)
+                                       DateTimeOffset?                                                 MessageTimestamp                               = null,
+                                       EventTracking_Id?                                               EventTrackingId                                = null,
+                                       CustomJObjectParserDelegate<NotifyPeriodicEventStreamMessage>?  CustomNotifyPeriodicEventStreamMessageParser   = null)
         {
 
             try
@@ -433,8 +416,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                        CustomData,
 
                                                        RequestId,
-                                                       null,
-                                                       null,
+                                                       MessageTimestamp,
+                                                       EventTrackingId,
                                                        NetworkPath
 
                                                    );

@@ -833,6 +833,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.Authorization  = new ChargingStationAuthorization(this);
             this.Infrastructure = new ChargingInfrastructure      (this);
             this.SmartCharging  = new ChargingStationSmartCharging(this);
+            this.EventStreams   = new ChargingStationEventStreams (this);
+            this.DERControls    = new ChargingStationDERControls  (this);
 
             // The file server may well be the CSMS (N01.FR.15).
             this.LogUploads     = new LogUploads(
@@ -851,7 +853,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                           Available:               true,
                                           OfflineQueuingSeverity:  Severities.Debug.AsNumber(),
                                           Monitors:                () => VariableMonitors
-                                      );
+                                      ) {
+                                          MaxPeriodicEventStreams = 10
+                                      };
 
             AddComponent(Transactions.Settings);
             AddComponent(Transactions.AlignedSettings);
@@ -2805,6 +2809,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region VariableMonitoring
 
+            WireEventStreams();
+            WireDERControls();
+            WireBatterySwap();
+
             #region OnSetMonitoringBase
 
             OCPP.IN.OnSetMonitoringBase += (timestamp,
@@ -2817,6 +2825,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 // N03.FR.02
                 var isSupported = VariableMonitors.SetBase(request.MonitoringBase);
+
+                AfterTheResponse(request, MonitorsChanged);
 
                 Memory?.Save();
 
@@ -2943,8 +2953,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 Memory?.Save();
 
-                // A threshold may be exceeded already, and a periodic monitor needs its clock.
-                AfterTheResponse(request, TellOfMonitors);
+                AfterTheResponse(request, MonitorsChanged);
 
                 return Task.FromResult(
                            new SetVariableMonitoringResponse(
@@ -2978,6 +2987,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 DebugX.Log($"Charging station '{Id}': Incoming ClearVariableMonitoring request (VariableMonitoringIds: {request.VariableMonitoringIds.AggregateWith(", ")})");
 
                 var results = VariableMonitors.Clear(request.VariableMonitoringIds);
+
+                // N13.FR.05
+                AfterTheResponse(request, MonitorsChanged);
 
                 Memory?.Save();
 
@@ -3135,6 +3147,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     }
 
                 Transactions.WaitForTheClock();
+                Transactions.SampledDataChanged();
 
                 AfterTheResponse(request, TellOfMonitors);
 
