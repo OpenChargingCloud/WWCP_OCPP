@@ -457,7 +457,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ReportBase:               ReportBase.FullInventory
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
 
             Assert.Multiple(() => {
 
@@ -503,7 +503,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ReportBase:               ReportBase.FullInventory
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
             var received  = parts.OrderBy(part => part.SequenceNumber).ToList();
 
             Assert.Multiple(() => {
@@ -541,7 +541,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ReportBase:               ReportBase.ConfigurationInventory
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
 
             Assert.Multiple(() => {
                 Assert.That(response.Status,                                                                       Is.EqualTo(GenericDeviceModelStatus.Accepted));
@@ -573,7 +573,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ReportBase:               ReportBase.SummaryInventory
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
 
             Assert.Multiple(() => {
                 Assert.That(response.Status,                                                         Is.EqualTo(GenericDeviceModelStatus.Accepted));
@@ -614,7 +614,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                                             ]
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
 
             Assert.Multiple(() => {
 
@@ -658,7 +658,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                       ComponentVariables:   [ new ComponentVariable(new Component("TestCtrlr")) ]
                                   );
 
-            var report    = await CompleteReport(parts);
+            var report    = await ReportParts.Complete(parts);
 
             Assert.Multiple(() => {
                 Assert.That(response.Status,                                                Is.EqualTo(GenericDeviceModelStatus.Accepted));
@@ -944,31 +944,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             };
 
             return parts;
-
-        }
-
-        #endregion
-
-        #region (private static) CompleteReport(Parts)
-
-        /// <summary>
-        /// Wait for the last part of a report, and return all of its report data.
-        /// </summary>
-        private static async Task<List<ReportData>> CompleteReport(ConcurrentList<NotifyReportRequest> Parts)
-        {
-
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-
-            while (DateTimeOffset.UtcNow < deadline &&
-                   !(Parts.Any(part => part.ToBeContinued != true) &&
-                     Parts.Count == Parts.Max(part => part.SequenceNumber) + 1))
-            {
-                await Task.Delay(20);
-            }
-
-            Assert.That(Parts.Any(part => part.ToBeContinued != true), Is.True, "The last part of the report never came!");
-
-            return [.. Parts.OrderBy(part => part.SequenceNumber).SelectMany(part => part.ReportData)];
 
         }
 

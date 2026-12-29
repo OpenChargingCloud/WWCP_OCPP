@@ -188,7 +188,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                           GetBaseReportRequestId:   5801,
                                           ReportBase:               ReportBase.FullInventory
                                       );
-            var fullReport    = await CompleteReport(fullParts);
+            var fullReport    = await ReportParts.Complete(fullParts);
 
             var configParts   = NotifyReportsOf(5802);
             var config        = await testCSMS1!.GetBaseReport(
@@ -196,7 +196,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                           GetBaseReportRequestId:   5802,
                                           ReportBase:               ReportBase.ConfigurationInventory
                                       );
-            var configReport  = await CompleteReport(configParts);
+            var configReport  = await ReportParts.Complete(configParts);
 
             var ntp           = fullReport.Where(reportData => reportData.Component.Name.StartsWith("NTP")).ToList();
             var controller    = ntp.Where(reportData => reportData.Component.Name == "NTPController").ToList();
@@ -627,31 +627,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             };
 
             return parts;
-
-        }
-
-        #endregion
-
-        #region (private static) CompleteReport(Parts)
-
-        /// <summary>
-        /// Wait for the last part of a report, and return all of its report data.
-        /// </summary>
-        private static async Task<List<ReportData>> CompleteReport(ConcurrentList<NotifyReportRequest> Parts)
-        {
-
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-
-            while (DateTimeOffset.UtcNow < deadline &&
-                   !(Parts.Any(part => part.ToBeContinued != true) &&
-                     Parts.Count == Parts.Max(part => part.SequenceNumber) + 1))
-            {
-                await Task.Delay(20);
-            }
-
-            Assert.That(Parts.Any(part => part.ToBeContinued != true), Is.True, "The last part of the report never came!");
-
-            return [.. Parts.OrderBy(part => part.SequenceNumber).SelectMany(part => part.ReportData)];
 
         }
 

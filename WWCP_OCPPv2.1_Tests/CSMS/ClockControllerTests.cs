@@ -183,7 +183,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                                         GetBaseReportRequestId:   5811,
                                         ReportBase:               ReportBase.FullInventory
                                     );
-            var report      = await CompleteReport(parts);
+            var report      = await ReportParts.Complete(parts);
 
             var clock       = report.Where(reportData => reportData.Component.Name == "ClockCtrlr").ToList();
             var servers     = clock. Where(reportData => reportData.Variable. Name == "NtpServerUri").ToList();
@@ -304,31 +304,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
             };
 
             return parts;
-
-        }
-
-        #endregion
-
-        #region (private static) CompleteReport(Parts)
-
-        /// <summary>
-        /// Wait for the last part of a report, and return all of its report data.
-        /// </summary>
-        private static async Task<List<ReportData>> CompleteReport(ConcurrentList<NotifyReportRequest> Parts)
-        {
-
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-
-            while (DateTimeOffset.UtcNow < deadline &&
-                   !(Parts.Any(part => part.ToBeContinued != true) &&
-                     Parts.Count == Parts.Max(part => part.SequenceNumber) + 1))
-            {
-                await Task.Delay(20);
-            }
-
-            Assert.That(Parts.Any(part => part.ToBeContinued != true), Is.True, "The last part of the report never came!");
-
-            return [.. Parts.OrderBy(part => part.SequenceNumber).SelectMany(part => part.ReportData)];
 
         }
 

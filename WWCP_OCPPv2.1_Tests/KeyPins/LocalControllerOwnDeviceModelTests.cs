@@ -593,7 +593,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
                                          ComponentCriteria:    [],
                                          ComponentVariables:   [ new ComponentVariable(Component: new Component(Name: nameof(EVQICtrlr))) ]
                                      );
-            var reportData   = await CompleteReport(reportParts);
+            var reportData   = await ReportParts.Complete(reportParts);
 
             var configParts  = NotifyReportsOf(4902);
             var config       = await testCSMS1!.GetBaseReport(
@@ -601,7 +601,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
                                          GetBaseReportRequestId:   4902,
                                          ReportBase:               ReportBase.ConfigurationInventory
                                      );
-            var configData   = await CompleteReport(configParts);
+            var configData   = await ReportParts.Complete(configParts);
 
             var activeKeyPin = reportData.Single(data => data.Variable.Name == "ActiveKeyPin");
 
@@ -676,7 +676,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
                                           SignInfos:            [ SignedBy.ToSignInfo1() ]
                                       );
 
-                return (response.Status, response.Status == GenericDeviceModelStatus.Accepted ? await CompleteReport(parts) : []);
+                return (response.Status, response.Status == GenericDeviceModelStatus.Accepted ? await ReportParts.Complete(parts) : []);
 
             }
 
@@ -694,7 +694,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
                                                    SignInfos:                [ nameServers.ToSignInfo1() ]
                                                );
                 var baseData           = baseReport.Status == GenericDeviceModelStatus.Accepted
-                                             ? await CompleteReport(baseParts)
+                                             ? await ReportParts.Complete(baseParts)
                                              : [];
 
                 Assert.Multiple(() => {
@@ -862,7 +862,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
 
         #endregion
 
-        #region (private) NotifyReportsOf(RequestId) / CompleteReport(Parts)
+        #region (private) NotifyReportsOf(RequestId)
 
         /// <summary>
         /// Collect the NotifyReport requests the CSMS receives for the given report.
@@ -882,27 +882,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.KeyPins
             };
 
             return parts;
-
-        }
-
-        /// <summary>
-        /// Wait for the last part of a report, and return all of its report data.
-        /// </summary>
-        private static async Task<List<ReportData>> CompleteReport(ConcurrentList<NotifyReportRequest> Parts)
-        {
-
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-
-            while (DateTimeOffset.UtcNow < deadline &&
-                   !(Parts.Any(part => part.ToBeContinued != true) &&
-                     Parts.Count == Parts.Max(part => part.SequenceNumber) + 1))
-            {
-                await Task.Delay(20);
-            }
-
-            Assert.That(Parts.Any(part => part.ToBeContinued != true), Is.True, "The last part of the report never came!");
-
-            return [.. Parts.OrderBy(part => part.SequenceNumber).SelectMany(part => part.ReportData)];
 
         }
 
