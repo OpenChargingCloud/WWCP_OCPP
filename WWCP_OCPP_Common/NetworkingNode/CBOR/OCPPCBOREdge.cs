@@ -24,6 +24,7 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.Messaging;
+using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -636,6 +637,31 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
 
         #endregion
 
+        #region (private static) SendCBORResponse / SendCBORRequestError (Transport, Message, AnsweringOver)
+
+        /// <summary>
+        /// Send an answer in CBOR over the connection its request came over, where a server of
+        /// OCPP accepted that one (see OCPPWebSocketServer.AnsweringInCBOR) - otherwise over the
+        /// given transport, which finds the connection of its destination.
+        /// </summary>
+        private static Task<SentMessageResult> SendCBORResponse(IOCPPMessageTransport                                              Transport,
+                                                                OCPP_CBORResponseMessage                                           CBORResponseMessage,
+                                                                (OCPPWebSocketServer Server, WebSocketServerConnection Connection)?  AnsweringOver)
+
+            => AnsweringOver is (OCPPWebSocketServer server, WebSocketServerConnection connection)
+                   ? server.   SendCBORResponse(CBORResponseMessage, connection)
+                   : Transport.SendCBORResponse(CBORResponseMessage);
+
+        private static Task<SentMessageResult> SendCBORRequestError(IOCPPMessageTransport                                              Transport,
+                                                                    OCPP_CBORRequestErrorMessage                                       CBORRequestErrorMessage,
+                                                                    (OCPPWebSocketServer Server, WebSocketServerConnection Connection)?  AnsweringOver)
+
+            => AnsweringOver is (OCPPWebSocketServer server, WebSocketServerConnection connection)
+                   ? server.   SendCBORRequestError(CBORRequestErrorMessage, connection)
+                   : Transport.SendCBORRequestError(CBORRequestErrorMessage);
+
+        #endregion
+
         #region (private static) NotAsCBOR(Why)
 
         private static SentMessageResult NotAsCBOR(String? Why)
@@ -725,7 +751,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                            IMessageConnection?       Over)
         {
 
-            if (!Transport.SpeaksCBORTo(JSONResponseMessage.Destination.Next))
+            var answeringOver = OCPPWebSocketServer.AnsweringInCBOR(Over);
+
+            if (answeringOver is null && !Transport.SpeaksCBORTo(JSONResponseMessage.Destination.Next))
                 return await Transport.SendJSONResponse(JSONResponseMessage);
 
             String? errorResponse;
@@ -758,7 +786,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                JSONResponseMessage.CancellationToken
                                            );
 
-                var sentMessageResult    = await Transport.SendCBORResponse(cborResponseMessage);
+                var sentMessageResult    = await SendCBORResponse(Transport, cborResponseMessage, answeringOver);
 
                 JSONResponseMessage.NetworkingMode = cborResponseMessage.NetworkingMode;
 
@@ -767,7 +795,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
             }
 
             // Whoever asked is told, instead of waiting out its timeout.
-            await Transport.SendCBORRequestError(
+            await SendCBORRequestError(
+                      Transport,
                       new OCPP_CBORRequestErrorMessage(
                           Now,
                           JSONResponseMessage.EventTrackingId,
@@ -777,7 +806,8 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                           JSONResponseMessage.RequestId,
                           ResultCode.InternalError,
                           errorResponse
-                      )
+                      ),
+                      answeringOver
                   );
 
             return NotAsCBOR(errorResponse);
@@ -793,14 +823,16 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                                IMessageConnection?           Over)
         {
 
-            if (!Transport.SpeaksCBORTo(JSONRequestErrorMessage.Destination.Next))
+            var answeringOver = OCPPWebSocketServer.AnsweringInCBOR(Over);
+
+            if (answeringOver is null && !Transport.SpeaksCBORTo(JSONRequestErrorMessage.Destination.Next))
                 return await Transport.SendJSONRequestError(JSONRequestErrorMessage);
 
             // The request is answered with this.
             TryTakeCBORRequestReceived(Over, JSONRequestErrorMessage.RequestId, JSONRequestErrorMessage.Destination.Next, out _);
 
             var cborRequestErrorMessage  = OCPP_CBORRequestErrorMessage.From(JSONRequestErrorMessage);
-            var sentMessageResult        = await Transport.SendCBORRequestError(cborRequestErrorMessage);
+            var sentMessageResult        = await SendCBORRequestError(Transport, cborRequestErrorMessage, answeringOver);
 
             JSONRequestErrorMessage.NetworkingMode = cborRequestErrorMessage.NetworkingMode;
 
@@ -956,7 +988,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                            IMessageConnection?         Over)
         {
 
-            if (!Transport.SpeaksCBORTo(BinaryResponseMessage.Destination.Next))
+            var answeringOver = OCPPWebSocketServer.AnsweringInCBOR(Over);
+
+            if (answeringOver is null && !Transport.SpeaksCBORTo(BinaryResponseMessage.Destination.Next))
                 return await Transport.SendBinaryResponse(BinaryResponseMessage);
 
             // The request is answered with this.
@@ -973,7 +1007,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                            BinaryResponseMessage.CancellationToken
                                        );
 
-            var sentMessageResult    = await Transport.SendCBORResponse(cborResponseMessage);
+            var sentMessageResult    = await SendCBORResponse(Transport, cborResponseMessage, answeringOver);
 
             BinaryResponseMessage.NetworkingMode = cborResponseMessage.NetworkingMode;
 
@@ -994,7 +1028,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                                IMessageConnection?             Over)
         {
 
-            if (!Transport.SpeaksCBORTo(BinaryRequestErrorMessage.Destination.Next))
+            var answeringOver = OCPPWebSocketServer.AnsweringInCBOR(Over);
+
+            if (answeringOver is null && !Transport.SpeaksCBORTo(BinaryRequestErrorMessage.Destination.Next))
                 return await Transport.SendBinaryRequestError(BinaryRequestErrorMessage);
 
             // The request is answered with this.
@@ -1013,7 +1049,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                                BinaryRequestErrorMessage.CancellationToken
                                            );
 
-            var sentMessageResult        = await Transport.SendCBORRequestError(cborRequestErrorMessage);
+            var sentMessageResult        = await SendCBORRequestError(Transport, cborRequestErrorMessage, answeringOver);
 
             BinaryRequestErrorMessage.NetworkingMode = cborRequestErrorMessage.NetworkingMode;
 

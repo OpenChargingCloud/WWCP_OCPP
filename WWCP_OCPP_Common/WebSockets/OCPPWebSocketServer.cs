@@ -884,12 +884,38 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
 
         #region Send CBOR messages
 
+        #region (static) AnsweringInCBOR(Over)
+
+        /// <summary>
+        /// The server and its connection an answer in CBOR goes over: the connection the request
+        /// it answers came over, where a server of OCPP accepted it and it agreed on a CBOR
+        /// subprotocol - otherwise null.
+        /// </summary>
+        /// <remarks>
+        /// As an answer in JSON (see SendJSONResponse(Message, Over)), it goes back over that
+        /// connection, whatever its destination names. A station behind a local controller asks
+        /// through the controller's connection, and the node it asks may have no route to the
+        /// station yet - it learns one from the station's BootNotification - so that an answer
+        /// looked up by the station's name went nowhere, and the station waited out its timeout.
+        /// </remarks>
+        /// <param name="Over">The connection the request came over, where known.</param>
+        public static (OCPPWebSocketServer Server, WebSocketServerConnection Connection)? AnsweringInCBOR(IMessageConnection? Over)
+
+            => Over is WebSocketServerConnection { WebSocketServer: OCPPWebSocketServer server } connection &&
+               connection.SpeaksCBOR()
+                   ? (server, connection)
+                   : null;
+
+        #endregion
+
         /// <summary>
         /// Send a CBOR message to the given networking node over the first of its connections
         /// that agreed on a CBOR subprotocol and takes it - written for the networking mode of
-        /// that connection. A connection that speaks JSON is no way for a CBOR message.
+        /// that connection - or over the given connection alone, where one is given and is this
+        /// server's (see ConnectionsFor). A connection that speaks JSON is no way for a CBOR message.
         /// </summary>
         private async Task<SentMessageResult> SendCBOR(NetworkingNode_Id             Destination,
+                                                       WebSocketServerConnection?    Over,
                                                        Func<NetworkingMode, Byte[]>  Build,
                                                        DateTimeOffset                MessageTimestamp,
                                                        EventTracking_Id              EventTrackingId,
@@ -899,7 +925,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
             try
             {
 
-                foreach (var webSocketConnection in GetConnectionsFor(Destination))
+                foreach (var webSocketConnection in ConnectionsFor(Destination, Over))
                 {
 
                     if (!webSocketConnection.SpeaksCBOR())
@@ -938,6 +964,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         public Task<SentMessageResult> SendCBORRequest(OCPP_CBORRequestMessage CBORRequestMessage)
 
             => SendCBOR(CBORRequestMessage.Destination.Next,
+                        null,
                         networkingMode => {
                             CBORRequestMessage.NetworkingMode = networkingMode;
                             return CBORRequestMessage.ToByteArray();
@@ -952,7 +979,19 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         /// <param name="CBORResponseMessage">A CBOR OCPP response message.</param>
         public Task<SentMessageResult> SendCBORResponse(OCPP_CBORResponseMessage CBORResponseMessage)
 
+            => SendCBORResponse(CBORResponseMessage, null);
+
+        /// <summary>
+        /// Send (and forget) the given CBOR OCPP response message over the given connection of
+        /// this server, where one is given: the one the request it answers came over.
+        /// </summary>
+        /// <param name="CBORResponseMessage">A CBOR OCPP response message.</param>
+        /// <param name="Over">The connection the request it answers came over, or null for the connections of its destination.</param>
+        public Task<SentMessageResult> SendCBORResponse(OCPP_CBORResponseMessage    CBORResponseMessage,
+                                                        WebSocketServerConnection?  Over)
+
             => SendCBOR(CBORResponseMessage.Destination.Next,
+                        Over,
                         networkingMode => {
                             CBORResponseMessage.NetworkingMode = networkingMode;
                             return CBORResponseMessage.ToByteArray();
@@ -967,7 +1006,19 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         /// <param name="CBORRequestErrorMessage">A CBOR OCPP request error message.</param>
         public Task<SentMessageResult> SendCBORRequestError(OCPP_CBORRequestErrorMessage CBORRequestErrorMessage)
 
+            => SendCBORRequestError(CBORRequestErrorMessage, null);
+
+        /// <summary>
+        /// Send (and forget) the given CBOR OCPP request error message over the given connection
+        /// of this server, where one is given: the one the request it answers came over.
+        /// </summary>
+        /// <param name="CBORRequestErrorMessage">A CBOR OCPP request error message.</param>
+        /// <param name="Over">The connection the request it answers came over, or null for the connections of its destination.</param>
+        public Task<SentMessageResult> SendCBORRequestError(OCPP_CBORRequestErrorMessage  CBORRequestErrorMessage,
+                                                            WebSocketServerConnection?    Over)
+
             => SendCBOR(CBORRequestErrorMessage.Destination.Next,
+                        Over,
                         networkingMode => {
                             CBORRequestErrorMessage.NetworkingMode = networkingMode;
                             return CBORRequestErrorMessage.ToByteArray();
@@ -983,6 +1034,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         public Task<SentMessageResult> SendCBORResponseError(OCPP_CBORResponseErrorMessage CBORResponseErrorMessage)
 
             => SendCBOR(CBORResponseErrorMessage.Destination.Next,
+                        null,
                         networkingMode => {
                             CBORResponseErrorMessage.NetworkingMode = networkingMode;
                             return CBORResponseErrorMessage.ToByteArray();
@@ -998,6 +1050,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         public Task<SentMessageResult> SendCBORSendMessage(OCPP_CBORSendMessage CBORSendMessage)
 
             => SendCBOR(CBORSendMessage.Destination.Next,
+                        null,
                         networkingMode => {
                             CBORSendMessage.NetworkingMode = networkingMode;
                             return CBORSendMessage.ToByteArray();

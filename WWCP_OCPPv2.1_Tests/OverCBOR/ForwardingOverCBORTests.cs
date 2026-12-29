@@ -147,6 +147,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
     }
 
     /// <summary>
+    /// A request before the BootNotification is answered: CBOR below the local controller, JSON above it.
+    /// </summary>
+    [TestFixture]
+    public class CS_2_CSMS_BeforeTheBootNotification_CBORDown_Tests : CS_2_CSMS_BeforeTheBootNotification
+    {
+        protected override MessageEncodings Downlink => MessageEncodings.CBOR;
+        protected override MessageEncodings Uplink   => MessageEncodings.JSON;
+    }
+
+    /// <summary>
     /// What the CSMS asks a charging station, through the local controller: CBOR below the local controller, JSON above it.
     /// </summary>
     [TestFixture]
@@ -251,6 +261,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
     }
 
     /// <summary>
+    /// A request before the BootNotification is answered: JSON below the local controller, CBOR above it.
+    /// </summary>
+    [TestFixture]
+    public class CS_2_CSMS_BeforeTheBootNotification_CBORUp_Tests : CS_2_CSMS_BeforeTheBootNotification
+    {
+        protected override MessageEncodings Downlink => MessageEncodings.JSON;
+        protected override MessageEncodings Uplink   => MessageEncodings.CBOR;
+    }
+
+    /// <summary>
     /// What the CSMS asks a charging station, through the local controller: JSON below the local controller, CBOR above it.
     /// </summary>
     [TestFixture]
@@ -349,6 +369,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverCBOR
     /// </summary>
     [TestFixture]
     public class CS_2_CSMS_Delivery_CBORBoth_Tests : CS_2_CSMS_Delivery
+    {
+        protected override MessageEncodings Downlink => MessageEncodings.CBOR;
+        protected override MessageEncodings Uplink   => MessageEncodings.CBOR;
+    }
+
+    /// <summary>
+    /// A request before the BootNotification is answered: CBOR on both sides of the local controller.
+    /// </summary>
+    [TestFixture]
+    public class CS_2_CSMS_BeforeTheBootNotification_CBORBoth_Tests : CS_2_CSMS_BeforeTheBootNotification
     {
         protected override MessageEncodings Downlink => MessageEncodings.CBOR;
         protected override MessageEncodings Uplink   => MessageEncodings.CBOR;

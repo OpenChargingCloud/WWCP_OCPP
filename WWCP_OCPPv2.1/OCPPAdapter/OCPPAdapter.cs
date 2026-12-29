@@ -1305,7 +1305,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// waited out its whole timeout for an answer the wrong back end had been
         /// handed. A client connection has exactly one far end, and that is whoever
         /// asked. A connection this node accepted belongs to a server and its many
-        /// connections, which finds the one of the destination by itself.
+        /// connections, which finds the one of the destination by itself - or, where
+        /// that connection speaks CBOR, the server it answers over that very connection
+        /// (see OCPPWebSocketServer.AnsweringInCBOR): a station behind a local controller
+        /// has no route here before its BootNotification.
         /// </remarks>
         /// <param name="DestinationId">Where the answer is addressed to.</param>
         /// <param name="Over">The connection the request came over, where known.</param>
@@ -1315,6 +1318,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             if (Over?.WWCPClientOf() is IOCPPMessageTransport client)
                 return client;
+
+            if (OCPPWebSocketServer.AnsweringInCBOR(Over) is (OCPPWebSocketServer server, _))
+                return server;
 
             if (NetworkingNode.Routing.LookupNetworkingNode(DestinationId, out var reachability))
                 return reachability.Transport as IOCPPMessageTransport;
@@ -2103,8 +2109,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         #region (internal) SendCBORResponse         (CBORResponseMessage,     Over = null)
 
         /// <summary>
-        /// Send the given CBOR response message: over the client connection its request
-        /// came over, or else along the route to its destination.
+        /// Send the given CBOR response message: over the connection its request came over -
+        /// a client's, or one a server of OCPP accepted - or else along the route to its destination.
         /// </summary>
         /// <param name="CBORResponseMessage">A CBOR response message.</param>
         /// <param name="Over">The connection the request came over, where known.</param>
@@ -2114,7 +2120,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
-            if (TransportFor(CBORResponseMessage.Destination.Next, Over) is IOCPPMessageTransport ocppTransport)
+            // Over a connection a server of OCPP accepted: that connection, see OCPPWebSocketServer.AnsweringInCBOR.
+            if (OCPPWebSocketServer.AnsweringInCBOR(Over) is (OCPPWebSocketServer server, WebSocketServerConnection over))
+                sentMessageResult = await server.SendCBORResponse(CBORResponseMessage, over);
+
+            else if (TransportFor(CBORResponseMessage.Destination.Next, Over) is IOCPPMessageTransport ocppTransport)
                 sentMessageResult = await ocppTransport.SendCBORResponse(CBORResponseMessage);
 
             return sentMessageResult;
@@ -2126,8 +2136,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         #region (internal) SendCBORRequestError     (CBORRequestErrorMessage, Over = null)
 
         /// <summary>
-        /// Send the given CBOR request error message: over the client connection its request
-        /// came over, or else along the route to its destination.
+        /// Send the given CBOR request error message: over the connection its request came over -
+        /// a client's, or one a server of OCPP accepted - or else along the route to its destination.
         /// </summary>
         /// <param name="CBORRequestErrorMessage">A CBOR request error message.</param>
         /// <param name="Over">The connection the request came over, where known.</param>
@@ -2137,7 +2147,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
-            if (TransportFor(CBORRequestErrorMessage.Destination.Next, Over) is IOCPPMessageTransport ocppTransport)
+            // Over a connection a server of OCPP accepted: that connection, see OCPPWebSocketServer.AnsweringInCBOR.
+            if (OCPPWebSocketServer.AnsweringInCBOR(Over) is (OCPPWebSocketServer server, WebSocketServerConnection over))
+                sentMessageResult = await server.SendCBORRequestError(CBORRequestErrorMessage, over);
+
+            else if (TransportFor(CBORRequestErrorMessage.Destination.Next, Over) is IOCPPMessageTransport ocppTransport)
                 sentMessageResult = await ocppTransport.SendCBORRequestError(CBORRequestErrorMessage);
 
             return sentMessageResult;
