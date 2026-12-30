@@ -162,19 +162,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
                                           );
 
-                forwardingDecision  = new RequestForwardingDecision<NotifyWebPaymentStartedRequest, NotifyWebPaymentStartedResponse>(
+                forwardingDecision  = RejectedWith(
+                                          forwardingDecision,
                                           request,
-                                          ForwardingDecisions.REJECT,
                                           rejectResponse,
                                           rejectResponse.ToJSON(
                                               false,
                                               parentNetworkingNode.OCPP.CustomNotifyWebPaymentStartedResponseSerializer,
                                               parentNetworkingNode.OCPP.CustomSignatureSerializer,
                                               parentNetworkingNode.OCPP.CustomCustomDataSerializer
-                                          ),
-                                          forwardingDecision?.RejectMessage,
-                                          forwardingDecision?.RejectDetails,
-                                          forwardingDecision?.LogMessage
+                                          )
                                       );
 
             }

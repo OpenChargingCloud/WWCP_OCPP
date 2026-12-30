@@ -163,9 +163,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               Result: Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
                                           );
 
-                forwardingDecision  = new RequestForwardingDecision<AuthorizeRequest, AuthorizeResponse>(
+                forwardingDecision  = RejectedWith(
+                                          forwardingDecision,
                                           request,
-                                          ForwardingDecisions.REJECT,
                                           rejectResponse,
                                           rejectResponse.ToJSON(
                                               false,
@@ -177,10 +177,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               parentNetworkingNode.OCPP.CustomTransactionLimitsSerializer,
                                               parentNetworkingNode.OCPP.CustomSignatureSerializer,
                                               parentNetworkingNode.OCPP.CustomCustomDataSerializer
-                                          ),
-                                          forwardingDecision?.RejectMessage,
-                                          forwardingDecision?.RejectDetails,
-                                          forwardingDecision?.LogMessage
+                                          )
                                       );
 
             }

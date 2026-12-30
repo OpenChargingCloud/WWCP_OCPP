@@ -873,19 +873,19 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         #region SendSendMessage  (Transport, JSONSendMessage)
 
         /// <summary>
-        /// Send the given message without an answer the way its connections speak. A
-        /// broadcast goes out both ways: a server may have connections of both kinds.
+        /// Send the given message without an answer the way its next hop speaks: a broadcast
+        /// is sent to one neighbour after the other, see Broadcasts.
         /// </summary>
         public async Task<SentMessageResult> SendSendMessage(IOCPPMessageTransport  Transport,
                                                               OCPP_JSONSendMessage   JSONSendMessage)
         {
 
-            var speaksCBOR   = Transport.SpeaksCBORTo(JSONSendMessage.Destination.Next);
+            var speaksCBOR   = Transport.SpeaksCBORTo(JSONSendMessage.NextHop);
             var isBroadcast  = JSONSendMessage.Destination.Next == NetworkingNode_Id.Broadcast;
 
             SentMessageResult? sentMessageResult = null;
 
-            if (!speaksCBOR || isBroadcast)
+            if (!speaksCBOR)
                 sentMessageResult = await Transport.SendJSONSendMessage(JSONSendMessage);
 
             if (speaksCBOR)
@@ -918,7 +918,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                            cbor,
                                            JSONSendMessage.ErrorMessage,
                                            JSONSendMessage.CancellationToken
-                                       );
+                                       ).ToNeighbour(JSONSendMessage.NextHop);
 
                 var sentAsCBOR       = await Transport.SendCBORSendMessage(cborSendMessage);
 
@@ -1102,19 +1102,18 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         #region SendSendMessage  (Transport, BinarySendMessage)
 
         /// <summary>
-        /// Send the given message of the binary format without an answer the way its
-        /// connections speak. A broadcast goes out both ways.
+        /// Send the given message of the binary format without an answer the way its next
+        /// hop speaks: a broadcast is sent to one neighbour after the other, see Broadcasts.
         /// </summary>
         public static async Task<SentMessageResult> SendSendMessage(IOCPPMessageTransport   Transport,
                                                                      OCPP_BinarySendMessage  BinarySendMessage)
         {
 
-            var speaksCBOR   = Transport.SpeaksCBORTo(BinarySendMessage.Destination.Next);
-            var isBroadcast  = BinarySendMessage.Destination.Next == NetworkingNode_Id.Broadcast;
+            var speaksCBOR   = Transport.SpeaksCBORTo(BinarySendMessage.NextHop);
 
             SentMessageResult? sentMessageResult = null;
 
-            if (!speaksCBOR || isBroadcast)
+            if (!speaksCBOR)
                 sentMessageResult = await Transport.SendBinarySendMessage(BinarySendMessage);
 
             if (speaksCBOR)
@@ -1131,7 +1130,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                                            CBORValue.FromBytes(BinarySendMessage.Payload),
                                            BinarySendMessage.ErrorMessage,
                                            BinarySendMessage.CancellationToken
-                                       );
+                                       ).ToNeighbour(BinarySendMessage.NextHop);
 
                 var sentAsCBOR       = await Transport.SendCBORSendMessage(cborSendMessage);
 

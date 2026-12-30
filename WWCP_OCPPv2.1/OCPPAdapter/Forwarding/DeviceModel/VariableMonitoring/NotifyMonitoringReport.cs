@@ -165,9 +165,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                        Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
                                    );
 
-                forwardingDecision = new RequestForwardingDecision<NotifyMonitoringReportRequest, NotifyMonitoringReportResponse>(
+                forwardingDecision = RejectedWith(
+                                         forwardingDecision,
                                          request,
-                                         ForwardingDecisions.REJECT,
                                          response,
                                          response.ToJSON(
                                              false,

@@ -478,7 +478,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
             try
             {
 
-                foreach (var webSocketConnection in GetConnectionsFor(JSONSendMessage.Destination.Next))
+                foreach (var webSocketConnection in GetConnectionsFor(JSONSendMessage.NextHop))
                 {
 
                     // A connection that agreed on a CBOR subprotocol carries CBOR, and nothing else.
@@ -748,7 +748,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
             try
             {
 
-                foreach (var webSocketConnection in GetConnectionsFor(BinarySendMessage.Destination.Next))
+                foreach (var webSocketConnection in GetConnectionsFor(BinarySendMessage.NextHop))
                 {
 
                     // A connection that agreed on a CBOR subprotocol carries CBOR, and nothing else.
@@ -1049,7 +1049,7 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         /// <param name="CBORSendMessage">A CBOR OCPP send message.</param>
         public Task<SentMessageResult> SendCBORSendMessage(OCPP_CBORSendMessage CBORSendMessage)
 
-            => SendCBOR(CBORSendMessage.Destination.Next,
+            => SendCBOR(CBORSendMessage.NextHop,
                         null,
                         networkingMode => {
                             CBORSendMessage.NetworkingMode = networkingMode;

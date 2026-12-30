@@ -131,10 +131,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                         ReceivedJSON: JSONRequest))
                     {
 
-                        //response = MessageTransferResponse.SignatureError(
-                        //               request,
-                        //               errorResponse
-                        //           );
+
+                        // There is no answer that could say so: what is not
+                        // signed as it has to be is not given to anybody.
+                        return OCPP_Response.CouldNotParse(
+                                   EventTrackingId,
+                                   RequestId,
+                                   nameof(Receive_MessageTransfer)[8..],
+                                   JSONRequest,
+                                   errorResponse
+                               );
 
                     }
 

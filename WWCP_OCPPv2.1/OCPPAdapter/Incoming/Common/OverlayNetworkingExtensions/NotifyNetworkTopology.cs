@@ -127,14 +127,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                         ReceivedJSON: JSONRequest))
                     {
 
-                        //response = NotifyNetworkTopologyResponse.SignatureError(
-                        //               message,
-                        //               errorResponse
-                        //           );
+
+                        // There is no answer that could say so: what is not
+                        // signed as it has to be is not given to anybody.
+                        return OCPP_Response.CouldNotParse(
+                                   EventTrackingId,
+                                   RequestId,
+                                   nameof(Receive_NotifyNetworkTopology)[8..],
+                                   JSONRequest,
+                                   errorResponse
+                               );
 
                     }
 
                     #endregion
+
+                    // Where its owner wants it to: this node reaches others through the sender from now on.
+                    parentNetworkingNode.OCPP.DynamicRouting.Learn(
+                        message.NetworkTopologyInformation,
+                        NetworkPath
+                    );
 
                     #region Send OnNotifyNetworkTopologyMessageReceived event
 

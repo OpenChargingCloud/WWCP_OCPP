@@ -639,6 +639,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                                       request,
                                                       cancellationToken) => {
 
+                // It is behind a local controller: this is the way to it from now on.
+                if (request.NetworkPath.Length > 1 &&
+                    !Routing.LookupNetworkingNode(request.NetworkPath.Source, out _))
+                {
+                    Routing.AddOrUpdateStaticRouting(
+                        request.NetworkPath.Source,
+                        request.NetworkPath.Last
+                    );
+                }
+
                 // A central system nobody has registered anything at accepts everybody.
                 if (chargeBoxes.IsEmpty && !AutoCreateUnknownChargeBoxes)
                     return new BootNotificationResponse(

@@ -200,9 +200,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                    Result: Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
                                                );
 
-                forwardingDecision = new RequestForwardingDecision<BootNotificationRequest, BootNotificationResponse>(
+                forwardingDecision = RejectedWith(
+                                         forwardingDecision,
                                          request,
-                                         ForwardingDecisions.REJECT,
                                          dataTransferResponse,
                                          dataTransferResponse.ToJSON(
                                              false,

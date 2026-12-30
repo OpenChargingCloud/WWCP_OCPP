@@ -161,9 +161,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                        Result: Result.Filtered(RequestForwardingDecision.DefaultLogMessage)
                                    );
 
-                forwardingDecision = new RequestForwardingDecision<SecureDataTransferRequest, SecureDataTransferResponse>(
+                forwardingDecision = RejectedWith(
+                                         forwardingDecision,
                                          request,
-                                         ForwardingDecisions.REJECT,
                                          response,
                                          response.ToBinary(
                                              parentNetworkingNode.OCPP.CustomSecureDataTransferResponseSerializer,

@@ -57,6 +57,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         /// The CBOR edge of this adapter.
         /// </summary>
         internal                OCPPCBOREdge                                         CBOR                            { get; }
+        internal                Broadcasts                                           Broadcasts                      { get; }
+
+        /// <summary>
+        /// Routes learnt from other nodes, and announced to them. Both are switched off at first.
+        /// </summary>
+        public                  DynamicRouting                                       DynamicRouting                  { get; }
         private readonly        HashSet<SignaturePolicy>                             signaturePolicies               = [];
         private readonly        CallsInTurn                                          callsInTurn;
 
@@ -1139,6 +1145,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             this.DefaultRequestTimeout  = DefaultRequestTimeout ?? DefaultRequestTimeoutDefault;
 
+            this.Broadcasts             = new Broadcasts(NetworkingNode);
+
+            this.DynamicRouting         = new DynamicRouting(
+                                              NetworkingNode,
+                                              id => id == NetworkingNode.Id || IN!.AnycastIds.Contains(id),
+                                              networkTopologyInformation => NetworkingNode.NotifyNetworkTopology(
+                                                                                networkTopologyInformation,
+                                                                                Destination: SourceRouting.Broadcast
+                                                                            )
+                                          );
+
             this.CBOR                   = new OCPPCBOREdge(
                                               OCPPMessagesAsCBOR.Of,
                                               this
@@ -2047,16 +2064,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             #region Broadcast
 
+            // To every neighbour, one after the other: see Broadcasts.
             if (JSONSendMessage.Destination.Next == NetworkingNode_Id.Broadcast)
             {
 
-                foreach (var webSocketClient in NetworkingNode.Routing.AllWebSocketClients)
-                    if (webSocketClient is OCPPWebSocketClient ocppWebSocketClient)
-                        sentMessageResult = await SendSendMessage(ocppWebSocketClient, JSONSendMessage);
-
-                foreach (var webSocketServer in NetworkingNode.Routing.AllWebSocketServers)
-                    if (webSocketServer is OCPPWebSocketServer ocppWebSocketServer)
-                        sentMessageResult = await SendSendMessage(ocppWebSocketServer, JSONSendMessage);
+                foreach (var (neighbour, transport) in Broadcasts.Neighbours(JSONSendMessage.NetworkPath))
+                    if (OUT.KeptBack(neighbour, JSONSendMessage.Action, JSONSendMessage.Payload) is null)
+                        await SendSendMessage(transport, JSONSendMessage.ToNeighbour(neighbour));
 
                 sentMessageResult = SentMessageResult.Broadcast();
 
@@ -2488,7 +2502,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
-            if (NetworkingNode.Routing.LookupNetworkingNode(BinarySendMessage.Destination.Next, out var reachability))
+            #region Broadcast
+
+            // To every neighbour, one after the other: see Broadcasts.
+            if (BinarySendMessage.Destination.Next == NetworkingNode_Id.Broadcast)
+            {
+
+                foreach (var (neighbour, transport) in Broadcasts.Neighbours(BinarySendMessage.NetworkPath))
+                    if (OUT.KeptBack(neighbour, BinarySendMessage.Action, null) is null)
+                        await SendSendMessage(transport, BinarySendMessage.ToNeighbour(neighbour));
+
+                sentMessageResult = SentMessageResult.Broadcast();
+
+            }
+
+            #endregion
+
+            else if (NetworkingNode.Routing.LookupNetworkingNode(BinarySendMessage.Destination.Next, out var reachability))
             {
 
                 // Routed by the name of the route, written with the name its far end answers to.

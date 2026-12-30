@@ -355,6 +355,35 @@ namespace cloud.charging.open.protocols.OCPP.WebSockets
         #endregion
 
 
+        #region NextHop / ToNeighbour(Neighbour)
+
+        private NetworkingNode_Id? neighbour;
+
+        /// <summary>
+        /// The networking node whose connection the message goes over next: the first one of its
+        /// destination, but for a broadcast, which goes to every neighbour and is still written
+        /// as the broadcast it is.
+        /// </summary>
+        public NetworkingNode_Id NextHop
+            => neighbour ?? Destination.Next;
+
+        /// <summary>
+        /// This message, for the given neighbour of this node: whatever it says about its destination.
+        /// </summary>
+        /// <param name="Neighbour">A networking node this node is connected with.</param>
+        public OCPP_BinarySendMessage ToNeighbour(NetworkingNode_Id Neighbour)
+        {
+
+            var message = ChangeNetworking();
+
+            message.neighbour = Neighbour;
+
+            return message;
+
+        }
+
+        #endregion
+
         #region ChangeNetworking(NewDestinationId = null, NewNetworkPath = null, NewNetworkingMode = null)
 
         /// <summary>

@@ -259,7 +259,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
 
         public Task<SentMessageResult> SendJSONSendMessage(OCPP_JSONSendMessage JSONSendMessage)
 
-            => SendJSON(JSONSendMessage.Destination.Next,
+            => SendJSON(JSONSendMessage.NextHop,
                         networkingMode => {
                             JSONSendMessage.NetworkingMode = networkingMode;
                             return JSONSendMessage.ToJSON();
@@ -318,7 +318,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
 
         public Task<SentMessageResult> SendBinarySendMessage(OCPP_BinarySendMessage BinarySendMessage)
 
-            => SendBinary(BinarySendMessage.Destination.Next,
+            => SendBinary(BinarySendMessage.NextHop,
                           networkingMode => {
                               BinarySendMessage.NetworkingMode = networkingMode;
                               return BinarySendMessage.ToByteArray();
@@ -475,7 +475,7 @@ namespace cloud.charging.open.protocols.OCPP.SSH
         /// <param name="CBORSendMessage">A CBOR OCPP send message.</param>
         public Task<SentMessageResult> SendCBORSendMessage(OCPP_CBORSendMessage CBORSendMessage)
 
-            => SendCBOR(CBORSendMessage.Destination.Next,
+            => SendCBOR(CBORSendMessage.NextHop,
                         networkingMode => {
                             CBORSendMessage.NetworkingMode = networkingMode;
                             return CBORSendMessage.ToByteArray();

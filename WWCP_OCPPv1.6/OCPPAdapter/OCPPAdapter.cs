@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright (c) 2014-2025 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of WWCP OCPP <https://github.com/OpenChargingCloud/WWCP_OCPP>
  *
@@ -54,6 +54,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// The CBOR edge of this adapter.
         /// </summary>
         internal                OCPPCBOREdge                                         CBOR                            { get; }
+        internal                Broadcasts                                           Broadcasts                      { get; }
+
+        /// <summary>
+        /// Routes learnt from other nodes, and announced to them. Both are switched off at first.
+        /// </summary>
+        public                  DynamicRouting                                       DynamicRouting                  { get; }
 
         //private readonly        ConcurrentDictionary<String, List<ComponentConfig>>  componentConfigs                = [];
         private readonly        ConcurrentDictionary<Request_Id, SendRequestState>   requests                        = [];
@@ -522,7 +528,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
         // Overlay Network Extensions
-        //public CustomJObjectSerializerDelegate<NotifyNetworkTopologyMessage>?                        CustomNotifyNetworkTopologyMessageSerializer           { get; set; }
+        public CustomJObjectSerializerDelegate<NotifyNetworkTopologyMessage>?                        CustomNotifyNetworkTopologyMessageSerializer           { get; set; }
         //public CustomJObjectSerializerDelegate<NotifyNetworkTopologyRequest>?                        CustomNotifyNetworkTopologyRequestSerializer                 { get; set; }
         //public CustomJObjectSerializerDelegate<NotifyNetworkTopologyResponse>?                       CustomNotifyNetworkTopologyResponseSerializer                { get; set; }
 
@@ -1105,7 +1111,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
         // Overlay Network Extensions
-        //public CustomJObjectParserDelegate<NotifyNetworkTopologyMessage>?                              CustomNotifyNetworkTopologyMessageParser                 { get; set; }
+        public CustomJObjectParserDelegate<NotifyNetworkTopologyMessage>?                              CustomNotifyNetworkTopologyMessageParser                 { get; set; }
         //public CustomJObjectParserDelegate<NotifyNetworkTopologyRequest>?                              CustomNotifyNetworkTopologyRequestParser                 { get; set; }
         //public CustomJObjectParserDelegate<NotifyNetworkTopologyResponse>?                             CustomNotifyNetworkTopologyResponseParser                { get; set; }
 
@@ -1147,6 +1153,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
             this.SendHeartbeatsEvery    = SendHeartbeatsEvery   ?? DefaultSendHeartbeatsEvery;
 
             this.DefaultRequestTimeout  = DefaultRequestTimeout ?? DefaultRequestTimeoutDefault;
+
+            this.Broadcasts             = new Broadcasts(NetworkingNode);
+
+            this.DynamicRouting         = new DynamicRouting(
+                                              NetworkingNode,
+                                              id => id == NetworkingNode.Id || IN!.AnycastIds.Contains(id),
+                                              networkTopologyInformation => NetworkingNode.NotifyNetworkTopology(
+                                                                                networkTopologyInformation,
+                                                                                Destination: SourceRouting.Broadcast
+                                                                            )
+                                          );
 
             this.CBOR                   = new OCPPCBOREdge(
                                               OCPPMessagesAsCBOR.Of,
@@ -1933,16 +1950,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
             #region Broadcast
 
+            // To every neighbour, one after the other: see Broadcasts.
             if (JSONSendMessage.Destination.Next == NetworkingNode_Id.Broadcast)
             {
 
-                foreach (var webSocketClient in NetworkingNode.Routing.AllWebSocketClients)
-                    if (webSocketClient is OCPPWebSocketClient ocppWebSocketClient)
-                        sentMessageResult = await SendSendMessage(ocppWebSocketClient, JSONSendMessage);
-
-                foreach (var webSocketServer in NetworkingNode.Routing.AllWebSocketServers)
-                    if (webSocketServer is OCPPWebSocketServer ocppWebSocketServer)
-                        sentMessageResult = await SendSendMessage(ocppWebSocketServer, JSONSendMessage);
+                foreach (var (neighbour, transport) in Broadcasts.Neighbours(JSONSendMessage.NetworkPath))
+                    if (OUT.KeptBack(neighbour, JSONSendMessage.Action, JSONSendMessage.Payload) is null)
+                        await SendSendMessage(transport, JSONSendMessage.ToNeighbour(neighbour));
 
                 sentMessageResult = SentMessageResult.Broadcast();
 
@@ -2372,7 +2386,23 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
             var sentMessageResult = SentMessageResult.UnknownClient();
 
-            if (NetworkingNode.Routing.LookupNetworkingNode(BinarySendMessage.Destination.Next, out var reachability))
+            #region Broadcast
+
+            // To every neighbour, one after the other: see Broadcasts.
+            if (BinarySendMessage.Destination.Next == NetworkingNode_Id.Broadcast)
+            {
+
+                foreach (var (neighbour, transport) in Broadcasts.Neighbours(BinarySendMessage.NetworkPath))
+                    if (OUT.KeptBack(neighbour, BinarySendMessage.Action, null) is null)
+                        await SendSendMessage(transport, BinarySendMessage.ToNeighbour(neighbour));
+
+                sentMessageResult = SentMessageResult.Broadcast();
+
+            }
+
+            #endregion
+
+            else if (NetworkingNode.Routing.LookupNetworkingNode(BinarySendMessage.Destination.Next, out var reachability))
             {
 
                 if (reachability.Transport is IOCPPMessageTransport ocppTransport)

@@ -226,6 +226,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6.LocalController
             // otherwise, the time this node was built is the best guess.
             CSMSTime = Now;
 
+            // A local controller forwards what is not for itself: every request
+            // and message no filter decides otherwise on, as in OCPP 2.1.
+            OCPP.FORWARD.DefaultForwardingDecision = cloud.charging.open.protocols.OCPP.NetworkingNode.ForwardingDecisions.FORWARD;
+
             if (VendorName.IsNullOrEmpty())
                 throw new ArgumentNullException(nameof(VendorName),  "The given vendor name must not be null or empty!");
 

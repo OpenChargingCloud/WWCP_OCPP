@@ -1263,14 +1263,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                     #endregion
 
+                    var isBroadcast     = jsonSendMessage.Destination.Next == NetworkingNode_Id.Broadcast;
+
+                    // A broadcast that has been here already is neither taken nor passed on again.
+                    var isKnown         = isBroadcast && !parentNetworkingNode.OCPP.Broadcasts.IsNew(jsonSendMessage.NetworkPath, jsonSendMessage.MessageId);
+
                     var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(jsonSendMessage.Destination.Next);
 
-                    // When not for this node, send it to the FORWARD processor...
-                    if (jsonSendMessage.Destination.Next != parentNetworkingNode.Id && !acceptAsAnycast)
+                    // When not for this node, or not for this node alone, send it to the FORWARD processor...
+                    if (jsonSendMessage.Destination.Next != parentNetworkingNode.Id && (!acceptAsAnycast || isBroadcast) && !isKnown)
                         await parentNetworkingNode.OCPP.FORWARD.ProcessJSONSendMessage(jsonSendMessage, WebSocketConnection);
 
                     // Directly for this node OR an anycast message for this node...
-                    if (jsonSendMessage.Destination.Next == parentNetworkingNode.Id ||  acceptAsAnycast)
+                    if (jsonSendMessage.Destination.Next == parentNetworkingNode.Id || (acceptAsAnycast && !isKnown))
                     {
 
                         #region Try to call the matching 'incoming message processor'...
@@ -1870,14 +1875,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                     #endregion
 
+                    var isBroadcast     = binarySendMessage.Destination.Next == NetworkingNode_Id.Broadcast;
+
+                    // A broadcast that has been here already is neither taken nor passed on again.
+                    var isKnown         = isBroadcast && !parentNetworkingNode.OCPP.Broadcasts.IsNew(binarySendMessage.NetworkPath, binarySendMessage.MessageId);
+
                     var acceptAsAnycast = parentNetworkingNode.OCPP.IN.AnycastIds.Contains(binarySendMessage.Destination.Next);
 
-                    // When not for this node, send it to the FORWARD processor...
-                    if (binarySendMessage.Destination.Next != parentNetworkingNode.Id && !acceptAsAnycast)
+                    // When not for this node, or not for this node alone, send it to the FORWARD processor...
+                    if (binarySendMessage.Destination.Next != parentNetworkingNode.Id && (!acceptAsAnycast || isBroadcast) && !isKnown)
                         await parentNetworkingNode.OCPP.FORWARD.ProcessBinarySendMessage(binarySendMessage, WebSocketConnection);
 
                     // Directly for this node OR an anycast message for this node...
-                    if (binarySendMessage.Destination.Next == parentNetworkingNode.Id ||  acceptAsAnycast)
+                    if (binarySendMessage.Destination.Next == parentNetworkingNode.Id || (acceptAsAnycast && !isKnown))
                     {
 
                         #region Try to call the matching 'incoming message processor'...

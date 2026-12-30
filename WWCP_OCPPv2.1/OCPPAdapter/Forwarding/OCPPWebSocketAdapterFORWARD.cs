@@ -2350,6 +2350,71 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
         #endregion
 
+        #region (private static) RejectedWith(Decision, Request, RejectResponse, JSONRejectResponse)
+
+        /// <summary>
+        /// The decision to REJECT a request, with a response made up for whoever looks at it.
+        /// What a filter gave as its reason stays: it is what the sender is told.
+        /// </summary>
+        /// <param name="Decision">The decision of a filter, or null for the default.</param>
+        /// <param name="Request">The request.</param>
+        /// <param name="RejectResponse">The response made up.</param>
+        /// <param name="JSONRejectResponse">The response made up, as JSON.</param>
+        private static RequestForwardingDecision<TRequest, TResponse>
+
+            RejectedWith<TRequest, TResponse>(RequestForwardingDecision<TRequest, TResponse>?  Decision,
+                                              TRequest                                         Request,
+                                              TResponse                                        RejectResponse,
+                                              JObject                                          JSONRejectResponse)
+
+                where TRequest  : class, IRequest
+                where TResponse : class, IResponse
+
+            => new (Request,
+                    ForwardingDecisions.REJECT,
+                    RejectResponse,
+                    JSONRejectResponse,
+                    Decision?.RejectMessage,
+                    Decision?.RejectDetails,
+                    Decision?.LogMessage) {
+
+                   RejectCode = Decision?.RejectCode ?? ResultCode.Filtered
+
+               };
+
+
+        /// <summary>
+        /// The decision to REJECT a request, with a response made up for whoever looks at it.
+        /// What a filter gave as its reason stays: it is what the sender is told.
+        /// </summary>
+        /// <param name="Decision">The decision of a filter, or null for the default.</param>
+        /// <param name="Request">The request.</param>
+        /// <param name="RejectResponse">The response made up.</param>
+        /// <param name="BinaryRejectResponse">The response made up, as binary data.</param>
+        private static RequestForwardingDecision<TRequest, TResponse>
+
+            RejectedWith<TRequest, TResponse>(RequestForwardingDecision<TRequest, TResponse>?  Decision,
+                                              TRequest                                         Request,
+                                              TResponse                                        RejectResponse,
+                                              Byte[]                                           BinaryRejectResponse)
+
+                where TRequest  : class, IRequest
+                where TResponse : class, IResponse
+
+            => new (Request,
+                    ForwardingDecisions.REJECT,
+                    RejectResponse,
+                    BinaryRejectResponse,
+                    Decision?.RejectMessage,
+                    Decision?.RejectDetails,
+                    Decision?.LogMessage) {
+
+                   RejectCode = Decision?.RejectCode ?? ResultCode.Filtered
+
+               };
+
+        #endregion
+
         #region (private static) WithItsRejectResponseGiven(Decision)
 
         /// <summary>

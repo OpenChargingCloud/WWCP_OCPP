@@ -70,6 +70,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
                    Order();
 
         /// <summary>
+        /// The actions that are messages without an answer.
+        /// </summary>
+        private static Boolean HasNoAnswer(String Action)
+
+            => typeof(OCPPWebSocketAdapterIN).Assembly.GetTypes().
+                   Any(type => type.IsClass && type.IsPublic && type.Name == Action + "Message");
+
+        /// <summary>
         /// The requests that have a sample with every property of their schema.
         /// </summary>
         public static IEnumerable<String> SampledRequests
@@ -96,6 +104,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
         [TestCaseSource(nameof(Actions))]
         public void IsTranslated(String Action)
         {
+
+            if (HasNoAnswer(Action))
+            {
+                Assert.That(OCPPMessagesAsCBOR.Messages, Does.Contain(Action), $"The message '{Action}' is not translated between JSON and CBOR.");
+                return;
+            }
+
             Assert.Multiple(() => {
                 Assert.That(OCPPMessagesAsCBOR.KnowsRequest (Action),  Is.True, $"The request of '{Action}' is not translated between JSON and CBOR.");
                 Assert.That(OCPPMessagesAsCBOR.KnowsResponse(Action),  Is.True, $"The response to '{Action}' is not translated between JSON and CBOR.");
@@ -145,6 +160,33 @@ namespace cloud.charging.open.protocols.OCPPv1_6.tests.DataTypes
             Assert.That(JToken.DeepEquals(Normalized(responseJSON!), Normalized(response)), Is.True,
                         $"Came back: {Normalized(responseJSON!).ToString(Newtonsoft.Json.Formatting.None)}{Environment.NewLine}" +
                         $"Went:      {Normalized(response).ToString(Newtonsoft.Json.Formatting.None)}");
+
+        }
+
+        #endregion
+
+        #region AMessageWithoutAnAnswer_IsTranslatedThroughItsClass(Action, JSON)
+
+        /// <summary>
+        /// The messages without an answer have a CBOR form of their own, as the requests
+        /// have: a point in time is a point in time there, and comes back as it went.
+        /// </summary>
+        [TestCase("NotifyNetworkTopology",
+                  """{"networkTopologyInformation":{"routingNode":"lc1","routes":[{"destinationId":"cs1","uplink":{"distance":1},"downlink":{"distance":2,"capacity":[1000000,5000,"bit/s"],"latency":[12.5,1.5,"ms"],"packetLoss":[0.5,0.25,"%"]},"priority":1,"weight":2,"timeout":30}],"notBefore":"2026-11-13T10:00:00.000Z","notAfter":"2026-11-14T10:00:00.000Z","priority":3}}""")]
+        public void AMessageWithoutAnAnswer_IsTranslatedThroughItsClass(String Action, String JSON)
+        {
+
+            var sample = JObject.Parse(JSON);
+
+            Assert.That(OCPPMessagesAsCBOR.TryMessageToCBOR(Action, sample, requestId, destination, NetworkPath.Empty, out var cbor, out var e1),
+                        Is.True, e1);
+
+            Assert.That(OCPPMessagesAsCBOR.TryMessageToJSON(Action, CBORValue.Parse(cbor.ToByteArray()), requestId, destination, NetworkPath.Empty, out var json, out var e2),
+                        Is.True, e2);
+
+            Assert.That(JToken.DeepEquals(Normalized(json!), Normalized(sample)), Is.True,
+                        $"Came back: {Normalized(json!).ToString(Newtonsoft.Json.Formatting.None)}{Environment.NewLine}" +
+                        $"Went:      {Normalized(sample).ToString(Newtonsoft.Json.Formatting.None)}");
 
         }
 

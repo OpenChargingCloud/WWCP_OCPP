@@ -5,20 +5,24 @@ and charging station management systems to optimize communication flows within l
 improve the overall network security.
 
 
+The frames and the rules are specified in [OCPP Overlay Networking](../../../../OCPP_CSE/OverlayNetworking.md). They are the same for
+OCPP v1.6 and v2.1.
+
+
 ## Steps
 
 1. The networking node connects to the charging station management system and registers itself as a networking node.
 
 2. The charging station connects to the networking node and registers itself as a charging station.
 
-3. The networking node sends a NotifyNetworkTopology request including the updated network topology information
-to the charging station management system to inform the charging station management system about
-the newly connected charging station.
+3. The networking node sends a NotifyNetworkTopology message (a SEND, there is no response) as a broadcast. It lists all nodes
+directly connected with it, and replaces what the node said before. It is sent again whenever that changes, and once a minute.
+The node does so only when `OCPP.DynamicRouting.AnnouncesRoutes` is set.
 
-4. The network topology information might be a list of directly connected charging stations and/or a (recursive)
-list of other network topology information.
+4. Networking nodes in between pass the broadcast on. Each announces its own connections only, never those of others.
 
-5. The charging station management system now is aware, that the charging station is reachable via the networking node.
+5. The charging station management system now is aware, that the charging station is reachable via the networking node, when
+`OCPP.DynamicRouting.LearnsRoutes` is set. Without it, it learns the way from the BootNotification of the charging station.
 
 
 

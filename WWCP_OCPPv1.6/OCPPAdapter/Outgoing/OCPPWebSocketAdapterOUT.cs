@@ -262,6 +262,21 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
         // Send requests/responses...
 
+        #region (private) FromHere
+
+        /// <summary>
+        /// The network path of what this node sends itself.
+        /// </summary>
+        /// <remarks>
+        /// In the overlay network the far end reads there who asks, and drops a message
+        /// without a sender. Many requests of a charging station are made without one, as
+        /// nobody needs it over a connection in standard mode, where it is never sent.
+        /// </remarks>
+        private WWCP.NetworkingNode.NetworkPath FromHere
+            => WWCP.NetworkingNode.NetworkPath.From(parentNetworkingNode.Id);
+
+        #endregion
+
         #region SendJSONRequest          (JSONRequestMessage,   SentAction = null)
 
         /// <summary>
@@ -272,6 +287,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public async Task<SentMessageResult> SendJSONRequest(OCPP_JSONRequestMessage     JSONRequestMessage,
                                                              Action<SentMessageResult>?  SentAction   = null)
         {
+
+            if (JSONRequestMessage.NetworkPath.IsNullOrEmpty)
+                JSONRequestMessage = JSONRequestMessage.ChangeNetworking(NewNetworkPath: FromHere);
 
             var sentMessageResult = await parentNetworkingNode.OCPP.SendJSONRequest(JSONRequestMessage, SentAction);
 
@@ -296,6 +314,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public async Task<SendRequestState> SendJSONRequestAndWait(OCPP_JSONRequestMessage     JSONRequestMessage,
                                                                    Action<SentMessageResult>?  SentAction   = null)
         {
+
+            if (JSONRequestMessage.NetworkPath.IsNullOrEmpty)
+                JSONRequestMessage = JSONRequestMessage.ChangeNetworking(NewNetworkPath: FromHere);
 
             var sendRequestState = await parentNetworkingNode.OCPP.SendJSONRequestAndWait(JSONRequestMessage,
                                                                                           async sentMessageResult => {
@@ -382,6 +403,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                                  Action<SentMessageResult>?  SentAction   = null)
         {
 
+            if (JSONSendMessage.NetworkPath.IsNullOrEmpty)
+                JSONSendMessage = JSONSendMessage.ChangeNetworking(NewNetworkPath: FromHere);
+
             var sentMessageResult = await parentNetworkingNode.OCPP.SendJSONSendMessage(JSONSendMessage, SentAction);
 
             await NotifyJSONSendMessageSent(
@@ -407,6 +431,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                                Action<SentMessageResult>?  SentAction   = null)
         {
 
+            if (BinaryRequestMessage.NetworkPath.IsNullOrEmpty)
+                BinaryRequestMessage = BinaryRequestMessage.ChangeNetworking(NewNetworkPath: FromHere);
+
             var sentMessageResult = await parentNetworkingNode.OCPP.SendBinaryRequest(BinaryRequestMessage, SentAction);
 
             await NotifyBinaryRequestMessageSent(
@@ -430,6 +457,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public async Task<SendRequestState> SendBinaryRequestAndWait(OCPP_BinaryRequestMessage   BinaryRequestMessage,
                                                                      Action<SentMessageResult>?  SentAction   = null)
         {
+
+            if (BinaryRequestMessage.NetworkPath.IsNullOrEmpty)
+                BinaryRequestMessage = BinaryRequestMessage.ChangeNetworking(NewNetworkPath: FromHere);
 
             var sendRequestState = await parentNetworkingNode.OCPP.SendBinaryRequestAndWait(BinaryRequestMessage,
                                                                                             async sentMessageResult => {
@@ -515,6 +545,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public async Task<SentMessageResult> SendBinarySendMessage(OCPP_BinarySendMessage      BinarySendMessage,
                                                                    Action<SentMessageResult>?  SentAction   = null)
         {
+
+            if (BinarySendMessage.NetworkPath.IsNullOrEmpty)
+                BinarySendMessage = BinarySendMessage.ChangeNetworking(NewNetworkPath: FromHere);
 
             var sentMessageResult = await parentNetworkingNode.OCPP.SendBinarySendMessage(BinarySendMessage, SentAction);
 

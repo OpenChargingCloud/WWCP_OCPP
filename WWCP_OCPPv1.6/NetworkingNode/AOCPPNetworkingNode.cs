@@ -683,6 +683,22 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
 
+        #region (protected override) DoMaintenanceAsync(State)
+
+        /// <summary>
+        /// Look after the routes of this node, too.
+        /// </summary>
+        protected override async Task DoMaintenanceAsync(Object? State)
+        {
+
+            await base.DoMaintenanceAsync(State);
+
+            await OCPP.DynamicRouting.Maintain();
+
+        }
+
+        #endregion
+
         #region (Timer) DoMaintenance(State)
 
         //protected override async Task DoMaintenanceAsync(Object State)
