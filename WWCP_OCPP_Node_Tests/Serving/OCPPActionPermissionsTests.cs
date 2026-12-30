@@ -44,6 +44,16 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
         #region (private static) RequestsOf(OneOfThem, ARequest)
 
         /// <summary>
+        /// The actions whose request classes are not named after them, by the
+        /// names of the classes without their suffix: a login asks for an
+        /// action by the name it has on the wire.
+        /// </summary>
+        private static readonly Dictionary<String, String> ActionNames = new (StringComparer.Ordinal) {
+            { "VATNumberValidation",      "VatNumberValidation"    },
+            { "GetPeriodicEventStreams",  "GetPeriodicEventStream" }
+        };
+
+        /// <summary>
         /// The actions of every request class of the assembly of the given one.
         /// </summary>
         private static IEnumerable<String> RequestsOf(Type  OneOfThem,
@@ -54,6 +64,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.Tests.Serving
                                   type.Name.EndsWith("Request", StringComparison.Ordinal) &&
                                   IsARequest(type, ARequest)).
                    Select(type => type.Name[..^"Request".Length]).
+                   Select(name => ActionNames.GetValueOrDefault(name, name)).
                    Distinct();
 
         private static Boolean IsARequest(Type  Type,
