@@ -102,7 +102,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                     out var request,
                                                     out var errorResponse,
                                                     BinaryRequestMessage.RequestTimestamp,
-                                                    BinaryRequestMessage.RequestTimeout - Now,
+                                                    BinaryRequestMessage.RequestTimeout - SteadyNow,
                                                     BinaryRequestMessage.EventTrackingId,
                                                     parentNetworkingNode.OCPP.CustomBinaryDataTransferRequestParser))
             {

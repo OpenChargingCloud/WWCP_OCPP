@@ -558,6 +558,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
         #endregion
 
+        #region (internal) ClockWasSet(By, IsCorrection, Now)
+
+        /// <summary>
+        /// It is another time now. Who waits for some seconds goes on to wait for them, and who waits
+        /// for the clock looks at it anew.
+        /// </summary>
+        /// <param name="By">By how much the clock was set.</param>
+        /// <param name="IsCorrection">Whether it was wrong before. If not, this time has passed.</param>
+        /// <param name="Now">What time it is now.</param>
+        internal void ClockWasSet(TimeSpan By, Boolean IsCorrection, DateTimeOffset Now)
+        {
+            lock (gate)
+                foreach (var monitor in monitors.Where(monitor => monitor.Due.HasValue))
+                {
+
+                    if (monitor.Type != MonitorType.Periodic)
+                        monitor.GoOn(Now);
+
+                    else if (IsCorrection || By < TimeSpan.Zero)
+                        monitor.Due += By;
+
+                }
+        }
+
+        #endregion
+
         #region Check(ComponentConfigs, Now, Which = null, UpTo = null, TransactionAt = null)
 
         /// <summary>

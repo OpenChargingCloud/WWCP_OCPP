@@ -30,6 +30,7 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 using ResultCode          = cloud.charging.open.protocols.OCPP.ResultCode;
 using CertificateSources  = cloud.charging.open.protocols.OCPP.CertificateSources;
 
+using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.WebSockets;
@@ -462,10 +463,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                             }
                         });
 
-            if (Now >= nextMonitorsCheck && VariableMonitors.All.Count > 0)
+            if (Clock.SteadyNow() >= nextMonitorsCheck && VariableMonitors.All.Count > 0)
             {
 
-                nextMonitorsCheck = Now + MonitorsCheckEvery;
+                nextMonitorsCheck = Clock.SteadyNow() + MonitorsCheckEvery;
 
                 _ = Task.Run(async () => {
                         try
@@ -499,7 +500,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                              () => OfflineQueue,
                              TrySendAsync,
                              TellOfOverflowAsync,
-                             Clock
+                             Clock.SteadyClock()
                          )
                );
 

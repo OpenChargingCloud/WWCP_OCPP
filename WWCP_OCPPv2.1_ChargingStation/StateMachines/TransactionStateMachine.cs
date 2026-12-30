@@ -761,6 +761,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region ClockWasSet(By)
+
+        /// <summary>
+        /// The clock was wrong, and is right now: this is no time that was spent charging.
+        /// </summary>
+        /// <param name="By">By how much it was set.</param>
+        public void ClockWasSet(TimeSpan By)
+            => chargingSince += By;
+
+        #endregion
+
         #region (private) SetChargingState(ChargingState)
 
         private void SetChargingState(ChargingStates ChargingState)

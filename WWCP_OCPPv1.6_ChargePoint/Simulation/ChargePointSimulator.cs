@@ -53,6 +53,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         private          TaskCompletionSource?     connectedAgain;
         private          DateTimeOffset            nextBootNotification;
 
+        /// <summary>
+        /// The clock was wrong until now: the charge point does not register itself any sooner because of this.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            lock (bootLock)
+                if (nextBootNotification > DateTimeOffset.MinValue)
+                    nextBootNotification += By;
+        }
+
         #endregion
 
         #region Properties

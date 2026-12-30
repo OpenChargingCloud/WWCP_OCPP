@@ -24,6 +24,7 @@ using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.SMTP;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
+using org.GraphDefined.Vanaheimr.Norn.NTS;
 
 using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
@@ -176,7 +177,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
     /// An abstract time server node.
     /// </summary>
     public abstract class ATimeServerNode : AOCPPNetworkingNode,
-                                            GW.ITimeServerNode
+                                            ITimeServerNode
     {
 
         #region Data
@@ -265,7 +266,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
                             TimeSpan?          MaintenanceEvery               = null,
                             DNSClient?         DNSClient                      = null,
 
-                            TimeProvider?      Clock                          = null)
+                            TimeProvider?      Clock                          = null,
+
+                            Func<ATimeServerNode, NTSServer>?  NTSServer   = null)
 
             : base(Id,
                    Description,
@@ -320,6 +323,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
             this.SerialNumber             = SerialNumber;
             this.SoftwareVersion          = SoftwareVersion;
 
+            // It does not listen before somebody starts it: see StartTimeServer().
+            this.NTSServer                = NTSServer?.Invoke(this) ?? new NTSServer(
+                                                                           MasterKeysFilePath:  null,
+                                                                           TimeProvider:        this.Clock
+                                                                       );
+
             #region Setup Web-/Upload-/DownloadAPIs
 
             this.WebAPI_Path              = WebAPI_Path ?? HTTPPath.Parse("webapi");
@@ -360,6 +369,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
             #endregion
 
         }
+
+        #endregion
+
+
+        #region StartTimeServer() / StopTimeServer()
+
+        /// <summary>
+        /// Whether the keys for its time server are also handed out over connections without TLS, as
+        /// something else protects them.
+        /// </summary>
+        public Boolean    HandsOutTimeKeysWithoutTLS    { get; set; }
+
+        /// <summary>
+        /// Tells everybody the time who has the keys for it.
+        /// </summary>
+        public NTSServer  NTSServer                     { get; }
+
+
+        /// <summary>
+        /// Answer whoever asks for the time from now on.
+        /// </summary>
+        public Task StartTimeServer(CancellationToken CancellationToken = default)
+            => NTSServer.Start(CancellationToken);
+
+        /// <summary>
+        /// Do not answer any more.
+        /// </summary>
+        public Task StopTimeServer()
+            => NTSServer.ShutdownAsync();
 
         #endregion
 

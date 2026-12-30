@@ -177,6 +177,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) ClockWasSet(By)
+
+        /// <summary>
+        /// The clock was wrong until now: the station is not offline for any longer because of this.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            lock (changes)
+                OfflineSince += By;
+        }
+
+        #endregion
+
         #region (private) HasConnected(Client) / WentOnline(Client) / WentOffline(Client)
 
         private void HasConnected(IWWCPWebSocketClient Client)

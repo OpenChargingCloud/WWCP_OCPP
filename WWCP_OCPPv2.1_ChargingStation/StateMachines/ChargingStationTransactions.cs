@@ -176,7 +176,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             this.Queue     = new MessageQueue(
                                  MaxMessages:  MaxMessages,
-                                 Clock:        ChargingStation.Clock
+                                 Clock:        ChargingStation.Clock.SteadyClock()
                              );
 
             // Whichever comes first starts a transaction, and whichever ends first ends it.

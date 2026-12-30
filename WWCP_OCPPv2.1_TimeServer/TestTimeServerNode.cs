@@ -27,6 +27,7 @@ using org.GraphDefined.Vanaheimr.Hermod.DNS;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.Mail;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
+using org.GraphDefined.Vanaheimr.Norn.NTS;
 
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
@@ -89,7 +90,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
                                TimeSpan?          MaintenanceEvery               = null,
                                DNSClient?         DNSClient                      = null,
 
-                               TimeProvider?      Clock                          = null)
+                               TimeProvider?      Clock                          = null,
+
+                               Func<ATimeServerNode, NTSServer>?  NTSServer   = null)
 
             : base(Id,
                    VendorName,
@@ -123,12 +126,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
                    DisableMaintenanceTasks,
                    MaintenanceEvery,
                    DNSClient,
-                   Clock)
+                   Clock,
+
+                   NTSServer)
 
         {
 
             //Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "HTTPSSEs"));
 
+
+
+            #region OnNTSKE
+
+            OCPP.IN.OnNTSKE += (timestamp,
+                                sender,
+                                connection,
+                                request,
+                                ct) =>
+
+                Task.FromResult(
+                    TimeKeysOverOCPP.HandOut(
+                        this.NTSServer,
+                        request,
+                        connection,
+                        Id,
+                        HandsOutTimeKeysWithoutTLS
+                    )
+                );
+
+            #endregion
 
 
             // Common

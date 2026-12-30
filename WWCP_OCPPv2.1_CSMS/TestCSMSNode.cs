@@ -135,6 +135,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// </summary>
         public CSMSTransactions  Transactions    { get; } = new();
 
+        /// <summary>
+        /// Whether the keys for its time server are also handed out over connections without TLS, as
+        /// something else protects them: a VPN, or a proxy that speaks TLS on another computer.
+        /// </summary>
+        public Boolean  HandsOutTimeKeysWithoutTLS    { get; set; }
+
         #endregion
 
         #region Constructor(s)
@@ -1414,41 +1420,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 DebugX.Log($"CSMS '{Id}': Incoming NTS-KE request!");
 
-                // VendorId
-                // MessageId
-                // Data
-
-                if (this.NTSServer is not null)
-                {
-
-                    var aa = this.NTSServer.GetServerInfos();
-
-
-                }
-
                 return Task.FromResult(
-                           this.NTSServer is not null//request.AEADAlgorithm == AEADAlgorithms.AES_SIV_CMAC_256
-
-                               ? new NTSKEResponse(
-                                     Request:                request,
-                                     Status:                 GenericStatus.Accepted,
-                                     Destination:            SourceRouting.To(request.NetworkPath.Source),
-                                     NTSKEServerInfos:       this.NTSServer.GetServerInfos(),
-
-                                     SignKeys:               null,
-                                     SignInfos:              null,
-                                     Signatures:             null,
-
-                                     NetworkPath:            NetworkPath.From(Id)
-                                 )
-
-                               : new NTSKEResponse(
-                                     Request:                request,
-                                     NetworkPath:            NetworkPath.From(Id),
-                                     NTSKEServerInfos:       [],
-                                     Status:                 GenericStatus.Rejected
-                                 )
-
+                           TimeKeysOverOCPP.HandOut(
+                               this.NTSServer,
+                               request,
+                               connection,
+                               Id,
+                               HandsOutTimeKeysWithoutTLS
+                           )
                        );
 
             };

@@ -265,6 +265,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
 
 
 
+            // NTSKE - see TestLocalControllerNode.Time.cs.
+            WireTimeKeys();
+
             #region OnBootNotification
 
             // A local controller normally forwards a BootNotification, and OCPP.FORWARD below

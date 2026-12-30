@@ -330,6 +330,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public DateTimeOffset Now
             => parentNetworkingNode.Now;
 
+        /// <summary>
+        /// What time it is by a clock that nobody sets: timeouts are measured by it.
+        /// </summary>
+        public DateTimeOffset SteadyNow
+            => parentNetworkingNode.Clock.SteadyNow();
+
         public ForwardingDecisions         DefaultForwardingDecision    { get; set; } = ForwardingDecisions.DROP;
 
         public HashSet<NetworkingNode_Id>  AnycastIdsAllowed            { get; }      = [];
@@ -652,7 +658,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         private DateTimeOffset EndOfTurn(DateTimeOffset Until)
         {
 
-            var timeout = Now + parentNetworkingNode.OCPP.DefaultRequestTimeout;
+            var timeout = SteadyNow + parentNetworkingNode.OCPP.DefaultRequestTimeout;
 
             return timeout < Until
                        ? timeout
@@ -680,7 +686,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                          DateTimeOffset    Until)
         {
 
-            while (!Turn.IsOver && Now < Until)
+            while (!Turn.IsOver && SteadyNow < Until)
             {
                 await Task.Delay(100);
                 Turn.EndWhenDisconnected();
@@ -717,7 +723,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                    Request.RequestId,
                                    JSONLDContext.Parse("willnothappen!"),
                                    Request.NetworkPath.Source,
-                                   Now + Timeout
+                                   SteadyNow + Timeout
                                ) {
                                    OnAnswer    = payload => { answer.TrySetResult(payload); return Task.CompletedTask; },
                                    KeepAnswer  = true
@@ -727,7 +733,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
             using var turn   = await parentNetworkingNode.OCPP.WaitForTurn(
                                          Request.Destination,
                                          Request.NetworkPath,
-                                         Now + Timeout,
+                                         SteadyNow + Timeout,
                                          Request.CancellationToken
                                      );
 
@@ -753,7 +759,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                 _ = EndTurnInTime(turn, responseInfo.Timeout);
 
                 // What it waited for its turn counts as well.
-                var timeLeft      = responseInfo.Timeout - Now;
+                var timeLeft      = responseInfo.Timeout - SteadyNow;
                 using var timeout = new CancellationTokenSource(timeLeft > TimeSpan.Zero ? timeLeft : TimeSpan.Zero);
 
                 try
@@ -788,7 +794,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                      Request_Id         RequestId)
 
             => forwardedResponses.TryGetValue((SentTo, RequestId), out var forwardedResponse) &&
-               forwardedResponse.KeptUntil >= Now
+               forwardedResponse.KeptUntil >= SteadyNow
 
                    ? forwardedResponse.AnsweredBy
                    : null;
@@ -816,7 +822,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
             if (AnsweredBy == NetworkingNode_Id.Zero)
                 return;
 
-            var now      = Now;
+            var now      = SteadyNow;
             var keepFor  = parentNetworkingNode.OCPP.DefaultRequestTimeout;
 
             // Most answers draw no response error: what is no longer
@@ -858,7 +864,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                                                  out ForwardedResponse  Forwarded)
 
             => forwardedResponses.TryRemove((SentTo, SentUnder), out Forwarded) &&
-               Forwarded.KeptUntil >= Now;
+               Forwarded.KeptUntil >= SteadyNow;
 
         #endregion
 
@@ -1243,7 +1249,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                 if (expectedResponses.TryRemove(JSONResponseMessage.RequestId, out var responseInfo))
                 {
 
-                    if (responseInfo.Timeout >= Now)
+                    if (responseInfo.Timeout >= SteadyNow)
                     {
 
                         // What this node asked itself on behalf of another is no forwarded message.
@@ -1345,7 +1351,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                 // In time: sent on to whoever asked, under the request
                 // identification it asked with - as an answer is.
-                if (responseInfo.Timeout >= Now)
+                if (responseInfo.Timeout >= SteadyNow)
                 {
 
                     if (await AnsweredHere(responseInfo, null))
@@ -1923,7 +1929,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
             if (expectedResponses.TryRemove(BinaryResponseMessage.RequestId, out var responseInfo))
             {
 
-                if (responseInfo.Timeout >= Now)
+                if (responseInfo.Timeout >= SteadyNow)
                 {
 
                     if (forwardedSignatures.OfABinaryMessage(
@@ -1977,7 +1983,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
                 // In time: sent on to whoever asked, under the request
                 // identification it asked with - as an answer is.
-                if (responseInfo.Timeout >= Now)
+                if (responseInfo.Timeout >= SteadyNow)
                 {
 
                     await parentNetworkingNode.OCPP.OUT.SendBinaryRequestError(

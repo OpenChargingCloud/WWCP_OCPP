@@ -52,7 +52,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
     /// all come from it.
     /// </para>
     /// </remarks>
-    /// <param name="Now">The clock the timeouts of the requests are measured by.</param>
+    /// <param name="Now">The clock the timeouts of the requests are measured by: one that nobody sets.</param>
     public sealed class CallsInTurn(Func<DateTimeOffset> Now)
     {
 
@@ -92,7 +92,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
 
                 }
 
-                // By the clock of the node, which is not always the one on the wall.
+                // By the clock below the one of the node, which is not always the one on the wall.
                 while (!mine.Task.IsCompleted && Now() < Until && !CancellationToken.IsCancellationRequested)
                     await Task.WhenAny(mine.Task, Task.Delay(100, CancellationToken));
 

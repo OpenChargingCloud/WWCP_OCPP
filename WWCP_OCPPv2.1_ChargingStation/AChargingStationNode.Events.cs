@@ -256,6 +256,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) MonitorsHaveAnotherTime(By, IsCorrection)
+
+        /// <summary>
+        /// The clock was set: wait anew for the monitors that go by it.
+        /// </summary>
+        internal void MonitorsHaveAnotherTime(TimeSpan By, Boolean IsCorrection)
+        {
+            VariableMonitors.ClockWasSet(By, IsCorrection, Now);
+            WaitForPeriodicMonitors();
+        }
+
+        #endregion
+
         #region (internal) ForgetPeriodicMonitors()
 
         /// <summary>
@@ -305,7 +318,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              () => OfflineQueue,
                              TrySendAsync,
                              TellOfOverflowAsync,
-                             Clock
+                             Clock.SteadyClock()
                          )
                );
 
@@ -829,10 +842,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private void CheckMonitorsInTime()
         {
 
-            if (Now < nextMonitorsCheck || VariableMonitors.All.Count == 0)
+            if (Clock.SteadyNow() < nextMonitorsCheck || VariableMonitors.All.Count == 0)
                 return;
 
-            nextMonitorsCheck = Now + MonitorsCheckEvery;
+            nextMonitorsCheck = Clock.SteadyNow() + MonitorsCheckEvery;
 
             _ = Task.Run(async () => {
                     try

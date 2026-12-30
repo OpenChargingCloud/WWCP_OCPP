@@ -542,6 +542,28 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) ClockWasSet(By, IsCorrection)
+
+        /// <summary>
+        /// It is another time now. An interval does not get any longer or shorter when the clock was
+        /// wrong; otherwise what is due meanwhile is sent now.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By, Boolean IsCorrection)
+        {
+            lock (gate)
+                foreach (var stream in streams)
+                {
+
+                    if (IsCorrection)
+                        stream.Due += By;
+
+                    Wait(stream);
+
+                }
+        }
+
+        #endregion
+
         #region (private) Restart(Stream) / Wait(Stream) / IsDue(Stream) / Stop(Stream)
 
         /// <summary>

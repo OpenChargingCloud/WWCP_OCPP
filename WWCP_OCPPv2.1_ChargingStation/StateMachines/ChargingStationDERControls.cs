@@ -76,7 +76,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// When a scheduled control ends, or null when it does not.
         /// </summary>
-        public DateTimeOffset?             EndTime         { get; }
+        public DateTimeOffset?             EndTime         { get; internal set; }
 
         /// <summary>
         /// Whether another control has taken the place of this one, for good.
@@ -631,6 +631,21 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                   ids
                                               )).Result);
 
+        }
+
+        #endregion
+
+        #region (internal) ClockWasSet(By)
+
+        /// <summary>
+        /// The clock was wrong. A control that began at once, for some time, has this time left still;
+        /// what begins at a certain time was always meant by the right clock.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            lock (gate)
+                foreach (var control in installed.Where(control => control.StartTime is null))
+                    control.EndTime += By;
         }
 
         #endregion

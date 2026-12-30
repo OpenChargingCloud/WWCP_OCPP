@@ -475,7 +475,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.LocalController
             if (!NTSServer_Disabled)
             {
 
-                this.NTSServer                         = NTSServer?.Invoke(this) ?? new NTSServer();
+                this.NTSServer                         = NTSServer?.Invoke(this) ?? new NTSServer(TimeProvider: this.Clock);
 
             }
 

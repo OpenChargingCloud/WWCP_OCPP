@@ -91,6 +91,12 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
             => NetworkingNode.Now;
 
         /// <summary>
+        /// What time it is by a clock that nobody sets: timeouts are measured by it.
+        /// </summary>
+        public DateTimeOffset SteadyNow
+            => NetworkingNode.Clock.SteadyNow();
+
+        /// <summary>
         /// Incoming OCPP messages.
         /// </summary>
         public OCPPWebSocketAdapterIN       IN                       { get; }
@@ -1136,7 +1142,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         {
 
             this.NetworkingNode         = NetworkingNode;
-            this.callsInTurn            = new CallsInTurn(() => Now);
+            this.callsInTurn            = new CallsInTurn(() => SteadyNow);
             this.DisableSendHeartbeats  = DisableSendHeartbeats;
             this.SendHeartbeatsEvery    = SendHeartbeatsEvery   ?? DefaultSendHeartbeatsEvery;
 
@@ -1747,7 +1753,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     }
 
                 }
-                while (Now < JSONRequestMessage.RequestTimeout);
+                while (SteadyNow < JSONRequestMessage.RequestTimeout);
 
                 #endregion
 
@@ -2222,7 +2228,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                     }
 
                 }
-                while (Now < BinaryRequestMessage.RequestTimeout);
+                while (SteadyNow < BinaryRequestMessage.RequestTimeout);
 
                 #endregion
 

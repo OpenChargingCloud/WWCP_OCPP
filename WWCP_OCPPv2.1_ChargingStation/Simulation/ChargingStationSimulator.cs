@@ -52,6 +52,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         private          CancellationTokenSource?  booting;
         private          TaskCompletionSource?     accepted;
         private          DateTimeOffset            nextBootNotification;
+
+        /// <summary>
+        /// The clock was wrong until now: the station does not register itself any sooner because of this.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            lock (bootLock)
+                if (nextBootNotification > DateTimeOffset.MinValue)
+                    nextBootNotification += By;
+        }
         private          TaskCompletionSource      connectedAgain     = new (TaskCreationOptions.RunContinuationsAsynchronously);
         private          Int32                     resetOnceIdle;
         private readonly ConcurrentDictionary<EVSE_Id, Boolean>  evsesToReset  = [];

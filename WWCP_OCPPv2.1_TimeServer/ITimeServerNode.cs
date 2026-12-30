@@ -17,15 +17,17 @@
 
 #region Usings
 
+using org.GraphDefined.Vanaheimr.Norn.NTS;
+
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
 
 #endregion
 
-namespace cloud.charging.open.protocols.OCPPv2_1.GW
+namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
 {
 
     /// <summary>
-    /// The common interface of all time servers nodes.
+    /// The common interface of all time server nodes.
     /// </summary>
     public interface ITimeServerNode : INetworkingNode
     {
@@ -34,6 +36,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.GW
         String   Model              { get; }
         String?  SoftwareVersion    { get; }
         String?  SerialNumber       { get; }
+
+        /// <summary>
+        /// Tells everybody the time who has the keys for it.
+        /// </summary>
+        NTSServer  NTSServer        { get; }
 
     }
 

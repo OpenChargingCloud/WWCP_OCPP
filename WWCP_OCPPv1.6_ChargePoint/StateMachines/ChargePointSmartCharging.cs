@@ -511,6 +511,20 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         #endregion
 
+        #region (internal) ClockWasSet(By)
+
+        /// <summary>
+        /// The clock was wrong until now: what counts from the beginning of a transaction goes on where it was.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            lock (profilesLock)
+                foreach (var (connectorId, transaction) in transactions.ToArray())
+                    transactions[connectorId] = transaction with { Since = transaction.Since + By };
+        }
+
+        #endregion
+
         #region (internal) Apply() / ApplyAndTell()
 
         /// <summary>

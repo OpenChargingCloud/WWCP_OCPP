@@ -198,7 +198,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             this.chargePoint  = ChargePoint;
             this.Queue        = new MessageQueue(
                                     MaxMessages:  MaxMessages,
-                                    Clock:        ChargePoint.Clock
+                                    Clock:        ChargePoint.Clock.SteadyClock()
                                 );
             this.intervals    = new AlignedTimer(
                                     ChargePoint.Clock,

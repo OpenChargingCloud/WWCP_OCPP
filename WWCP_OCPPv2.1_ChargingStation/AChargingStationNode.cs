@@ -657,7 +657,32 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// The clock of this station, and its time zone.
         /// </summary>
-        internal ClockCtrlr          ClockSettings          { get; }
+        internal ClockCtrlr          ClockSettings          { get; private set; }
+
+        /// <summary>
+        /// Somebody keeps the time of this node: it says so in its device model from now on, unless
+        /// its owner has a ClockCtrlr of its own.
+        /// </summary>
+        /// <param name="Source">Keeps the time.</param>
+        protected void KeptBy(TimeKeeperSource Source)
+        {
+
+            var settings   = ClockSettings;
+
+            ClockSettings  = new ClockCtrlr(() => Now, Source, settings.TimeZone) {
+                                 TimeZoneChanged = settings.TimeZoneChanged
+                             };
+
+            if (GetComponentConfigs(nameof(ClockCtrlr)).Any(component => ReferenceEquals(component, settings)))
+            {
+                RemoveComponent(nameof(ClockCtrlr));
+                AddComponent(ClockSettings);
+            }
+
+            foreach (var component in Source.Components())
+                AddComponent(component);
+
+        }
 
         /// <summary>
         /// How the station was connected to its CSMS, or null as long as it was not.

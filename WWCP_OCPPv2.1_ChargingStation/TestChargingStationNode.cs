@@ -360,13 +360,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             OfflineQueue        = new MessageQueue(
                                       Path.Combine(Directory, "events.jsonl"),
-                                      Clock:  Clock
+                                      Clock:  Clock.SteadyClock()
                                   );
 
             Transactions.Queue  = new MessageQueue(
                                       Path.Combine(Directory, "transactions.jsonl"),
                                       ChargingStationTransactions.MaxMessages,
-                                      Clock:  Clock
+                                      Clock:  Clock.SteadyClock()
                                   );
 
             var memory          = new ChargingStationMemory(this, Directory);
@@ -835,6 +835,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             this.SmartCharging  = new ChargingStationSmartCharging(this);
             this.EventStreams   = new ChargingStationEventStreams (this);
             this.DERControls    = new ChargingStationDERControls  (this);
+
+            FollowTheClock();
 
             // The file server may well be the CSMS (N01.FR.15).
             this.LogUploads     = new LogUploads(
@@ -3978,7 +3980,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
 
             // Advanced diagnostics vendor extensions
-            // (test bench remote control: accepted without further effects for now)
+            // (test bench remote control: accepted without further effects for now; only for
+            // AdjustTimeScale and TimeTravel see TestChargingStationNode.Time.cs)
 
             #region OnAdjustTimeScale
 
@@ -3993,11 +3996,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return Task.FromResult(
                            new AdjustTimeScaleResponse(
                                Request:   request,
-                               Status:    GenericStatus.Accepted
+                               Status:    Clock is not SynchronizedClock || RunAt(request, request.Scale)
+                                              ? GenericStatus.Accepted
+                                              : GenericStatus.Rejected
                            )
                        );
 
             };
+
+            OCPP.OUT.OnAdjustTimeScaleResponseSent += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct) =>
+                ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -4285,11 +4293,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return Task.FromResult(
                            new TimeTravelResponse(
                                Request:   request,
-                               Status:    GenericStatus.Accepted
+                               Status:    Clock is not SynchronizedClock || TravelTo(request, request.Timestamp)
+                                              ? GenericStatus.Accepted
+                                              : GenericStatus.Rejected
                            )
                        );
 
             };
+
+            OCPP.OUT.OnTimeTravelResponseSent += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct) =>
+                ResponseSent(request, sentMessageResult);
 
             #endregion
 

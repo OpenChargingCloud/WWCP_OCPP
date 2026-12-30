@@ -82,6 +82,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) ClockWasSet(By)
+
+        /// <summary>
+        /// The clock was wrong until now.
+        /// </summary>
+        internal void ClockWasSet(TimeSpan By)
+        {
+            foreach (var at in evses.Values)
+                lock (at)
+                    at.Machine.ClockWasSet(By);
+        }
+
+        #endregion
+
         #region WaitForTheClock() / (private) TimerOf(Interval, Then)
 
         /// <summary>

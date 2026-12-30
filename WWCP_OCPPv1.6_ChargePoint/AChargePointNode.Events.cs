@@ -143,7 +143,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
                              () => OfflineQueue,
                              TrySendAsync,
                              TellOfOverflowAsync,
-                             Clock
+                             Clock.SteadyClock()
                          )
                );
 

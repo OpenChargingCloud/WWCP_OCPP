@@ -43,7 +43,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <summary>
         /// The time zone the station is in. It is universal time where nobody has said so.
         /// </summary>
-        public   TimeZoneInfo  TimeZone           { get; private set; } = TimeZoneInfo.Utc;
+        public   TimeZoneInfo  TimeZone           { get; private set; }
 
         /// <summary>
         /// Who is to know of another time zone.
@@ -58,7 +58,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// Create a new clock controller.
         /// </summary>
         /// <param name="Now">The time.</param>
-        public ClockCtrlr(Func<DateTimeOffset> Now)
+        /// <param name="Source">Who keeps the time, or null for nobody.</param>
+        /// <param name="TimeZone">The time zone the station is in: universal time, if nobody says so.</param>
+        public ClockCtrlr(Func<DateTimeOffset>  Now,
+                          TimeKeeperSource?     Source     = null,
+                          TimeZoneInfo?         TimeZone   = null)
 
             : base(nameof(ClockCtrlr),
                    null,
@@ -66,6 +70,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    null)
 
         {
+
+            this.TimeZone = TimeZone ?? TimeZoneInfo.Utc;
 
             #region DateTime
 
@@ -92,16 +98,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #region TimeSource
 
-            // There is a choice of one.
+            // There is a choice of one, where nobody keeps the time.
             variableConfigs.Add(
                 new VariableConfig(
 
                     Name:             "TimeSource",
-                    ValueGetter:      () => "RealTimeClock",
+                    ValueGetter:      () => Source is IClockControllerSource source ? source.Value("TimeSource") : "RealTimeClock",
 
-                    ValueSetter:      (newValue, oldValue) => newValue == "RealTimeClock"
-                                                                  ? ValueSetterResponse.Accepted(newValue)
-                                                                  : ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is none of the time sources of this charging station!"),
+                    ValueSetter:      (newValue, oldValue) => Source is TimeKeeperSource source
+                                                                  ? Set(source, "TimeSource", newValue)
+                                                                  : newValue == "RealTimeClock"
+                                                                        ? ValueSetterResponse.Accepted(newValue)
+                                                                        : ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is none of the time sources of this charging station!"),
 
                     Attributes:       new VariableAttribute(
                                           Mutability:  MutabilityTypes.ReadWrite
@@ -109,7 +117,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                     Characteristics:  new VariableCharacteristics(
                                           DataType:    DataTypes.SequenceList,
-                                          ValuesList:  [ "RealTimeClock" ]
+                                          ValuesList:  Source?.Keeper.AvailableSources ?? [ "RealTimeClock" ]
                                       ),
 
                     Description:      I18NString.Create("Via this variable, the charging station provides the CSMS with the option to configure a clock source, if more than one is implemented.")
@@ -119,19 +127,47 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #endregion
 
+            #region TimeAdjustmentReportingThreshold
+
+            if (Source is not null)
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "TimeAdjustmentReportingThreshold",
+                        ValueGetter:      () => ((IClockControllerSource) Source).Value("TimeAdjustmentReportingThreshold"),
+                        ValueSetter:      (newValue, oldValue) => Set(Source, "TimeAdjustmentReportingThreshold", newValue),
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadWrite
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Integer,
+                                              Unit:        UnitsOfMeasure.TimeSpan(),
+                                              MinLimit:    1,
+                                              MaxLimit:    86400
+                                          ),
+
+                        Description:      I18NString.Create("When the clock time is adjusted forwards or backwards for more than this number of seconds, a security event 'SettingSystemTime' is sent.")
+
+                    )
+                );
+
+            #endregion
+
             #region TimeZone
 
             variableConfigs.Add(
                 new VariableConfig(
 
                     Name:             "TimeZone",
-                    ValueGetter:      () => TimeZone.Id,
+                    ValueGetter:      () => this.TimeZone.Id,
                     ValueSetter:      (newValue, oldValue) => {
 
                                           if (!TryFindTimeZone(newValue, out var timeZone))
                                               return ValueSetterResponse.Rejected(null, "InvalidValue", $"'{newValue}' is no time zone this charging station knows!");
 
-                                          TimeZone = timeZone;
+                                          this.TimeZone = timeZone;
                                           TimeZoneChanged?.Invoke();
 
                                           return ValueSetterResponse.Accepted(newValue);
@@ -157,6 +193,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+
+        #region (private static) Set(Source, Variable, Value)
+
+        private static ValueSetterResponse Set(TimeKeeperSource  Source,
+                                               String            Variable,
+                                               String?           Value)
+        {
+
+            if (Source.ChangeOfTheClock(Variable, Value ?? "", out var whyNot) is not Action change)
+                return ValueSetterResponse.Rejected(null, whyNot?.ReasonCode ?? "InvalidValue", whyNot?.AdditionalInfo);
+
+            change();
+
+            return ValueSetterResponse.Accepted(Value);
+
+        }
+
+        #endregion
 
         #region (private static) TryFindTimeZone(Text, out TimeZone)
 

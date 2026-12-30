@@ -1023,6 +1023,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             this.SmartCharging  = new ChargePointSmartCharging(this);
             this.Simulator      = new ChargePointSimulator    (this);
 
+            FollowTheClock();
+
             // The file server may well be the central system (security white paper, N01).
             this.LogUploads     = new LogUploads(
                                       this.Clock,
@@ -1115,13 +1117,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
             OfflineQueue        = new MessageQueue(
                                       Path.Combine(Directory, "events.jsonl"),
-                                      Clock:  Clock
+                                      Clock:  Clock.SteadyClock()
                                   );
 
             Transactions.Queue  = new MessageQueue(
                                       Path.Combine(Directory, "transactions.jsonl"),
                                       ChargePointTransactions.MaxMessages,
-                                      Clock:  Clock
+                                      Clock:  Clock.SteadyClock()
                                   );
 
             var memory          = new ChargePointMemory(this, Directory);
@@ -2748,11 +2750,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 return Task.FromResult(
                            new TimeTravelResponse(
                                request,
-                               GenericStatus.Accepted
+                               Clock is not SynchronizedClock || TravelTo(request, request.Timestamp)
+                                   ? GenericStatus.Accepted
+                                   : GenericStatus.Rejected
                            )
                        );
 
             };
+
+            OCPP.OUT.OnTimeTravelResponseSent += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct) =>
+                ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2907,11 +2914,16 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 return Task.FromResult(
                            new AdjustTimeScaleResponse(
                                request,
-                               GenericStatus.Accepted
+                               Clock is not SynchronizedClock || RunAt(request, request.Scale)
+                                   ? GenericStatus.Accepted
+                                   : GenericStatus.Rejected
                            )
                        );
 
             };
+
+            OCPP.OUT.OnAdjustTimeScaleResponseSent += (timestamp, sender, connection, request, response, runtime, sentMessageResult, ct) =>
+                ResponseSent(request, sentMessageResult);
 
             #endregion
 

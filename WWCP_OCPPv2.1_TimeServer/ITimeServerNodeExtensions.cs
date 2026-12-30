@@ -23,7 +23,7 @@ using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
 
 #endregion
 
-namespace cloud.charging.open.protocols.OCPPv2_1.GW
+namespace cloud.charging.open.protocols.OCPPv2_1.TimeServer
 {
 
     /// <summary>

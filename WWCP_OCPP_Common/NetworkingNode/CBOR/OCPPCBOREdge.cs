@@ -50,6 +50,11 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
         /// <summary>The time of the adapter.</summary>
         DateTimeOffset     Now                      { get; }
 
+        /// <summary>
+        /// What time it is by a clock that nobody sets: timeouts are measured by it.
+        /// </summary>
+        DateTimeOffset     SteadyNow                { get; }
+
         /// <summary>How long a request waits for its answer, where it does not say.</summary>
         TimeSpan           DefaultRequestTimeout    { get; }
 
@@ -209,6 +214,9 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
 
         private DateTimeOffset Now
             => Host.Now;
+
+        private DateTimeOffset SteadyNow
+            => Host.SteadyNow;
 
         private TimeSpan DefaultRequestTimeout
             => Host.DefaultRequestTimeout;
@@ -556,7 +564,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
             if (Exchanges.Count < 64)
                 return;
 
-            var now = Now;
+            var now = SteadyNow;
 
             foreach (var exchange in Exchanges)
                 if (exchange.Value.Until < now)
@@ -584,7 +592,7 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
             cborRequestsReceived[(Connection, RequestId)] = new CBORExchange(
                                                                 Action,
                                                                 Request,
-                                                                Until > Now ? Until : Now + DefaultRequestTimeout,
+                                                                Until > SteadyNow ? Until : SteadyNow + DefaultRequestTimeout,
                                                                 From
                                                             );
 

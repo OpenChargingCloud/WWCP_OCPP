@@ -101,7 +101,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                    out var request,
                                                    out var errorResponse,
                                                    JSONRequestMessage.RequestTimestamp,
-                                                   JSONRequestMessage.RequestTimeout - Now,
+                                                   JSONRequestMessage.RequestTimeout - SteadyNow,
                                                    JSONRequestMessage.EventTrackingId,
                                                    parentNetworkingNode.OCPP.CustomEnrollCertificateRequestParser))
             {
