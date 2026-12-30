@@ -54,6 +54,13 @@ namespace cloud.charging.open.protocols.OCPP
         public UInt64  Length
             => (UInt64) Certificates.Count();
 
+        /// <summary>
+        /// The number of characters of the chain as PEM encoded text, which is what the
+        /// limits of OCPP count.
+        /// </summary>
+        public Int32  TextLength
+            => ToString().Trim().Length;
+
         #endregion
 
         #region Constructor(s)

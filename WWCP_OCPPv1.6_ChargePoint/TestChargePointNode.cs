@@ -1280,6 +1280,10 @@ namespace cloud.charging.open.protocols.OCPPv1_6
             if (!MaySendWhatIsAskedFor)
                 return TriggerMessageStatus.Rejected;
 
+            // Security white paper, A02: it has to know for whom it works.
+            if (RequestedMessage == MessageTrigger.SignChargePointCertificate && Security?.CanAsk != true)
+                return TriggerMessageStatus.Rejected;
+
             // A connector that does not matter to the message is ignored.
             if (ConnectorId is Connector_Id connectorId                                               &&
                (RequestedMessage == MessageTrigger.StatusNotification && connectorId.Value != 0 ||
@@ -2400,7 +2404,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                        ? SendLogStatusAsItIs
                                        : request.RequestedMessage == MessageTrigger.FirmwareStatusNotification
                                              ? SendSignedFirmwareStatusAsItIs
-                                             : WhatIsTriggered(request.RequestedMessage, request.ConnectorId),
+                                             : request.RequestedMessage == MessageTrigger.SignChargePointCertificate
+                                                   ? Security is not null ? Security.AskFor : null
+                                                   : WhatIsTriggered(request.RequestedMessage, request.ConnectorId),
                                    request.RequestedMessage,
                                    request.ConnectorId
                                )
@@ -2547,9 +2553,55 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                     Memory?.Note(request.Key, configurationData.Value);
                 }
 
+                // Security white paper, A01 and A05.FR.06
+                if (Security?.IsToConnectAnew == true)
+                    AfterTheResponse(request, Security.ConnectAnew);
+
                 return new ChangeConfigurationResponse(request, outcome);
 
             };
+
+            OCPP.OUT.OnChangeConfigurationResponseSent += (timestamp,
+                                                           sender,
+                                                           connection,
+                                                           request,
+                                                           response,
+                                                           runtime,
+                                                           sentMessageResult,
+                                                           cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
+
+            #endregion
+
+            #region OnCertificateSigned
+
+            // Whoever has the key listens to OnCertificateSigned, and is asked instead.
+            OCPP.IN.OnCertificateSignedByDefault = (timestamp,
+                                                    sender,
+                                                    connection,
+                                                    request,
+                                                    cancellationToken) => {
+
+                DebugX.Log($"ChargeBox[{Id}] Incoming CertificateSigned request.");
+
+                return Task.FromResult(
+                           Security?.Take(request, send => AfterTheResponse(request, send)) ??
+                           new CertificateSignedResponse(request, CertificateSignedStatus.Rejected)
+                       );
+
+            };
+
+            OCPP.OUT.OnCertificateSignedResponseSent += (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         response,
+                                                         runtime,
+                                                         sentMessageResult,
+                                                         cancellationToken)
+
+                => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -2563,7 +2615,17 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming InstallCertificate request (certificate type: {request.CertificateType}).");
 
-                var answer = await CertificateSources.InstallAsync(
+                var answer = Security is not null
+
+                                 ? await Security.Kept.InstallAsync(
+                                       request.CertificateType.ToString(),
+                                       request.CertificateGroup?.ToString(),
+                                       request.Certificate,
+                                       SenderOf(request.NetworkPath),
+                                       cancellationToken
+                                   )
+
+                                 : await CertificateSources.InstallAsync(
                                        request.CertificateType.ToString(),
                                        request.CertificateGroup?.ToString(),
                                        request.Certificate,
@@ -2631,18 +2693,28 @@ namespace cloud.charging.open.protocols.OCPPv1_6
 
                 DebugX.Log($"ChargeBox[{Id}] Incoming DeleteCertificate request.");
 
-                var answer = await CertificateSources.DeleteAsync(
-                                       new CertificateHashes(
-                                           request.CertificateHashData.HashAlgorithm.AsText(),
-                                           request.CertificateHashData.IssuerNameHash,
-                                           request.CertificateHashData.IssuerPublicKeyHash,
-                                           request.CertificateHashData.SerialNumber
-                                       ),
+                var hashes = new CertificateHashes(
+                                 request.CertificateHashData.HashAlgorithm.AsText(),
+                                 request.CertificateHashData.IssuerNameHash,
+                                 request.CertificateHashData.IssuerPublicKeyHash,
+                                 request.CertificateHashData.SerialNumber
+                             );
+
+                var answer = Security?.Kept.IsTheOneItShows(hashes) == true
+
+                                 // M04.FR.06: it is not deleted by a DeleteCertificate.
+                                 ? CertificateAnswer.Failed("InUse", "This is the certificate of the charge point.")
+
+                                 : await CertificateSources.DeleteAsync(
+                                       hashes,
                                        SenderOf(request.NetworkPath),
                                        cancellationToken,
                                        // Nothing asked over the connection of the request.
                                        AnsweringOver: request.NetworkPath is { Length: > 0 } path ? path.Last : null
                                    );
+
+                if (answer.Status == CertificateAnswerStatus.Accepted)
+                    Security?.Kept.Save();
 
                 return new DeleteCertificateResponse(
                            request,

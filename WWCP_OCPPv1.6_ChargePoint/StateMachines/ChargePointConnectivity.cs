@@ -196,6 +196,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             // Not here and now: whoever waits goes on, and this is the middle of closing a connection.
             _ = ended?.CancelAsync();
 
+            chargePoint.Security?.WasLost(Client);
+
         }
 
         #endregion

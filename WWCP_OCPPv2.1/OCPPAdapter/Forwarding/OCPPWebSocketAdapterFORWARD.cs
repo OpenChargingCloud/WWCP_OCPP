@@ -445,9 +445,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
             this.forwardingSignaturePolicies.Add((ForwardingSignaturePolicy ?? new SignaturePolicy()).BindTo(NetworkingNode.Id, cloud.charging.open.protocols.OCPPv2_1.Version.WebSocketSubProtocolId));
 
+            this.forwardedSignatures        = new SignaturesOfForwardedMessages(
+                                                  () => forwardingSignaturePolicies,
+                                                  OCPPMessagesAsCBOR.Of,
+                                                  "https://open.charging.cloud/context/ocpp/v2.1/"
+                                              );
+
             // A COSE signature signs the CBOR of a message, which its class writes.
             foreach (var forwardingSignaturePolicy in forwardingSignaturePolicies)
-                forwardingSignaturePolicy.CBORPayloadOf ??= OCPPMessagesAsCBOR.SignedPayloadOf;
+                forwardingSignaturePolicy.CBORPayloadOf ??= forwardedSignatures.PayloadForCOSE;
 
             #region Reflect "Forward_XXX" messages and wire them...
 
@@ -581,6 +587,27 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 forwardingDecision = new RequestForwardingDecision(DefaultForwardingDecision);
 
 
+            #region Does the forwarding signature policy let it pass?
+
+            // Asked of what goes on only: before anybody is told what was decided, and before
+            // it is counted, as a refusal is a decision as well.
+            ForwardedJSONRequest? asReceived = null;
+
+            if (forwardingDecision.Result is ForwardingDecisions.FORWARD or ForwardingDecisions.REPLACE)
+            {
+
+                asReceived = new ForwardedJSONRequest(
+                                 JSONRequestMessage,
+                                 forwardedSignatures.RequestContext(JSONRequestMessage.Action)
+                             );
+
+                if (RefusalOf(asReceived, forwardingDecision) is SignaturesOfForwardedMessages.Refusal refusal)
+                    forwardingDecision = RefusedRequest(refusal);
+
+            }
+
+            #endregion
+
             #region Send OnAnyJSONRequestFiltered event
 
             await LogEvent(
@@ -622,6 +649,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                 forwardingDecision.OnAnswer
                                             )
                                         );
+
+                // The answer finds its way back by it, and the signatures of this node name it.
+                if (await SignedOnItsWay(newJSONRequestMessage, asReceived!) is not OCPP_JSONRequestMessage signedJSONRequestMessage)
+                    return;
+
+                newJSONRequestMessage = signedJSONRequestMessage;
 
                 await ForwardInTurn(
                           newJSONRequestMessage.RequestId,
@@ -683,6 +716,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                             )
                                         );
 
+                // The answer finds its way back by it, and the signatures of this node name it.
+                if (await SignedOnItsWay(newJSONRequestMessage, asReceived!) is not OCPP_JSONRequestMessage signedJSONRequestMessage)
+                    return;
+
+                newJSONRequestMessage = signedJSONRequestMessage;
+
                 await ForwardInTurn(
                           newJSONRequestMessage.RequestId,
                           newJSONRequestMessage.Destination,
@@ -738,7 +777,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.To  (JSONRequestMessage.NetworkPath.Source),
                                   NetworkPath.  From(parentNetworkingNode.Id),
                                   JSONRequestMessage.RequestId,
-                                  ResultCode.Filtered,
+                                  forwardingDecision.RejectCode,
                                   forwardingDecision.RejectMessage,
                                   forwardingDecision.RejectDetails,
                                   JSONRequestMessage.CancellationToken
@@ -819,8 +858,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                     if (responseInfo.Timeout >= Now)
                     {
 
-                    if (await AnsweredHere(responseInfo, JSONResponseMessage.Payload))
-                        return;
+                        // What this node asked itself on behalf of another is no forwarded message.
+                        SignaturesOfForwardedMessages.Refusal? refusal = null;
+                        var passing = JSONResponseMessage;
+
+                        if (!responseInfo.KeepAnswer &&
+                             TryPass(JSONResponseMessage, responseInfo, out var signed, out refusal))
+                            passing = signed;
+
+                        // Before it goes on, and what does not pass is no answer to anybody.
+                        if (await AnsweredHere(responseInfo, refusal is null ? JSONResponseMessage.Payload : null))
+                            return;
+
+                        if (refusal is not null)
+                        {
+                            await Refuse(responseInfo, refusal);
+                            return;
+                        }
 
                         // Before it goes: whoever asked may answer at once that it
                         // cannot read it.
@@ -832,7 +886,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                         );
 
                         await parentNetworkingNode.OCPP.OUT.SendJSONResponse(
-                                  JSONResponseMessage.ChangeRequestId(responseInfo.RequestId).ChangeNetworking(
+                                  passing.ChangeRequestId(responseInfo.RequestId).ChangeNetworking(
                                       // To whoever asked, whatever the answer names: it is not the answerer's to choose.
                                       SourceRouting.To(responseInfo.SourceNodeId),
                                       JSONResponseMessage.NetworkPath.Append(parentNetworkingNode.Id)
@@ -851,9 +905,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 else if (ForwardUnknownResponses)
                 {
 
-                    await parentNetworkingNode.OCPP.OUT.SendJSONResponse(
-                              JSONResponseMessage.AppendToNetworkPath(parentNetworkingNode.Id)
-                          );
+
+                    // Without its request nobody can say what it answers: it is verified as far
+                    // as that goes, and never signed.
+                    if (TryPass(JSONResponseMessage, null, out var passing, out var refusal))
+                        await parentNetworkingNode.OCPP.OUT.SendJSONResponse(
+                                  passing.AppendToNetworkPath(parentNetworkingNode.Id)
+                              );
+
+                    else
+                        await HandleErrors(
+                            nameof(ProcessJSONResponseMessage),
+                            $"The JSON response message for the unknown request id '{JSONResponseMessage.RequestId}' was not forwarded: {refusal.Reason}"
+                        );
+
 
                 }
                 else
@@ -1076,6 +1141,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 forwardingDecision = new MessageForwardingDecision(DefaultForwardingDecision);
 
 
+            #region Does the forwarding signature policy let it pass?
+
+            if (forwardingDecision.Result is ForwardingDecisions.FORWARD or ForwardingDecisions.REPLACE &&
+                RefusalOf(JSONSendMessage, forwardingDecision) is SignaturesOfForwardedMessages.Refusal refusal)
+                forwardingDecision = RefusedMessage(refusal);
+
+            #endregion
+
             #region Send OnAnyJSONSendMessageFiltered event
 
             await LogEvent(
@@ -1103,8 +1176,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 if (forwardingDecision.NewDestination is not null)
                     newJSONSendMessage = newJSONSendMessage.ChangeNetworking(forwardingDecision.NewDestination);
 
+                if (await SignedOnItsWay(newJSONSendMessage) is not OCPP_JSONSendMessage signedJSONSendMessage)
+                    return;
+
                 await parentNetworkingNode.OCPP.OUT.SendJSONSendMessage(
-                          newJSONSendMessage,
+                          signedJSONSendMessage,
                           forwardingDecision.SentMessageLogger
                       );
 
@@ -1133,8 +1209,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                    JSONSendMessage.CancellationToken
                                                );
 
+                if (await SignedOnItsWay(newJSONSendMessage) is not OCPP_JSONSendMessage signedJSONSendMessage)
+                    return;
+
                 await parentNetworkingNode.OCPP.OUT.SendJSONSendMessage(
-                          newJSONSendMessage,
+                          signedJSONSendMessage,
                           forwardingDecision.SentMessageLogger
                       );
 
@@ -1281,6 +1360,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                 forwardingDecision = new RequestForwardingDecision(DefaultForwardingDecision);
 
 
+            #region Does the forwarding signature policy let it pass?
+
+            if (forwardingDecision.Result is ForwardingDecisions.FORWARD or ForwardingDecisions.REPLACE &&
+                forwardedSignatures.OfABinaryMessage(
+                    forwardedSignatures.RequestContext(forwardingDecision.NewAction ?? BinaryRequestMessage.Action)
+                ) is SignaturesOfForwardedMessages.Refusal refusal)
+                forwardingDecision = RefusedRequest(refusal);
+
+            #endregion
+
             #region Send OnAnyBinaryRequestFiltered event
 
             await LogEvent(
@@ -1321,6 +1410,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                                   WebSocketConnection
                                               )
                                           );
+
+                if (expectedResponses.TryGetValue(newBinaryRequestMessage.RequestId, out var expected))
+                    expected.Action = newBinaryRequestMessage.Action;
 
                 await ForwardInTurn(
                           newBinaryRequestMessage.RequestId,
@@ -1375,6 +1467,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                               )
                                           );
 
+                if (expectedResponses.TryGetValue(newBinaryRequestMessage.RequestId, out var expected))
+                    expected.Action = newBinaryRequestMessage.Action;
+
                 await ForwardInTurn(
                           newBinaryRequestMessage.RequestId,
                           newBinaryRequestMessage.Destination,
@@ -1427,7 +1522,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
                                   SourceRouting.To(BinaryRequestMessage.NetworkPath.Source),
                                   NetworkPath.From(parentNetworkingNode.Id),
                                   BinaryRequestMessage.RequestId,
-                                  ResultCode.Filtered,
+                                  forwardingDecision.RejectCode,
                                   forwardingDecision.RejectMessage,
                                   forwardingDecision.RejectDetails,
                                   BinaryRequestMessage.CancellationToken
@@ -1466,6 +1561,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
 
                 if (responseInfo.Timeout >= Now)
                 {
+
+                    if (forwardedSignatures.OfABinaryMessage(
+                            forwardedSignatures.ResponseContext(responseInfo.Action ?? "response")
+                        ) is SignaturesOfForwardedMessages.Refusal refusal)
+                    {
+                        await Refuse(responseInfo, refusal, Binary: responseInfo.AsReceived is null);
+                        return;
+                    }
 
                     // Before it goes: whoever asked may answer at once that it
                     // cannot read it.
@@ -1676,6 +1779,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
             if (forwardingDecision is null || forwardingDecision.Result == ForwardingDecisions.NEXT)
                 forwardingDecision = new MessageForwardingDecision(DefaultForwardingDecision);
 
+
+            #region Does the forwarding signature policy let it pass?
+
+            if (forwardingDecision.Result is ForwardingDecisions.FORWARD or ForwardingDecisions.REPLACE &&
+                forwardedSignatures.OfABinaryMessage(
+                    forwardedSignatures.MessageContext(forwardingDecision.NewAction ?? BinarySendMessage.Action)
+                ) is SignaturesOfForwardedMessages.Refusal refusal)
+                forwardingDecision = RefusedMessage(refusal);
+
+            #endregion
 
             #region Send OnAnyBinarySendMessageFiltered event
 

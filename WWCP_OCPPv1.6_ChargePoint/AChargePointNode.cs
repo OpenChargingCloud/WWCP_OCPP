@@ -72,6 +72,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
         // The names of configuration keys are case-insensitive.
         protected readonly ConcurrentDictionary<String, ConfigurationData>  Configuration   = new (StringComparer.OrdinalIgnoreCase);
 
+        private readonly TLSOfTheCSMS  tlsOfTheCentralSystem;
+
         #endregion
 
         #region Properties
@@ -656,6 +658,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             if (ChargePointModel.IsNullOrEmpty())
                 throw new ArgumentNullException(nameof(ChargePointModel),   "The given charge point model must not be null or empty!");
 
+            // OCPP 1.6 says nothing about wildcards.
+            this.tlsOfTheCentralSystem    = new TLSOfTheCSMS(
+                                                () => true,
+                                                (what, why) => QueueSecurityEventAsync(
+                                                                   what switch {
+                                                                       WrongTLS.InvalidVersion      => SecurityEvent.InvalidTLSVersion,
+                                                                       WrongTLS.InvalidCipherSuite  => SecurityEvent.InvalidTLSCipherSuite,
+                                                                       _                            => SecurityEvent.InvalidCentralSystemCertificate
+                                                                   },
+                                                                   why
+                                                               )
+                                            );
+
             this.ChargePointVendor        = ChargePointVendor;
             this.ChargePointModel         = ChargePointModel;
             this.ChargePointSerialNumber  = ChargePointSerialNumber;
@@ -877,82 +892,191 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
 
         {
 
-            var before    = WWCPWebSocketClients.ToArray();
+            var isIt             = (NextHopNetworkingNodeId ?? NetworkingNode_Id.CentralSystem) == NetworkingNode_Id.CentralSystem;
 
-            var response  = await base.ConnectOCPPWebSocketClient(
+            var hasACertificate  = LocalCertificateSelector is not null ||
+                                   ClientCertificateContext is not null ||
+                                   ClientCertificates?.    Any() == true ||
+                                   ClientCertificateChain?.Any() == true;
 
-                       RemoteURL,
-                       Description,
+            async Task<(HTTPResponse, IWWCPWebSocketClient?)>
 
-                       NetworkingMode,
+                Connect(HowToConnect       How,
+                        CancellationToken  Cancellation)
 
-                       VirtualHostname,
-                       HTTPUserAgent,
-                       HTTPAuthentication,
-                       SecWebSocketProtocols,
-                       RequestTimeout,
-
-                       NextHopNetworkingNodeId,
-                       RoutingNetworkingNodeIds,
-
-                       DisableWebSocketPings,
-                       WebSocketPingEvery,
-                       SlowNetworkSimulationDelay,
-
-                       DisableMaintenanceTasks,
-                       MaintenanceEvery,
-
-                       TLSHostname,
-                       RemoteCertificateValidator,
-                       LocalCertificateSelector,
-                       ClientCertificates,
-                       ClientCertificateContext,
-                       ClientCertificateChain,
-                       TLSProtocols,
-                       CipherSuitesPolicy,
-                       CertificateChainPolicy,
-                       CertificateRevocationCheckMode,
-                       EnforceTLS,
-                       ApplicationProtocols,
-                       WebSocketOver,
-                       AllowRenegotiation,
-                       AllowTLSResume,
-                       TOTPConfig,
-                       TOTPLogin,
-
-                       IPVersionPreference,
-                       ConnectTimeout,
-                       ReceiveTimeout,
-                       SendTimeout,
-                       TransmissionRetryDelay,
-                       MaxNumberOfRetries,
-                       InternalBufferSize,
-
-                       DisableLogging,
-                       LoggingPath,
-                       LoggingContext,
-                       LogfileCreator,
-                       HTTPLogger,
-
-                       DNSClient,
-                       Logger,
-                       LoggerFactory,
-
-                       EventTrackingId,
-                       CancellationToken,
-                       HandshakeTimeout
-
-                   );
-
-            if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CentralSystem) == NetworkingNode_Id.CentralSystem &&
-                WWCPWebSocketClients.Except(before).LastOrDefault() is IWWCPWebSocketClient client)
             {
-                ConnectsToItsCentralSystem(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+
+                var its       = How.WithCertificate && How.Certificate is null;
+                var before    = WWCPWebSocketClients.ToArray();
+
+                // Before the handshake begins, as this is where it may fail.
+                void IsConnecting(DateTimeOffset timestamp, AWWCPNetworkingNode sender, IWWCPWebSocketClient newClient)
+                {
+                    if (isIt && newClient is ATLSClient tlsClient && newClient.RemoteURL == How.URL && !before.Contains(newClient))
+                        tlsClient.NotesTLSServerAnswer = true;
+                }
+
+                OnWebSocketClientConnecting += IsConnecting;
+
+                try
+                {
+
+                    var response  = await base.ConnectOCPPWebSocketClient(
+
+                               How.URL,
+                               Description,
+
+                               NetworkingMode,
+
+                               VirtualHostname,
+                               HTTPUserAgent,
+                               How.Login,
+                               SecWebSocketProtocols,
+                               RequestTimeout,
+
+                               NextHopNetworkingNodeId,
+                               RoutingNetworkingNodeIds,
+
+                               DisableWebSocketPings,
+                               WebSocketPingEvery,
+                               SlowNetworkSimulationDelay,
+
+                               DisableMaintenanceTasks,
+                               MaintenanceEvery,
+
+                               TLSHostname,
+                               isIt
+                                   ? tlsOfTheCentralSystem.Judge(RemoteCertificateValidator, TLSHostname ?? How.URL.Host.ToString())
+                                   : RemoteCertificateValidator,
+                               its ? LocalCertificateSelector : null,
+                               its ? ClientCertificates       : null,
+                               its ? ClientCertificateContext : null,
+                               its ? ClientCertificateChain   : How.WithCertificate ? How.Certificate!.Chain : null,
+                               TLSProtocols,
+                               CipherSuitesPolicy,
+                               How.Trusting(CertificateChainPolicy),
+                               CertificateRevocationCheckMode,
+                               EnforceTLS,
+                               ApplicationProtocols,
+                               WebSocketOver,
+                               AllowRenegotiation,
+                               AllowTLSResume,
+                               TOTPConfig,
+                               TOTPLogin,
+
+                               IPVersionPreference,
+                               ConnectTimeout,
+                               ReceiveTimeout,
+                               SendTimeout,
+                               TransmissionRetryDelay,
+                               MaxNumberOfRetries,
+                               InternalBufferSize,
+
+                               DisableLogging,
+                               LoggingPath,
+                               LoggingContext,
+                               LogfileCreator,
+                               HTTPLogger,
+
+                               DNSClient,
+                               Logger,
+                               LoggerFactory,
+
+                               EventTrackingId,
+                               Cancellation,
+                               HandshakeTimeout
+
+                           );
+
+                    var client    = WWCPWebSocketClients.Except(before).LastOrDefault();
+
+                    if (isIt)
+                    {
+
+                        if (response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
+                            tlsOfTheCentralSystem.Worked();
+                        else
+                            tlsOfTheCentralSystem.Failed(client);
+
+                        if (client is not null)
+                            ConnectsToItsCentralSystem(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+
+                    }
+
+                    return (response, client);
+
+                }
+                finally
+                {
+                    OnWebSocketClientConnecting -= IsConnecting;
+                }
+
             }
 
-            return response;
+            var how = new HowToConnect(
+                          RemoteURL,
+                          HTTPAuthentication,
+                          hasACertificate,
+                          []
+                      );
+
+            if (isIt)
+                how = await WillConnectToItsCentralSystem(
+                                how,
+                                ClientCertificateChain?.FirstOrDefault(certificate => certificate.HasPrivateKey) ??
+                                ClientCertificates?.    FirstOrDefault() ??
+                                ClientCertificateContext?.TargetCertificate,
+                                CertificateChainPolicy?.TrustMode == X509ChainTrustMode.CustomRootTrust
+                                    ? CertificateChainPolicy.CustomTrustStore
+                                    : []
+                            );
+
+            var (httpResponse, newClient) = await Connect(how, CancellationToken);
+
+            if (isIt && httpResponse.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
+                await WasConnectedToItsCentralSystem(
+                          new ConnectionToItsCentralSystem(
+                              RemoteURL,
+                              HTTPAuthentication,
+                              async (again, cancellation) => {
+                                  var (response, client) = await Connect(again, cancellation);
+                                  return (response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols, client);
+                              }
+                          ),
+                          newClient,
+                          how
+                      );
+
+            return httpResponse;
 
         }
+
+        #endregion
+
+        #region (protected virtual) WillConnectToItsCentralSystem(...) / WasConnectedToItsCentralSystem(...)
+
+        /// <summary>
+        /// Somebody connects the charge point to its central system.
+        /// </summary>
+        /// <param name="How">How.</param>
+        /// <param name="Certificate">The certificate it is given, if any.</param>
+        /// <param name="Roots">The root certificates it is given.</param>
+        /// <returns>How it connects instead.</returns>
+        protected virtual Task<HowToConnect> WillConnectToItsCentralSystem(HowToConnect                   How,
+                                                                           X509Certificate2?              Certificate,
+                                                                           IEnumerable<X509Certificate2>  Roots)
+            => Task.FromResult(How);
+
+        /// <summary>
+        /// The charge point was connected to its central system by somebody.
+        /// </summary>
+        /// <param name="Connection">How, and how to do this again.</param>
+        /// <param name="Client">The client.</param>
+        /// <param name="How">What was different.</param>
+        protected virtual Task WasConnectedToItsCentralSystem(ConnectionToItsCentralSystem  Connection,
+                                                              IWWCPWebSocketClient?         Client,
+                                                              HowToConnect                  How)
+            => Task.CompletedTask;
 
         #endregion
 

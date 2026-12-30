@@ -376,118 +376,71 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 if (SignCertificateProcessor is OnSignCertificateDelegate processor)
                     return await processor(timestamp, sender, connection, request, cancellationToken);
 
-                // CSR
-                // CertificateType
+                var station          = request.NetworkPath.Source;
+                var certificateType  = request.CertificateType ?? CertificateSigningUse.ChargingStationCertificate;
+                var isForVehicles    = certificateType == CertificateSigningUse.V2GCertificate ||
+                                       certificateType == CertificateSigningUse.V2G20Certificate;
 
-                Pkcs10CertificationRequest?  parsedCSR       = null;
-                String?                      errorResponse   = null;
+                if (!protocols.OCPP.CertificateAuthority.TryParse(request.CSR, out var signingRequest, out var errorResponse))
+                { }
 
-                if (!request.CertificateType.HasValue ||
-                     request.CertificateType.Value == CertificateSigningUse.ChargingStationCertificate)
+                else if (!isForVehicles && certificateType != CertificateSigningUse.ChargingStationCertificate)
+                    errorResponse = $"Invalid CertificateSigningUse: '{certificateType}'!";
+
+                else if (isForVehicles && (V2GCAKeyPair is null || V2GCACertificate is null))
+                    errorResponse = "No V2G CA available!";
+
+                else if (!isForVehicles && ClientCAKeyPair     is null)
+                    errorResponse = "No ClientCA key pair available!";
+
+                else if (!isForVehicles && ClientCACertificate is null)
+                    errorResponse = "No ClientCA certificate available!";
+
+                else if (!isForVehicles && SecurityOfTheStations.IsTheNameOfAnother(protocols.OCPP.CertificateAuthority.CommonNameOf(signingRequest!), station))
+                    errorResponse = $"The charging station '{station}' may not ask for a certificate of '{protocols.OCPP.CertificateAuthority.CommonNameOf(signingRequest!)}'!";
+
+                else
                 {
 
-                    try
-                    {
+                    #region Sign the certificate (background process!)
 
-                        using (var reader = new StringReader(request.CSR))
-                        {
-                            var pemReader = new PemReader(reader);
-                            parsedCSR     = (Pkcs10CertificationRequest) pemReader.ReadObject();
-                        }
+                    //ToDo: Find better ways to do this!
+                    var delayedResponse = Task.Run(async () => {
 
-                    } catch (Exception e)
-                    {
-                        errorResponse = "The certificate signing request could not be parsed: " + e.Message;
-                    }
-
-                    if (parsedCSR is null)
-                        errorResponse = "The certificate signing request could not be parsed!";
-
-                    else
-                    {
-
-                        if (!parsedCSR.Verify())
-                            errorResponse = "The certificate signing request could not be verified!";
-
-                        else if (ClientCAKeyPair     is null)
-                            errorResponse = "No ClientCA key pair available!";
-
-                        else if (ClientCACertificate is null)
-                            errorResponse = "No ClientCA certificate available!";
-
-                        else
+                        try
                         {
 
-                            #region Sign the client certificate (background process!)
+                            var certificateChain = new protocols.OCPP.CertificateAuthority(
+                                                       isForVehicles ? V2GCAKeyPair!     : ClientCAKeyPair!,
+                                                       isForVehicles ? V2GCACertificate! : ClientCACertificate!
+                                                   ).Sign(
+                                                       signingRequest!,
+                                                       Now,
+                                                       IsATLSClient: !isForVehicles
+                                                   );
 
-                            //ToDo: Find better ways to do this!
-                            var delayedResponse = Task.Run(async () => {
+                            await Task.Delay(3000);
 
-                                try
-                                {
+                            await OCPP.OUT.CertificateSigned(
+                                      new CertificateSignedRequest(
+                                          SourceRouting.To(station),
+                                          certificateChain,
+                                          certificateType,
+                                          request.SignCertificateRequestId   // A02.FR.27
+                                      )
+                                  );
 
-                                    await Task.Delay(100);
-
-                                    var secureRandom  = new SecureRandom();
-                                    var now           = Now;
-
-                                    var certificateGenerator = new X509V3CertificateGenerator();
-                                    certificateGenerator.SetIssuerDN    (ClientCACertificate.SubjectDN);
-                                    certificateGenerator.SetSubjectDN   (parsedCSR.GetCertificationRequestInfo().Subject);
-                                    certificateGenerator.SetPublicKey   (parsedCSR.GetPublicKey());
-                                    certificateGenerator.SetSerialNumber(BigIntegers.CreateRandomInRange(BigInteger.One, BigInteger.ValueOf(Int64.MaxValue), secureRandom));
-                                    certificateGenerator.SetNotBefore   (now.AddDays(-1). DateTime);
-                                    certificateGenerator.SetNotAfter    (now.AddMonths(3).DateTime);
-
-                                    certificateGenerator.AddExtension   (X509Extensions.KeyUsage,
-                                                                         critical: true,
-                                                                         new KeyUsage(
-                                                                             KeyUsage.NonRepudiation |
-                                                                             KeyUsage.DigitalSignature |
-                                                                             KeyUsage.KeyEncipherment
-                                                                         ));
-
-                                    certificateGenerator.AddExtension   (X509Extensions.ExtendedKeyUsage,
-                                                                         critical: true,
-                                                                         new ExtendedKeyUsage(KeyPurposeID.id_kp_clientAuth));
-
-                                    var newClientCertificate = certificateGenerator.Generate(
-                                                                   new Asn1SignatureFactory(
-                                                                       "SHA256WithRSAEncryption",
-                                                                       ClientCAKeyPair.Private,
-                                                                       secureRandom
-                                                                   )
-                                                               );
-
-
-                                    await Task.Delay(3000);
-
-
-                                    await OCPP.OUT.CertificateSigned(
-                                              new CertificateSignedRequest(
-                                                  SourceRouting.To(request.NetworkPath.Source),
-                                                  protocols.OCPP.CertificateChain.From(ClientCACertificate, newClientCertificate),
-                                                  request.CertificateType ?? CertificateSigningUse.ChargingStationCertificate
-                                              )
-                                          );
-
-                                } catch (Exception e)
-                                {
-                                    DebugX.LogException(e, "The client certificate could not be signed!");
-                                }
-
-                            },
-                            cancellationToken);
-
-                            #endregion
-
+                        } catch (Exception e)
+                        {
+                            DebugX.LogException(e, "The certificate could not be signed!");
                         }
 
-                    }
+                    },
+                    CancellationToken.None);
+
+                    #endregion
 
                 }
-                else
-                    errorResponse = $"Invalid CertificateSigningUse: '{request.CertificateType?.ToString() ?? "-"}'!";
 
                 return errorResponse is not null
 

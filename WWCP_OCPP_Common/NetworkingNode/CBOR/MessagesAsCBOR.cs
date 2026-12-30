@@ -372,11 +372,142 @@ namespace cloud.charging.open.protocols.OCPP.NetworkingNode
                 return null;
             }
 
-            return CBORValue.FromMap(
-                       cbor.AsMap().Where(entry => !(entry.Key.TryGetText(out var key) && key == "signatures"))
-                   ).ToByteArray(CBORWriterOptions.Canonical);
+            return WithoutSignatures(cbor);
 
         }
+
+        #endregion
+
+
+        #region SignedPayloadOf(ForwardedMessage)
+
+        /// <summary>
+        /// What a COSE signature of a message on its way through this node signs, or null
+        /// where its action has no class here: what somebody else's class writes cannot be
+        /// known from the JSON alone.
+        /// </summary>
+        /// <param name="Message">A forwarded message.</param>
+        public Byte[]? SignedPayloadOf(AForwardedMessage Message)
+        {
+
+            var json = WithoutSignatures(Message.Payload);
+
+            switch (Message)
+            {
+
+                case ForwardedJSONRequest request:
+                    return KnowsRequest(request.Action) &&
+                           TryRequestToCBOR(
+                               request.Action,
+                               json,
+                               request.RequestId,
+                               request.Destination,
+                               request.NetworkPath,
+                               out var requestCBOR,
+                               out _,
+                               out _
+                           )
+                               ? WithoutSignatures(requestCBOR)
+                               : null;
+
+                // A response is read together with its request.
+                case ForwardedJSONResponse { RequestMessage: ForwardedJSONRequest asked } response:
+                    return KnowsResponse(asked.Action) &&
+                           TryReadRequest(
+                               asked.Action,
+                               WithoutSignatures(asked.Payload),
+                               asked.RequestId,
+                               asked.Destination,
+                               asked.NetworkPath,
+                               out var answered,
+                               out _
+                           ) &&
+                           TryResponseToCBOR(
+                               asked.Action,
+                               answered,
+                               json,
+                               asked.RequestId,
+                               asked.Destination,
+                               asked.NetworkPath,
+                               out var responseCBOR,
+                               out _
+                           )
+                               ? WithoutSignatures(responseCBOR)
+                               : null;
+
+                case ForwardedJSONSendMessage message:
+                    return messages.ContainsKey(message.Action) &&
+                           TryMessageToCBOR(
+                               message.Action,
+                               json,
+                               message.MessageId,
+                               message.Destination,
+                               message.NetworkPath,
+                               out var messageCBOR,
+                               out _
+                           )
+                               ? WithoutSignatures(messageCBOR)
+                               : null;
+
+                default:
+                    return null;
+
+            }
+
+        }
+
+        #endregion
+
+        #region (private static) WithoutSignatures(JSON) / WithoutSignatures(CBOR)
+
+        private static JObject WithoutSignatures(JObject JSON)
+        {
+
+            var json = (JObject) JSON.DeepClone();
+            json.Remove("signatures");
+
+            return json;
+
+        }
+
+        private static Byte[]? WithoutSignatures(CBORValue CBOR)
+
+            => CBOR.Kind == CBORValueKind.Map
+                   ? CBORValue.FromMap(
+                         CBOR.AsMap().Where(entry => !(entry.Key.TryGetText(out var key) && key == "signatures"))
+                     ).ToByteArray(CBORWriterOptions.Canonical)
+                   : null;
+
+        #endregion
+
+
+        #region RequestContextOf (Action) / ResponseContextOf(Action) / MessageContextOf(Action)
+
+        /// <summary>
+        /// The JSON-LD context of the request of the given action, or null for an action
+        /// nobody here has a class for.
+        /// </summary>
+        public JSONLDContext? RequestContextOf (String Action)
+            => ContextOf(requests,  Action);
+
+        /// <summary>
+        /// The JSON-LD context of the response of the given action, or null.
+        /// </summary>
+        public JSONLDContext? ResponseContextOf(String Action)
+            => ContextOf(responses, Action);
+
+        /// <summary>
+        /// The JSON-LD context of the message without an answer of the given action, or null.
+        /// </summary>
+        public JSONLDContext? MessageContextOf (String Action)
+            => ContextOf(messages,  Action);
+
+        private static JSONLDContext? ContextOf(Dictionary<String, Forms>  Known,
+                                                String                     Action)
+
+            => Known.TryGetValue(Action, out var forms)
+                   ? forms.Type.GetField("DefaultJSONLDContext", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as JSONLDContext?
+                   : null;
 
         #endregion
 

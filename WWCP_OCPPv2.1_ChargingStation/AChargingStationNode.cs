@@ -664,6 +664,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         internal ConnectionToACSMS?  ConnectionToItsCSMS    { get; private set; }
 
+        /// <summary>
+        /// The certificates of the station, where it keeps them itself.
+        /// </summary>
+        public ChargingStationCertificates?  Certificates   { get; private protected set; }
+
+        private readonly TLSOfTheCSMS        tlsOfTheCSMS;
+
         #endregion
 
         #region Constructor(s)
@@ -868,6 +875,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              NonEvseSpecific:                    true
                          ));
 
+            tlsOfTheCSMS  = new TLSOfTheCSMS(
+                                () => SecurityCtrlr?.AllowCSMSTLSWildcards == true,
+                                (what, why) => QueueSecurityEventAsync(
+                                                   what switch {
+                                                       WrongTLS.InvalidVersion      => SecurityEventType.InvalidTLSVersion,
+                                                       WrongTLS.InvalidCipherSuite  => SecurityEventType.InvalidTLSCipherSuite,
+                                                       _                            => SecurityEventType.InvalidCSMSCertificate
+                                                   },
+                                                   why
+                                               )
+                            );
+
             SecurityCtrlr = AddComponentX(new SecurityCtrlr(
                              OrganizationName:                   "GraphDefined CSO",
                              CertificateEntries:                 128,
@@ -876,8 +895,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                              // The identity is the station's own; a password it only gets from whoever gives it one.
                              Identity:                           Id.ToString(),
                              AdditionalRootCertificateCheck:     false,
-                             MaxCertificateChainSize:            128,
-                             AllowSecurityProfileDowngrade:      false
+                             MaxCertificateChainSize:            10000,
+                             AllowSecurityProfileDowngrade:      false,
+                             AllowCSMSTLSWildcards:              false
                          ));
 
             AddComponent(DeviceDataCtrlr.ForNode(this));
@@ -1028,27 +1048,38 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   ClientCertificates?.    Any() == true ||
                                   ClientCertificateChain?.Any() == true;
 
+            var isTheCSMS       = (NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS;
+
             async Task<(HTTPResponse, IWWCPWebSocketClient?)>
 
-                Connect(URL                   ToURL,
-                        IHTTPAuthentication?  WithLogin,
-                        Boolean               WithCertificate,
-                        X509Certificate2[]    Roots,
-                        CancellationToken     Cancellation)
+                Connect(HowToConnect       How,
+                        CancellationToken  Cancellation)
 
             {
 
+                var ToURL     = How.URL;
+                var its       = How.WithCertificate && How.Certificate is null;
                 var before    = WWCPWebSocketClients.ToArray();
-                var isTheCSMS = (NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS;
 
                 // Before the connection is there: the CSMS may ask something the moment it is.
                 void IsConnecting(DateTimeOffset timestamp, AWWCPNetworkingNode sender, IWWCPWebSocketClient newClient)
                 {
                     if (isTheCSMS && newClient.RemoteURL == ToURL && !before.Contains(newClient))
+                    {
+
+                        if (newClient is ATLSClient tlsClient)
+                            tlsClient.NotesTLSServerAnswer = true;
+
                         WillConnectToItsCSMS(newClient);
+
+                    }
                 }
 
                 OnWebSocketClientConnecting += IsConnecting;
+
+                var itsHostname  = ToURL.Host == RemoteURL.Host
+                                       ? TLSHostname
+                                       : null;
 
                 try
                 {
@@ -1063,7 +1094,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                             VirtualHostname,
                             HTTPUserAgent,
-                            WithLogin,
+                            How.Login,
                             SecWebSocketProtocols,
                             RequestTimeout,
 
@@ -1077,15 +1108,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                             DisableMaintenanceTasks,
                             MaintenanceEvery,
 
-                            ToURL.Host == RemoteURL.Host ? TLSHostname : null,
-                            RemoteCertificateValidator,
-                            WithCertificate ? LocalCertificateSelector : null,
-                            WithCertificate ? ClientCertificates       : null,
-                            WithCertificate ? ClientCertificateContext : null,
-                            WithCertificate ? ClientCertificateChain   : null,
+                            itsHostname,
+                            isTheCSMS
+                                ? tlsOfTheCSMS.Judge(RemoteCertificateValidator, itsHostname ?? ToURL.Host.ToString())
+                                : RemoteCertificateValidator,
+                            its ? LocalCertificateSelector : null,
+                            its ? ClientCertificates       : null,
+                            its ? ClientCertificateContext : null,
+                            its ? ClientCertificateChain   : How.WithCertificate ? How.Certificate!.Chain : null,
                             TLSProtocols,
                             CipherSuitesPolicy,
-                            Trusting(CertificateChainPolicy, Roots),
+                            How.Trusting(CertificateChainPolicy),
                             CertificateRevocationCheckMode,
                             EnforceTLS,
                             ApplicationProtocols,
@@ -1121,8 +1154,18 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                     var client    = WWCPWebSocketClients.Except(before).LastOrDefault();
 
-                    if (isTheCSMS && client is not null)
-                        ConnectsToItsCSMS(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+                    if (isTheCSMS)
+                    {
+
+                        if (response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
+                            tlsOfTheCSMS.Worked();
+                        else
+                            tlsOfTheCSMS.Failed(client);
+
+                        if (client is not null)
+                            ConnectsToItsCSMS(client, response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols);
+
+                    }
 
                     return (response, client);
 
@@ -1134,26 +1177,57 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
-            var (httpResponse, client) = await Connect(RemoteURL, HTTPAuthentication, hasACertificate, [], CancellationToken);
-
             // Another back end is another matter.
-            if ((NextHopNetworkingNodeId ?? NetworkingNode_Id.CSMS) == NetworkingNode_Id.CSMS &&
+            var kept   = isTheCSMS
+                             ? Certificates
+                             : null;
+
+            if (kept is not null)
+                await kept.WasStartedWith(
+                          ClientCertificateChain?.FirstOrDefault(certificate => certificate.HasPrivateKey) ??
+                          ClientCertificates?.    FirstOrDefault() ??
+                          ClientCertificateContext?.TargetCertificate,
+                          CertificateChainPolicy?.TrustMode == X509ChainTrustMode.CustomRootTrust
+                              ? CertificateChainPolicy.CustomTrustStore
+                              : []
+                      );
+
+            // A certificate the station got since is newer than the one it was given.
+            var own    = kept?.Kept.Renewed ?? kept?.Kept.InUse;
+            var roots  = kept?.Kept.Roots   ?? [];
+
+            var (httpResponse, client) = await Connect(
+                                                   new HowToConnect(
+                                                       RemoteURL,
+                                                       HTTPAuthentication,
+                                                       hasACertificate || own is not null,
+                                                       roots,
+                                                       NoOtherRoots:  roots.Length > 0,
+                                                       Certificate:   own
+                                                   ),
+                                                   CancellationToken
+                                               );
+
+            if (isTheCSMS &&
                 httpResponse.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols)
             {
 
                 ConnectionToItsCSMS = new ConnectionToACSMS(
                                           RemoteURL,
                                           HTTPAuthentication,
-                                          hasACertificate,
+                                          hasACertificate || own is not null,
                                           RemoteCertificateValidator is not null || CertificateChainPolicy is not null,
                                           client,
-                                          async (toURL, withLogin, withCertificate, roots, cancellation) => {
-                                              var (response, newClient) = await Connect(toURL, withLogin, withCertificate, roots, cancellation);
+                                          async (how, cancellation) => {
+                                              var (response, newClient) = await Connect(how, cancellation);
                                               return (response.HTTPStatusCode == HTTPStatusCode.SwitchingProtocols, newClient);
                                           }
                                       );
 
                 WasConnectedToItsCSMS(ConnectionToItsCSMS);
+
+                if (kept is not null && own is not null)
+                    await kept.Worked(WithTheNewOne: ReferenceEquals(own, kept.Kept.Renewed));
 
             }
 
@@ -1163,28 +1237,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (private static) Trusting(Policy, Roots) / (protected virtual) WillConnectToItsCSMS(Client) / ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
-
-        /// <summary>
-        /// The given policy, which trusts these root certificates as well.
-        /// </summary>
-        private static X509ChainPolicy? Trusting(X509ChainPolicy?    Policy,
-                                                 X509Certificate2[]  Roots)
-        {
-
-            if (Roots.Length == 0)
-                return Policy;
-
-            var policy = Policy?.Clone() ?? new X509ChainPolicy {
-                                                RevocationMode  = X509RevocationMode.NoCheck
-                                            };
-
-            policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-            policy.CustomTrustStore.AddRange(Roots);
-
-            return policy;
-
-        }
+        #region (protected virtual) WillConnectToItsCSMS(Client) / ConnectsToItsCSMS(Client, IsConnected) / WasConnectedToItsCSMS(Connection)
 
         /// <summary>
         /// The station has a client that is about to connect to its CSMS, and is not connected yet.

@@ -149,6 +149,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// </summary>
         public event OnCertificateSignedDelegate?                 OnCertificateSigned;
 
+        /// <summary>
+        /// Who answers a CertificateSigned request as long as nobody listens to OnCertificateSigned.
+        /// </summary>
+        public OnCertificateSignedDelegate?  OnCertificateSignedByDefault  { get; set; }
+
 
         public async Task<OCPP_Response>
 
@@ -221,7 +226,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
 
 
                     response ??= await CallProcessor(
-                                           OnCertificateSigned,
+                                           OnCertificateSigned ?? OnCertificateSignedByDefault,
                                            filter => filter.Invoke(
                                                          Now,
                                                          parentNetworkingNode,

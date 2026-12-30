@@ -837,6 +837,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             await station.Transactions.SendAll();
             await station.Transactions.Resume(station.EVSEs);
 
+            await (station.Certificates?.RenewWhatExpires() ?? Task.CompletedTask);
+
             return true;
 
         }

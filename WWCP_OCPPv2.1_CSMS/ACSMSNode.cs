@@ -37,6 +37,7 @@ using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.NetworkingNode;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
@@ -226,6 +227,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         public AsymmetricCipherKeyPair?     ClientCAKeyPair                          { get; }
         public BCx509.X509Certificate?      ClientCACertificate                      { get; }
 
+        /// <summary>
+        /// The key pair of the V2G root or sub CA that signs the certificates the charging stations show
+        /// to electric vehicles (ISO 15118), or null when there is none.
+        /// </summary>
+        public AsymmetricCipherKeyPair?     V2GCAKeyPair                             { get; set; }
+
+        /// <summary>
+        /// The certificate of the V2G root or sub CA.
+        /// </summary>
+        public BCx509.X509Certificate?      V2GCACertificate                         { get; set; }
+
+        /// <summary>
+        /// How the charging stations sign in: with their current password, and no longer with a security
+        /// profile they have left behind.
+        /// </summary>
+        public SecurityOfTheStations        SecurityOfTheStations
+            => field ??= new SecurityOfTheStations(() => WWCPWebSocketServers);
+
 
 
         /// <summary>
@@ -398,6 +417,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
             this.AutoCreatedChargingStationsAccessType  = AutoCreatedChargingStationsAccessType;
 
             OCPP.IN.AnycastIds.Add(NetworkingNode_Id.CSMS);
+
+            WireSecurityOfTheStations();
 
             #region Setup Web-/Upload-/DownloadAPIs
 
@@ -2626,6 +2647,82 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         #endregion
 
+
+
+        #region (protected override) WireWebSocketServer(WebSocketServer) / (private) WireSecurityOfTheStations()
+
+        protected override void WireWebSocketServer(IWWCPWebSocketServer WebSocketServer)
+        {
+            base.WireWebSocketServer(WebSocketServer);
+            SecurityOfTheStations.Watch(WebSocketServer);
+        }
+
+        /// <summary>
+        /// Remember what the charging stations have accepted.
+        /// </summary>
+        private void WireSecurityOfTheStations()
+        {
+
+            OCPP.IN.OnSetNetworkProfileResponseReceived += (timestamp, sender, connection, request, response, runtime, ct) => {
+
+                if (request is not null && response.Status == SetNetworkProfileStatus.Accepted)
+                    SecurityOfTheStations.SlotWasSet(
+                        request.Destination.Last(),
+                        request.ConfigurationSlot,
+                        (Int32) request.NetworkConnectionProfile.SecurityProfile
+                    );
+
+                return Task.CompletedTask;
+
+            };
+
+            OCPP.IN.OnSetVariablesResponseReceived      += (timestamp, sender, connection, request, response, runtime, ct) => {
+
+                if (request is null)
+                    return Task.CompletedTask;
+
+                foreach (var result in response.SetVariableResults)
+                {
+
+                    if (result.AttributeStatus != SetVariableStatus.Accepted &&
+                        result.AttributeStatus != SetVariableStatus.RebootRequired)
+                    {
+                        continue;
+                    }
+
+                    // Where a variable was set twice, the last value is the one that counts.
+                    var value = request.VariableData.LastOrDefault(data => (data.AttributeType ?? AttributeTypes.Actual) == AttributeTypes.Actual &&
+                                                                            data.Component.Equals(result.Component)                               &&
+                                                                            data.Variable. Equals(result.Variable))?.AttributeValue;
+
+                    if (value is null)
+                        continue;
+
+                    if      (Is(result, "SecurityCtrlr", "BasicAuthPassword"))
+                        SecurityOfTheStations.PasswordWasChanged(request.Destination.Last(), value);
+
+                    else if (Is(result, "OCPPCommCtrlr", "NetworkConfigurationPriority"))
+                        SecurityOfTheStations.WillUse(
+                            request.Destination.Last(),
+                            value.Split(',').Select(slot => Int32.TryParse(slot, out var number) ? number : -1)
+                        );
+
+                }
+
+                return Task.CompletedTask;
+
+            };
+
+        }
+
+        private static Boolean Is(SetVariableResult  Result,
+                                  String             Component,
+                                  String             Variable)
+
+            => Result.Component.Name.Equals(Component, StringComparison.OrdinalIgnoreCase) &&
+               Result.Variable. Name.Equals(Variable,  StringComparison.OrdinalIgnoreCase);
+
+        #endregion
 
 
         #region RegisterToken (IdTag, IdTagInfo)

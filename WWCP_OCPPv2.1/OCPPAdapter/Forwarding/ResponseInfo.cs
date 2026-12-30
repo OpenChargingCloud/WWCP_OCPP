@@ -54,6 +54,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.NetworkingNode
         public IMessageConnection? CameOver         { get; } = CameOver;
 
         /// <summary>
+        /// The action the request was sent on with.
+        /// </summary>
+        public String?             Action           { get; internal set; }
+
+        /// <summary>
+        /// The JSON request as it came, which a signature of this node on its answer names.
+        /// </summary>
+        public ForwardedJSONRequest?   AsReceived       { get; internal set; }
+
+        /// <summary>
+        /// The JSON request as it was sent on, with the signatures of this node: the one
+        /// that the signatures of its answer name.
+        /// </summary>
+        public ForwardedJSONRequest?   AsSentOn         { get; internal set; }
+
+        /// <summary>
         /// Told of the answer when it comes, before it goes on: its payload, or null
         /// for a request error.
         /// </summary>

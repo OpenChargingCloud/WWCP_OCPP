@@ -87,6 +87,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         public Boolean?          AllowSecurityProfileDowngrade     { get; set; }
 
         /// <summary>
+        /// Whether the certificate of the CSMS may name it by a wildcard only. Null where the
+        /// charging station does not have this variable, which is as good as false.
+        /// </summary>
+        public Boolean?          AllowCSMSTLSWildcards             { get; set; }
+
+        /// <summary>
         /// The identity the current connection was made with, where it has one of its own (B09.FR.28).
         /// </summary>
         public Func<String?>?    IdentityInUse                     { get; set; }
@@ -113,6 +119,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <param name="AdditionalRootCertificateCheck">When set to true, only one certificate (plus a temporarily fallback certificate) of certificateType CSMSRootCertificate is allowed to be installed at a time. When installing a new CSMS Root certificate, the new certificate SHALL replace the old one AND the new CSMS Root Certificate MUST be signed by the old CSMS Root Certificate it is replacing.</param>
         /// <param name="MaxCertificateChainSize">This configuration variable can be used to limit the size of the 'certificateChain' field from the CertificateSignedRequest PDU.</param>
         /// <param name="AllowSecurityProfileDowngrade">Whether the security profile may be lowered from 3 to 2, or null when there shall be no such variable.</param>
+        /// <param name="AllowCSMSTLSWildcards">Whether the certificate of the CSMS may name it by a wildcard only, or null when there shall be no such variable.</param>
         /// 
         /// <param name="Instance">The optional case insensitive name of the instance in case the component exists as multiple instances.</param>
         /// <param name="CustomData">An optional custom data object allowing to store any kind of customer specific data.</param>
@@ -125,6 +132,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                              Boolean?          AdditionalRootCertificateCheck   = null,
                              UInt32?           MaxCertificateChainSize          = null,
                              Boolean?          AllowSecurityProfileDowngrade    = null,
+                             Boolean?          AllowCSMSTLSWildcards            = null,
 
                              String?           Instance                         = null,
                              CustomData?       CustomData                       = null)
@@ -148,6 +156,33 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             this.AdditionalRootCertificateCheck  = AdditionalRootCertificateCheck;
             this.MaxCertificateChainSize         = MaxCertificateChainSize;
             this.AllowSecurityProfileDowngrade   = AllowSecurityProfileDowngrade;
+            this.AllowCSMSTLSWildcards           = AllowCSMSTLSWildcards;
+
+            #region AllowCSMSTLSWildcards
+
+            if (AllowCSMSTLSWildcards.HasValue)
+                variableConfigs.Add(
+                    new VariableConfig(
+
+                        Name:             "AllowCSMSTLSWildcards",
+                        ValueGetter:      () => this.AllowCSMSTLSWildcards == true ? "true" : "false",
+
+                        ValueSetter:      (newValue, oldValue) => SetBoolean(newValue, value => this.AllowCSMSTLSWildcards = value),
+
+                        Attributes:       new VariableAttribute(
+                                              Mutability:  MutabilityTypes.ReadWrite
+                                          ),
+
+                        Characteristics:  new VariableCharacteristics(
+                                              DataType:    DataTypes.Boolean
+                                          ),
+
+                        Description:      I18NString.Create("Whether to connect to a CSMS that uses a wildcard TLS server certificate, which OCPP does not allow.")
+
+                    )
+                );
+
+            #endregion
 
             #region AllowSecurityProfileDowngrade
 
@@ -376,12 +411,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                           MaxLimit:    10000
                                       ),
 
-                    Description:      I18NString.Create(
-                                          "When set to true, only one certificate (plus a temporarily fallback certificate) of certificateType " +
-                                          "CSMSRootCertificate is allowed to be installed at a time. When installing a new CSMS Root certificate, " +
-                                          "the new certificate SHALL replace the old one AND the new CSMS Root Certificate MUST be signed by the " +
-                                          "old CSMS Root Certificate it is replacing."
-                                      )
+                    Description:      I18NString.Create("The longest certificate chain a CertificateSigned request may have, in characters.")
 
                 )
             );

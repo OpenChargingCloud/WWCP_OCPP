@@ -35,6 +35,7 @@ using cloud.charging.open.protocols.OCPPv1_6.CS;
 using cloud.charging.open.protocols.OCPPv1_6.NetworkingNode;
 
 using cloud.charging.open.protocols.WWCP;
+using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.OCPPv1_6.CSMS;
 
@@ -87,6 +88,13 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem
 
         public AsymmetricCipherKeyPair?    ClientCAKeyPair                   { get; }
         public BCx509.X509Certificate?     ClientCACertificate               { get; }
+
+        /// <summary>
+        /// How the charge points sign in: with their current AuthorizationKey, and no longer with a security
+        /// profile they have left behind.
+        /// </summary>
+        public SecurityOfTheStations       SecurityOfTheStations
+            => field ??= new SecurityOfTheStations(() => WWCPWebSocketServers);
 
 
 
@@ -1325,6 +1333,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem
             this.AutoCreatedChargeBoxesAccessType  = AutoCreatedChargeBoxesAccessType;
 
             OCPP.IN.AnycastIds.Add(NetworkingNode_Id.CentralSystem);
+
+            WireSecurityOfTheStations();
 
             #region Setup Web-/Upload-/DownloadAPIs
 
@@ -3548,6 +3558,47 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CentralSystem
         #endregion
 
 
+
+
+        #region (protected override) WireWebSocketServer(WebSocketServer) / (private) WireSecurityOfTheStations()
+
+        protected override void WireWebSocketServer(IWWCPWebSocketServer WebSocketServer)
+        {
+            base.WireWebSocketServer(WebSocketServer);
+            SecurityOfTheStations.Watch(WebSocketServer);
+        }
+
+        /// <summary>
+        /// Remember what the charge points have accepted.
+        /// </summary>
+        private void WireSecurityOfTheStations()
+        {
+
+            OCPP.IN.OnChangeConfigurationResponseReceived += (timestamp, sender, connection, request, response, runtime, ct) => {
+
+                if (request is not null &&
+                   (response.Status == ConfigurationStatus.Accepted ||
+                    response.Status == ConfigurationStatus.RebootRequired))
+                {
+
+                    if      (request.Key.Equals("AuthorizationKey", StringComparison.OrdinalIgnoreCase))
+                        SecurityOfTheStations.PasswordWasChanged(request.Destination.Last(), request.Value);
+
+                    else if (request.Key.Equals("SecurityProfile",  StringComparison.OrdinalIgnoreCase) &&
+                             Int32.TryParse(request.Value, out var securityProfile))
+                    {
+                        SecurityOfTheStations.WillUseProfiles(request.Destination.Last(), securityProfile);
+                    }
+
+                }
+
+                return Task.CompletedTask;
+
+            };
+
+        }
+
+        #endregion
 
 
         #region RegisterToken (IdTag, IdTagInfo)

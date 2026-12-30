@@ -126,6 +126,11 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         public JObject?                    RejectDetails             { get; }
 
         /// <summary>
+        /// The error code of the REJECT message sent back to the sender.
+        /// </summary>
+        public ResultCode                  RejectCode                { get; init; } = ResultCode.Filtered;
+
+        /// <summary>
         /// The log message.
         /// </summary>
         public String                      LogMessage                { get; }

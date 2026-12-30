@@ -550,6 +550,9 @@ namespace cloud.charging.open.protocols.OCPPv1_6.CP
             // What waited for the central system to accept the charge point.
             await chargePoint.Transactions.SendAll();
 
+            if (chargePoint.Security is not null)
+                await chargePoint.Security.RenewWhatExpires();
+
             return true;
 
         }

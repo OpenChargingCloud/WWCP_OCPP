@@ -1168,7 +1168,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
                 signaturePolicy.CBORPayloadOf ??= OCPPMessagesAsCBOR.SignedPayloadOf;
 
             // Which signatures a message gets may be a matter of the connection it leaves over.
-            foreach (var signaturePolicy in signaturePolicies)
+            foreach (var signaturePolicy in signaturePolicies.Concat(FORWARD.ForwardingSignaturePolicies))
                 signaturePolicy.FormatsOf     ??= message => SignatureFormatsOfConnections.Of(message);
 
         }

@@ -89,14 +89,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         /// <summary>
         /// Whether to connect anew when the station boots: with another slot than the one it is
-        /// connected with, or as this one was set since (B10.FR.04), or as its connection is lost.
+        /// connected with, or as this one was set since (B10.FR.04), or as its connection is lost, or
+        /// as there is a new certificate that has not been tried.
         /// </summary>
         public Boolean IsToConnectAnew
 
             => isKeptHere         &&
                Active is not null &&
                Priority.FirstOrDefault() is NetworkConfiguration first &&
-               (first != Active || first.IsChanged || isLost);
+               (first != Active || first.IsChanged || isLost || station.Certificates?.Kept.HasSomethingNew == true);
 
         /// <summary>
         /// Whether a connection is made here just now.
@@ -316,7 +317,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return $"Security profile {Profile.AsNumber()} needs a CSMSRootCertificate.";
 
             // A05.FR.03
-            if (Profile == SecurityProfiles.SecurityProfile3 && station.ConnectionToItsCSMS?.HasACertificate != true)
+            if (Profile == SecurityProfiles.SecurityProfile3         &&
+                station.ConnectionToItsCSMS?.   HasACertificate != true &&
+                station.Certificates?.Kept.     HasAValidOne    != true)
                 return "Security profile 3 needs a ChargingStationCertificate.";
 
             return null;
@@ -325,7 +328,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         private IEnumerable<X509Certificate2> InstalledRoots()
 
-            => station.CertificateSources.
+            => station.Certificates is not null
+                   ? station.Certificates.Kept.Roots
+                   : station.CertificateSources.
                        Installed([ InstallCertificateUse.CSMSRootCertificate.ToString() ]).
                        Select   (installed => installed.Certificate);
 
@@ -353,6 +358,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 Active.IsChanged  = true;
 
             }
+
+            // A01.FR.11, A01.FR.12
+            station.NoteSecurityChange($"The {Name} of this charging station was changed.");
 
         }
 
@@ -485,12 +493,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                    CancellationToken                                                       CancellationToken)
         {
 
+            var hasNewCertificate = station.Certificates?.Kept.Renewed is not null;
+
             // As it was: the slot may say something else by now.
             var last       = Active;
             var lastValues = whatWorked;
             var waits      = WaitFirst ? 0 : -1;
 
-            async Task<Boolean> Try(NetworkConfiguration Slot, NetworkConfigurationValues Values)
+            async Task<Boolean> Try(NetworkConfiguration Slot, NetworkConfigurationValues Values, Boolean WithTheNewCertificate)
             {
 
                 if (waits >= 0)
@@ -498,7 +508,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 waits++;
 
-                return await ConnectWith(Slot, Values, CancellationToken);
+                return await ConnectWith(Slot, Values, WithTheNewCertificate, CancellationToken);
 
             }
 
@@ -511,21 +521,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (Interlocked.Exchange(ref itsClient, null) is IWWCPWebSocketClient client)
                     await station.DisconnectClient(client, "The charging station connects anew.");
 
-                while (true)
+                // B10.FR.08 with A02.FR.28: a new certificate and the old one take turns.
+                for (var withTheNewOne = hasNewCertificate; ; withTheNewOne = hasNewCertificate && !withTheNewOne)
                 {
 
                     var slots = Slots();
 
                     foreach (var (slot, values) in slots)
                         for (var attempt = 0; attempt < station.CommCtrlr.NetworkProfileConnectionAttempts; attempt++)
-                            if (await Try(slot, values))
+                            if (await Try(slot, values, withTheNewOne))
                                 return;
 
-                    // B10.FR.07
+                    // B10.FR.07, with the old certificate (A02.FR.28)
                     if (last       is not null &&
                         lastValues is not null &&
-                       !slots.Contains((last, lastValues)) &&
-                        await Try(last, lastValues))
+                       (withTheNewOne || !slots.Contains((last, lastValues))) &&
+                        await Try(last, lastValues, WithTheNewCertificate: false))
                     {
                         return;
                     }
@@ -546,7 +557,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
-        #region (internal) WasLost(Client) / StopReconnecting()
+        #region (internal) WasLost(Client)
 
         /// <summary>
         /// The connection to the CSMS was lost: connect anew, first the way that worked, and then
@@ -554,10 +565,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// </summary>
         internal void WasLost(IWWCPWebSocketClient Client)
         {
-
-            CancellationTokenSource     thisTime;
-            NetworkConfiguration        before;
-            NetworkConfigurationValues  valuesBefore;
 
             lock (changes)
             {
@@ -577,6 +584,45 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 if (!station.Simulator.HasBooted || station.Simulator.ConnectAnew is not null)
                     return;
 
+            }
+
+            ConnectAgain(WaitFirst: true);
+
+        }
+
+        #endregion
+
+        #region (internal) ShowTheNewCertificate() / (private) ConnectAgain(WaitFirst) / (internal) StopReconnecting()
+
+        /// <summary>
+        /// The station has a new certificate: hang up, and connect with it (A02.FR.08).
+        /// </summary>
+        internal Task ShowTheNewCertificate()
+        {
+
+            if (isKeptHere && station.Simulator.ConnectAnew is null)
+                ConnectAgain(WaitFirst: false);
+
+            return Task.CompletedTask;
+
+        }
+
+        /// <summary>
+        /// Connect the way that worked, and then with the other slots.
+        /// </summary>
+        private void ConnectAgain(Boolean WaitFirst)
+        {
+
+            CancellationTokenSource     thisTime;
+            NetworkConfiguration        before;
+            NetworkConfigurationValues  valuesBefore;
+
+            lock (changes)
+            {
+
+                if (Active is null || whatWorked is null)
+                    return;
+
                 reconnecting?.Cancel();
                 reconnecting  = thisTime = new CancellationTokenSource();
                 before        = Active;
@@ -592,7 +638,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                   () => [ (before, valuesBefore),
                                           .. Priority.Where (slot => slot != before).
                                                       Select(slot => (slot, slot.Values)) ],
-                                  WaitFirst: true,
+                                  WaitFirst,
                                   thisTime.Token
                               );
 
@@ -607,7 +653,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     { }
                     catch (Exception e)
                     {
-                        DebugX.LogException(e, $"{nameof(NetworkConfigurations)}.{nameof(WasLost)}");
+                        DebugX.LogException(e, $"{nameof(NetworkConfigurations)}.{nameof(ConnectAgain)}");
                     }
                 });
 
@@ -628,6 +674,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         private async Task<Boolean> ConnectWith(NetworkConfiguration        Slot,
                                                 NetworkConfigurationValues  Values,
+                                                Boolean                     WithTheNewCertificate,
                                                 CancellationToken           CancellationToken)
         {
 
@@ -644,29 +691,61 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             var identity  = Values.Identity          ?? station.SecurityCtrlr.Identity ?? station.Id.ToString();
             var password  = Values.BasicAuthPassword ?? station.SecurityCtrlr.BasicAuthPassword;
 
+            var kept      = station.Certificates;
+            var withOne   = profile == SecurityProfiles.SecurityProfile3;
+            var own       = withOne
+                                ? WithTheNewCertificate
+                                      ? kept?.Kept.Renewed
+                                      : kept?.Kept.InUse
+                                : null;
+
             try
             {
 
-                var (isConnected, client) = await before.ConnectTo(
-                                                      URL.Parse($"{Values.URL!.TrimEnd('/')}/{Uri.EscapeDataString(identity)}"),
-                                                      password is not null && profile != SecurityProfiles.SecurityProfile3
-                                                          ? HTTPBasicAuthentication.Create(identity, password)
-                                                          : null,
-                                                      profile == SecurityProfiles.SecurityProfile3,
-                                                      InstalledRoots().ToArray(),
-                                                      CancellationToken
-                                                  );
-
-                if (isConnected)
+                // M05.FR.14 - M05.FR.16: an old root certificate is for the CSMS it was good for.
+                foreach (var roots in kept?.Kept.RootsToTry(Values.URL == whatWorked?.URL) ?? [ [.. InstalledRoots()] ])
                 {
-                    lock (changes)
-                        IsActive(Slot, Values, client);
-                    return true;
-                }
 
-                // Nobody comes back to it, and it does not try again by itself.
-                if (client is not null)
-                    await station.DisconnectClient(client);
+                    var (isConnected, client) = await before.ConnectTo(
+                                                          new HowToConnect(
+                                                              URL.Parse($"{Values.URL!.TrimEnd('/')}/{Uri.EscapeDataString(identity)}"),
+                                                              password is not null && !withOne
+                                                                  ? HTTPBasicAuthentication.Create(identity, password)
+                                                                  : null,
+                                                              withOne,
+                                                              roots,
+                                                              NoOtherRoots:  kept is not null && roots.Length > 0,
+                                                              Certificate:   own
+                                                          ),
+                                                          CancellationToken
+                                                      );
+
+                    if (isConnected)
+                    {
+
+                        lock (changes)
+                            IsActive(Slot, Values, client);
+
+                        if (kept is not null)
+                        {
+
+                            if (profile != SecurityProfiles.SecurityProfile1)
+                                await kept.Kept.RootsWorked(roots);
+
+                            if (withOne)
+                                await kept.Worked(WithTheNewCertificate);
+
+                        }
+
+                        return true;
+
+                    }
+
+                    // Nobody comes back to it, and it does not try again by itself.
+                    if (client is not null)
+                        await station.DisconnectClient(client);
+
+                }
 
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -710,16 +789,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// <param name="HasACertificate">Whether the charging station has a TLS client certificate.</param>
     /// <param name="KnowsWhomToTrust">Whether the certificate of the CSMS is checked against something of its own.</param>
     /// <param name="Client">The client of the connection.</param>
-    /// <param name="ConnectTo">Connect to another URL, with another login, with or without the TLS client certificate, and trusting these root certificates as well.</param>
+    /// <param name="ConnectTo">Connect once more, and say whether this worked.</param>
     public sealed record ConnectionToACSMS(URL                    RemoteURL,
                                            IHTTPAuthentication?   Authentication,
                                            Boolean                HasACertificate,
                                            Boolean                KnowsWhomToTrust,
                                            IWWCPWebSocketClient?  Client,
-                                           Func<URL,
-                                                IHTTPAuthentication?,
-                                                Boolean,
-                                                X509Certificate2[],
+                                           Func<HowToConnect,
                                                 CancellationToken,
                                                 Task<(Boolean, IWWCPWebSocketClient?)>>  ConnectTo);
 

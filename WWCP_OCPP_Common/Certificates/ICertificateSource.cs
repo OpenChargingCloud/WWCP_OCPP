@@ -129,7 +129,7 @@ namespace cloud.charging.open.protocols.OCPP
                                            String  SerialNumber)
     {
 
-        #region (static) Of(Certificate, HashAlgorithm = "SHA256")
+        #region (static) Of(Certificate, HashAlgorithm = "SHA256", Issuer = null)
 
         /// <summary>
         /// The hashes OCPP names this certificate by.
@@ -143,8 +143,10 @@ namespace cloud.charging.open.protocols.OCPP
         /// </remarks>
         /// <param name="Certificate">The certificate.</param>
         /// <param name="HashAlgorithm">"SHA256", "SHA384" or "SHA512".</param>
-        public static CertificateHashes Of(X509Certificate2  Certificate,
-                                           String            HashAlgorithm = "SHA256")
+        /// <param name="Issuer">The certificate of its issuer, where the station has it.</param>
+        public static CertificateHashes Of(X509Certificate2   Certificate,
+                                           String             HashAlgorithm   = "SHA256",
+                                           X509Certificate2?  Issuer          = null)
         {
 
             var hash = HasherOf(HashAlgorithm)
@@ -153,7 +155,7 @@ namespace cloud.charging.open.protocols.OCPP
             return new (
                        HashAlgorithm.ToUpperInvariant(),
                        Convert.ToHexStringLower(hash(Certificate.IssuerName.RawData)),
-                       Convert.ToHexStringLower(hash(Certificate.PublicKey.EncodedKeyValue.RawData)),
+                       Convert.ToHexStringLower(hash((Issuer ?? Certificate).PublicKey.EncodedKeyValue.RawData)),
                        SerialOf(Certificate.SerialNumber)
                    );
 
@@ -173,13 +175,23 @@ namespace cloud.charging.open.protocols.OCPP
             if (HasherOf(HashAlgorithm) is null)
                 return false;
 
-            var its = Of(Certificate, HashAlgorithm);
-
-            return String.Equals(IssuerNameHash,          its.IssuerNameHash, StringComparison.OrdinalIgnoreCase) &&
-                   String.Equals(IssuerKeyHash,           its.IssuerKeyHash,  StringComparison.OrdinalIgnoreCase) &&
-                   String.Equals(SerialOf(SerialNumber),  its.SerialNumber,   StringComparison.OrdinalIgnoreCase);
+            return IsTheSameAs(Of(Certificate, HashAlgorithm));
 
         }
+
+        #endregion
+
+        #region IsTheSameAs(Other)
+
+        /// <summary>
+        /// Whether these hashes name the same certificate, however they are written.
+        /// </summary>
+        public Boolean IsTheSameAs(CertificateHashes Other)
+
+            => String.Equals(HashAlgorithm,           Other.HashAlgorithm,           StringComparison.OrdinalIgnoreCase) &&
+               String.Equals(IssuerNameHash,          Other.IssuerNameHash,          StringComparison.OrdinalIgnoreCase) &&
+               String.Equals(IssuerKeyHash,           Other.IssuerKeyHash,           StringComparison.OrdinalIgnoreCase) &&
+               String.Equals(SerialOf(SerialNumber),  SerialOf(Other.SerialNumber),  StringComparison.OrdinalIgnoreCase);
 
         #endregion
 

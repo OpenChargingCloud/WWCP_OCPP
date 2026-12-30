@@ -49,12 +49,14 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         /// <param name="Check">The given value as it is to be kept, or null where the key can not be that.</param>
         /// <param name="Changed">What to do once it has been changed.</param>
         /// <param name="IsAlwaysThere">Whether it does not matter who decides about the transactions.</param>
+        /// <param name="IsThere">Whether the charge point has it, where not every one does.</param>
         internal sealed record StandardKey(String                  Name,
                                            AccessRights            AccessRights,
                                            Func<String>            Value,
                                            Func<String, String?>?  Check           = null,
                                            Action<String>?         Changed         = null,
-                                           Boolean                 IsAlwaysThere   = false);
+                                           Boolean                 IsAlwaysThere   = false,
+                                           Func<Boolean>?          IsThere         = null);
 
         #endregion
 
@@ -125,6 +127,19 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                 ReadOnly (ConfigurationKey.Keys.LocalAuthListMaxLength,             () => maxSizeOfTheList.ToString(CultureInfo.InvariantCulture)),
                 ReadOnly (ConfigurationKey.Keys.SendLocalListMaxLength,             () => maxSizeOfOnePart.ToString(CultureInfo.InvariantCulture)),
 
+                // Security white paper, 7: where the charge point takes care of this itself
+                OfSecurity(ConfigurationKey.Keys.AdditionalRootCertificateCheck,    AccessRights.ReadOnly,   security => security.Kept.AdditionalRootCertificateCheck ? "true" : "false"),
+                OfSecurity(ConfigurationKey.Keys.AuthorizationKey,                  AccessRights.WriteOnly,  security => "",
+                           (security, value) => security.AuthorizationKeyFrom(value),
+                           (security, value) => security.SetAuthorizationKey (value)),
+                OfSecurity(ConfigurationKey.Keys.CertificateSignedMaxChainSize,     AccessRights.ReadOnly,   security => ChargePointSecurity.MaxCertificateChainSize.ToString(CultureInfo.InvariantCulture)),
+                OfSecurity(ConfigurationKey.Keys.CertificateStoreMaxLength,         AccessRights.ReadOnly,   security => security.Kept.MaxCertificates.              ToString(CultureInfo.InvariantCulture)),
+                OfSecurity(ConfigurationKey.Keys.CpoName,                           AccessRights.ReadWrite,  security => chargePoint.cpoName,
+                           (security, value) => value.Trim() is { Length: > 0 and <= 64 } name ? name : null),
+                OfSecurity(ConfigurationKey.Keys.SecurityProfile,                   AccessRights.ReadWrite,  security => security.SecurityProfile.                   ToString(CultureInfo.InvariantCulture),
+                           (security, value) => security.SecurityProfileFrom (value),
+                           (security, value) => security.SetSecurityProfile  (value)),
+
                 // 8. File transfers: how the logs are uploaded
                 ReadOnly (ConfigurationKey.Keys.SupportedFileTransferProtocols,     () => "HTTPS,HTTP"),
 
@@ -153,6 +168,31 @@ namespace cloud.charging.open.protocols.OCPPv1_6
                                              Func<String>           Value)
 
             => new (Name, AccessRights.ReadOnly,  Value);
+
+        private StandardKey OfSecurity(String                                     Name,
+                                       AccessRights                               AccessRights,
+                                       Func<ChargePointSecurity, String>          Value,
+                                       Func<ChargePointSecurity, String, String?>?  Check     = null,
+                                       Action<ChargePointSecurity, String>?       Changed   = null)
+
+            => new (Name,
+                    AccessRights,
+                    () => Value(chargePoint.Security!),
+                    Check is not null
+                        ? value => Check(chargePoint.Security!, value)
+                        : null,
+                    Changed is not null
+                        ? value => {
+
+                              // It is what the connection says, and a password is not to be kept twice.
+                              chargePoint.IsWhatItsOwnerSays(Name);
+
+                              Changed(chargePoint.Security!, value);
+
+                          }
+                        : null,
+                    IsAlwaysThere:  true,
+                    IsThere:        () => chargePoint.Security is not null);
 
         #endregion
 
@@ -249,7 +289,8 @@ namespace cloud.charging.open.protocols.OCPPv1_6
         internal StandardKey? Find(String Key)
 
             => keys.TryGetValue(Key, out var key) &&
-              (key.IsAlwaysThere || chargePoint.OnRemoteStartTransactionByOwner is null)
+              (key.IsAlwaysThere || chargePoint.OnRemoteStartTransactionByOwner is null) &&
+              (key.IsThere?.Invoke() ?? true)
                    ? key
                    : null;
 

@@ -931,6 +931,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return answered;
                 }
 
+                if (Certificates is not null)
+                    return Certificates.Take(request, send => AfterTheResponse(request, send));
+
                 return new CertificateSignedResponse(
                            Request:      request,
                            Status:       request.CertificateChain.FirstOrDefault()?.Parsed is not null
@@ -941,6 +944,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                        );
 
             };
+
+            OCPP.OUT.OnCertificateSignedResponseSent += (timestamp,
+                                                         sender,
+                                                         connection,
+                                                         request,
+                                                         response,
+                                                         runtime,
+                                                         sentMessageResult,
+                                                         ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 
@@ -956,7 +968,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 // Only an accepted certificate is kept: a rejected one must not
                 // replace the one installed before it, which is up to the source.
-                var answer = await CertificateSources.InstallAsync(
+                var answer = Certificates is not null
+
+                                 ? await Certificates.Kept.InstallAsync(
+                                       request.CertificateType.ToString(),
+                                       request.CertificateGroup?.ToString(),
+                                       request.Certificate,
+                                       SenderOf(request.NetworkPath),
+                                       ct
+                                   )
+
+                                 : await CertificateSources.InstallAsync(
                                        request.CertificateType.ToString(),
                                        request.CertificateGroup?.ToString(),
                                        request.Certificate,
@@ -1012,6 +1034,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                                                                                             new JObject(new JProperty("context", context)))
                                                                                        );
                                                                             }).
+                                                                  Concat   (Certificates is not null &&
+                                                                            (!request.CertificateTypes.Any() || request.CertificateTypes.Contains(GetCertificateIdUse.V2GCertificateChain))
+                                                                                ? Certificates.V2GChains()
+                                                                                : []).
                                                                   ToArray();
 
                 return Task.FromResult(
@@ -1040,18 +1066,24 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming DeleteCertificate request!");
 
-                var answer = await CertificateSources.DeleteAsync(
-                                       new CertificateHashes(
-                                           request.CertificateHashData.HashAlgorithm.ToString(),
-                                           request.CertificateHashData.IssuerNameHash,
-                                           request.CertificateHashData.IssuerPublicKeyHash,
-                                           request.CertificateHashData.SerialNumber
-                                       ),
+                var hashes = new CertificateHashes(
+                                 request.CertificateHashData.HashAlgorithm.ToString(),
+                                 request.CertificateHashData.IssuerNameHash,
+                                 request.CertificateHashData.IssuerPublicKeyHash,
+                                 request.CertificateHashData.SerialNumber
+                             );
+
+                var answer = Certificates?.Delete(hashes) ??
+                             await CertificateSources.DeleteAsync(
+                                       hashes,
                                        SenderOf(request.NetworkPath),
                                        ct,
                                        // Nothing asked over the connection of the request.
                                        AnsweringOver: request.NetworkPath is { Length: > 0 } path ? path.Last : null
                                    );
+
+                if (answer.Status == CertificateAnswerStatus.Accepted)
+                    Certificates?.Kept.Save();
 
                 return new DeleteCertificateResponse(
                            Request:      request,
@@ -3391,6 +3423,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return Accept(() => lastFirmwareStatus is { } updating && updating.Status != FirmwareStatus.Installed
                                             ? this.SendFirmwareStatusNotification(updating.Status, updating.RequestId)
                                             : this.SendFirmwareStatusNotification(FirmwareStatus.Idle));
+
+                if (Certificates?.UseOf(request.RequestedMessage) is CertificateSigningUse use)
+                    return Accept(() => Certificates.AskFor(use));
 
                 // Everything else - a certificate nobody here has the key of, say.
                 return new TriggerMessageResponse(request, TriggerMessageStatus.NotImplemented);
