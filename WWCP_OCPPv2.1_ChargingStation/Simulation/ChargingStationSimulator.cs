@@ -323,22 +323,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 else if (station.Transactions.Release(evse, IdToken, groupIdToken))
                     await station.Transactions.Send(evse);
 
-                // It may have gone out of service meanwhile.
-                else if (!station.Availability.MayBeUsed(evse))
-                    return null;
-
-                // C01.FR.21
-                else if (!IsValidAt(idTokenInfo, EVSEId))
-                    return AuthorizationStatus.NotAtThisLocation;
-
-                // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
-                else if (station.ReservationOf(EVSEId) is not Reservation reservation ||
-                         reservation.Admits(IdToken)                                  ||
-                        (groupIdToken is not null && reservation.Admits(groupIdToken)))
-                {
-                    await TellWhatChanged(evse, () => station.Transactions.Authorize(evse, IdToken, groupIdToken));
-                    await station.Transactions.Send(evse);
-                }
+                else
+                    return await Begin(evse, IdToken, idTokenInfo);
 
             }
 
@@ -355,6 +341,98 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             => !IdTokenInfo.ValidEVSEIds.Any() ||
                 IdTokenInfo.ValidEVSEIds.Contains(EVSEId);
+
+        #endregion
+
+        #region (internal) PresentContract(EVSE, IdToken, Authorize, CancellationToken)
+
+        /// <summary>
+        /// A vehicle presents its contract. Other than a card this ends nothing: a vehicle does so
+        /// whenever it begins to speak.
+        /// </summary>
+        /// <param name="EVSE">The EVSE.</param>
+        /// <param name="IdToken">The contract.</param>
+        /// <param name="Authorize">Whoever finds out whether it is good.</param>
+        /// <param name="CancellationToken">A token to cancel this.</param>
+        internal async Task<AuthorizationStatus?> PresentContract(ChargingStationEVSE       EVSE,
+                                                                  IdToken                   IdToken,
+                                                                  Func<Task<IdTokenInfo?>>  Authorize,
+                                                                  CancellationToken         CancellationToken)
+        {
+
+            // Nobody can charge at an EVSE that is out of service.
+            if (!station.IsAccepted || !station.Availability.MayBeUsed(EVSE))
+                return null;
+
+            var idTokenInfo   = await Authorize();
+
+            if (idTokenInfo is null)
+                return null;
+
+            if (idTokenInfo.Status != AuthorizationStatus.Accepted)
+                return idTokenInfo.Status;
+
+            return await Begin(EVSE, IdToken, idTokenInfo);
+
+        }
+
+        #endregion
+
+        #region (private) Begin(EVSE, IdToken, IdTokenInfo)
+
+        /// <summary>
+        /// Somebody may charge, unless it is not here.
+        /// </summary>
+        private async Task<AuthorizationStatus?> Begin(ChargingStationEVSE  EVSE,
+                                                       IdToken              IdToken,
+                                                       IdTokenInfo          IdTokenInfo)
+        {
+
+            var groupIdToken = IdTokenInfo.GroupIdToken;
+
+            // It may have gone out of service meanwhile.
+            if (!station.Availability.MayBeUsed(EVSE))
+                return null;
+
+            // C01.FR.21
+            if (!IsValidAt(IdTokenInfo, EVSE.Id))
+                return AuthorizationStatus.NotAtThisLocation;
+
+            // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
+            if (station.ReservationOf(EVSE.Id) is not Reservation reservation ||
+                reservation.Admits(IdToken)                                   ||
+               (groupIdToken is not null && reservation.Admits(groupIdToken)))
+            {
+                await TellWhatChanged(EVSE, () => station.Transactions.Authorize(EVSE, IdToken, groupIdToken));
+                await station.Transactions.Send(EVSE);
+            }
+
+            return IdTokenInfo.Status;
+
+        }
+
+        #endregion
+
+        #region (internal) StoppedByEV(EVSE)
+
+        /// <summary>
+        /// The vehicle has ended its session (TC_E_46).
+        /// </summary>
+        internal async Task StoppedByEV(ChargingStationEVSE EVSE)
+        {
+
+            await TellWhatChanged(
+                      EVSE,
+                      () => station.Transactions.Stop(
+                                EVSE,
+                                TriggerReason.StopAuthorized,
+                                StopTransactionReason.StoppedByEV
+                            )
+                  );
+
+            await station.Transactions.Send(EVSE);
+
+        }
 
         #endregion
 
@@ -838,6 +916,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             await station.Transactions.Resume(station.EVSEs);
 
             await (station.Certificates?.RenewWhatExpires() ?? Task.CompletedTask);
+            await (station.ISO15118?.    BackOnline()       ?? Task.CompletedTask);
 
             return true;
 
@@ -1055,6 +1134,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             station.EventStreams.         Dispose();
             station.DERControls.          Dispose();
             station.BatterySwap?.         Dispose();
+            station.ISO15118?.            Dispose();
 
         }
 

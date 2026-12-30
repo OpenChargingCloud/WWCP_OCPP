@@ -337,12 +337,20 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #endregion
 
-                #region EXIRequest            [mandatory]
+                #region EXIResponse           [mandatory]
 
-                if (!JSON.ParseMandatory("exiResponse",
+                // Whoever has no certificate has nothing to send: the schema wants the property nevertheless,
+                // and part 6 leaves it out (TC_M_27_CS, TC_M_29_CS). Both mean the same.
+                var hasNone       = Status == ISO15118EVCertificateStatus.Failed &&
+                                    JSON["exiResponse"] is null or JValue { Value: null or "" };
+
+                var EXIResponse   = EXIData.Empty;
+
+                if (!hasNone &&
+                    !JSON.ParseMandatory("exiResponse",
                                          "EXI response",
                                          EXIData.TryParse,
-                                         out EXIData EXIRequest,
+                                         out EXIResponse,
                                          out ErrorResponse))
                 {
                     return false;
@@ -410,7 +418,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                                                     Request,
                                                     Status,
-                                                    EXIRequest,
+                                                    EXIResponse,
                                                     RemainingContracts,
                                                     StatusInfo,
 
@@ -548,17 +556,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     return false;
                 }
 
-                if (!CBOR.ParseMandatoryText("exiResponse",
-                                             "EXI response",
-                                             out var EXIRequestText,
-                                             out ErrorResponse))
+                // A refusal has no certificate, see above.
+                var EXIResponse  = EXIData.Empty;
+
+                if (!CBOR.ParseOptionalText("exiResponse",
+                                            "EXI response",
+                                            out var EXIResponseText,
+                                            out ErrorResponse) &&
+                    ErrorResponse is not null)
                 {
                     return false;
                 }
 
-                if (!global::cloud.charging.open.protocols.OCPPv2_1.EXIData.TryParse(EXIRequestText, out var EXIRequest))
+                if (!(Status == ISO15118EVCertificateStatus.Failed && String.IsNullOrWhiteSpace(EXIResponseText)) &&
+                    !EXIData.TryParse(EXIResponseText ?? "", out EXIResponse))
                 {
-                    ErrorResponse = $"Invalid EXI response '{EXIRequestText}'!";
+                    ErrorResponse = $"Invalid EXI response '{EXIResponseText}'!";
                     return false;
                 }
 
@@ -618,7 +631,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                                                     Request,
                                                     Status,
-                                                    EXIRequest,
+                                                    EXIResponse,
                                                     RemainingContracts,
                                                     StatusInfo,
 

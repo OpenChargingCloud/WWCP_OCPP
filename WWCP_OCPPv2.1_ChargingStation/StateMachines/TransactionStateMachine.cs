@@ -271,7 +271,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (IdToken is not null && TransactionId.HasValue)
                 idTokenToReport = IdToken;
 
-            return Report(TriggerReason, IsAnEnd: true);
+            // A vehicle takes no energy any more before it says so (TC_E_46).
+            return Report(
+                       TriggerReason,
+                       IsAnEnd:  true,
+                       AtOnce:   StoppedReason == StopTransactionReason.StoppedByEV
+                   );
 
         }
 

@@ -291,7 +291,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.OverlayNetworking.Overlay
 
                     // Result
                     Assert.That(response.Result.ResultCode,                                        Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                                   Is.EqualTo(ISO15118EVCertificateStatus.Accepted));
+
+                    // This CSMS knows nobody who issues contracts.
+                    Assert.That(response.Status,                                                   Is.EqualTo(ISO15118EVCertificateStatus.Failed));
 
                 });
 

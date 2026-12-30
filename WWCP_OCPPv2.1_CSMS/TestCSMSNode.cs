@@ -77,8 +77,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         /// <summary>
         /// What answers a charging station's GetCertificateStatus request in
-        /// place of this node's stand-in answer: the OCSP responder of a PKI
-        /// the request is sent on to, say. Null for the stand-in.
+        /// place of the <see cref="CertificateStatuses"/> of this node. Null
+        /// for those.
         /// </summary>
         /// <remarks>
         /// A property for the reason SignCertificateProcessor is one.
@@ -286,22 +286,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 DebugX.Log("OnGet15118EVCertificate: " + request.DestinationId);
 
-                // ISO15118SchemaVersion
-                // CertificateAction
-                // EXIRequest
-                // MaximumContractCertificateChains
-                // PrioritizedEMAIds
-
-                return Task.FromResult(
-                           new Get15118EVCertificateResponse(
-                               Request:              request,
-                               Status:               ISO15118EVCertificateStatus.Accepted,
-                               EXIResponse:          EXIData.Parse("0x1234"),
-                               RemainingContracts:   null,
-                               StatusInfo:           null,
-                               CustomData:           null
-                           )
-                       );
+                return IssueAContract(request, cancellationToken);
 
             };
 
@@ -320,17 +305,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 if (GetCertificateStatusProcessor is OnGetCertificateStatusDelegate processor)
                     return processor(timestamp, sender, connection, request, cancellationToken);
 
-                // OCSPRequestData
-
-                return Task.FromResult(
-                           new GetCertificateStatusResponse(
-                               Request:      request,
-                               Status:       GetCertificateStatus.Accepted,
-                               OCSPResult:   OCSPResult.Parse("ok!"),
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
-                       );
+                return AskForTheStatus(request, cancellationToken);
 
             };
 
@@ -481,10 +456,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 if (AuthorizeProcessor is OnAuthorizeDelegate processor)
                     return processor(timestamp, sender, connection, request, cancellationToken);
 
-                // IdToken
-                // Certificate
-                // ISO15118CertificateHashData
-
                 if (request.IdToken.Value.ToString() == "3bac1b20")
                      return Task.FromResult(
                                 new AuthorizeResponse(
@@ -556,7 +527,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                     request,
                                     cancellationToken) => {
 
-                return Authorize(timestamp, sender, connection, request, cancellationToken);
+                // Whoever has a processor decides about the certificates, too.
+                return AuthorizeProcessor is null
+                           ? AuthorizeWithItsCertificates()
+                           : Authorize(timestamp, sender, connection, request, cancellationToken);
+
+                async Task<AuthorizeResponse> AuthorizeWithItsCertificates()
+                    => await WithItsCertificates(
+                                 request,
+                                 await Authorize(timestamp, sender, connection, request, cancellationToken),
+                                 cancellationToken
+                             );
 
             };
 
@@ -648,18 +629,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 DebugX.Log("OnNotifyEVChargingNeeds: " + request.DestinationId);
 
-                // EVSEId
-                // ChargingNeeds
-                // MaxScheduleTuples
-
-                return Task.FromResult(
-                           new NotifyEVChargingNeedsResponse(
-                               Request:      request,
-                               Status:       NotifyEVChargingNeedsStatus.Accepted,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
-                       );
+                return MakeAPlan(request);
 
             };
 
@@ -675,20 +645,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 DebugX.Log("OnNotifyEVChargingSchedule: " + request.DestinationId);
 
-                // TimeBase
-                // EVSEId
-                // ChargingSchedule
-                // SelectedScheduleTupleId
-                // PowerToleranceAcceptance
-
-                return Task.FromResult(
-                           new NotifyEVChargingScheduleResponse(
-                               Request:      request,
-                               Status:       GenericStatus.Accepted,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           )
-                       );
+                return Task.FromResult(Judge(request));
 
             };
 
@@ -990,6 +947,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             WireRegistration();
             WireEventStreams();
+            WireISO15118();
             WireDERControls();
             WireBatterySwaps();
             WireValidations();

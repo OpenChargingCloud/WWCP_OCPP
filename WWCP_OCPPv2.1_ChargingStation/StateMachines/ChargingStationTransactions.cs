@@ -354,7 +354,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                    .. NewMode.HasValue
                           ? machine.MeterValuesAreDue(TriggerReason.OperationModeChanged, NewMode)
                           : [],
-                   .. IsAnotherPower
+                   // Where nothing flows yet, no charging rate has changed (K01.FR.71).
+                   .. IsAnotherPower && machine.ChargingState is not (ChargingStates.Idle or ChargingStates.EVConnected)
                           ? machine.MeterValuesAreDue(TriggerReason.ChargingRateChanged)
                           : []
                ]);
@@ -1111,6 +1112,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                         );
 
                 station.SmartCharging.Follow(EVSE, at.Machine);
+                station.ISO15118?.    Follow(EVSE, at.Machine);
 
                 station.Memory?.Note(EVSE, at.UnderWay);
 

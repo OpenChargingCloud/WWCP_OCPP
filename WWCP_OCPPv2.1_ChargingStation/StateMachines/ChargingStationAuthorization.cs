@@ -332,6 +332,25 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             }
 
+            return WhatIsKnownOf(IdToken, isOnline);
+
+        }
+
+        #endregion
+
+        #region (internal) AuthorizeAlone(IdToken) / (private) WhatIsKnownOf(IdToken, IsOnline)
+
+        /// <summary>
+        /// Find out whether somebody may charge while the CSMS cannot be asked.
+        /// </summary>
+        internal IdTokenInfo? AuthorizeAlone(IdToken IdToken)
+            => WhatIsKnownOf(IdToken, station.OCPP.IsConnectedTo(SourceRouting.CSMS));
+
+
+        private IdTokenInfo? WhatIsKnownOf(IdToken  IdToken,
+                                           Boolean  IsOnline)
+        {
+
             // An owner has to know this itself.
             if (HasNone)
                 return null;
@@ -339,7 +358,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             var isKnown = TryGetKnown(IdToken, out var info, out _, out var hasExpired);
 
             // Online, and the CSMS does not want to be asked.
-            if (isOnline)
+            if (IsOnline)
                 return isKnown && !hasExpired
                            ? info
                            : null;

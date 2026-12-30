@@ -801,7 +801,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                                      component,
                                      variable,
                                      MonitorType.Parse(json["type"]!.Value<String>()!),
-                                     json["value"]!.      Value<Decimal>(),
+                                     json["value"]!.      AsDecimal(),
                                      itsSeverity,
                                      json["transaction"]?.Value<Boolean>() ?? false,
                                      json["reference"]?.  Value<String>()

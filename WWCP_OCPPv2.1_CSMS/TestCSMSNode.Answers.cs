@@ -51,8 +51,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         public Func<NetworkingNode_Id, ConstantStreamData, Boolean>?                WantsEventStream                      { get; set; }
 
         /// <summary>
-        /// What answers a GetCertificateChainStatus: the OCSP responders and revocation lists of a
-        /// PKI, say. Null for the answer that the status of no certificate could be found out.
+        /// What answers a GetCertificateChainStatus in place of the <see cref="CertificateStatuses"/> of
+        /// this node. Null for those.
         /// </summary>
         public OnGetCertificateChainStatusDelegate?                                 GetCertificateChainStatusProcessor    { get; set; }
 
@@ -221,17 +221,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                        ? processor(timestamp, sender, connection, request, ct)
 
-                       : Task.FromResult(
-                             new GetCertificateChainStatusResponse(
-                                 request,
-                                 request.CertificateStatusRequests.Select(certificate => new CertificateStatusInfo(
-                                                                                             certificate.CertificateHashData,
-                                                                                             certificate.Source,
-                                                                                             CertificateStatus.Failed,
-                                                                                             Now
-                                                                                         ))
-                             )
-                         );
+                       : AskForTheStatuses(request, ct);
 
 
             OCPP.IN.OnVATNumberValidation += (timestamp, sender, connection, request, ct)

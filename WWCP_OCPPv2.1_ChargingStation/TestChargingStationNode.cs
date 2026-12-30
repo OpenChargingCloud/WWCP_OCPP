@@ -1775,18 +1775,37 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 DebugX.Log($"Charging station '{Id}': Incoming NotifyAllowedEnergyTransfer request allowing energy transfer modes: '{request.AllowedEnergyTransferModes.Select(mode => mode.ToString()).AggregateWith(", ")}'!");
 
-                // AllowedEnergyTransferModes
+                // Q02.FR.06. Who has no vehicle that could do something else accepts nothing.
+                var tellTheVehicle = ISO15118?.MayUse(request.TransactionId, request.AllowedEnergyTransferModes);
+
+                if (tellTheVehicle is not null)
+                    AfterTheResponse(request, tellTheVehicle);
 
                 return Task.FromResult(
                            new NotifyAllowedEnergyTransferResponse(
                                Request:      request,
-                               Status:       NotifyAllowedEnergyTransferStatus.Accepted,
-                               StatusInfo:   null,
+                               Status:       tellTheVehicle is not null
+                                                 ? NotifyAllowedEnergyTransferStatus.Accepted
+                                                 : NotifyAllowedEnergyTransferStatus.Rejected,
+                               StatusInfo:   tellTheVehicle is not null
+                                                 ? null
+                                                 : ISO15118 is null
+                                                       ? new StatusInfo("NotEnabled", "This charging station does not speak ISO 15118!")
+                                                       : new StatusInfo("TxNotFound", $"There is no transaction '{request.TransactionId}' of a vehicle that speaks ISO 15118!"),
                                CustomData:   null
                            )
                        );
 
             };
+
+            OCPP.OUT.OnNotifyAllowedEnergyTransferResponseSent += (timestamp,
+                                                                   sender,
+                                                                   connection,
+                                                                   request,
+                                                                   response,
+                                                                   runtime,
+                                                                   sentMessageResult,
+                                                                   ct) => ResponseSent(request, sentMessageResult);
 
             #endregion
 

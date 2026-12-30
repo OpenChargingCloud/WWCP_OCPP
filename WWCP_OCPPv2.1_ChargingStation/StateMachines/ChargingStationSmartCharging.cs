@@ -80,8 +80,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         internal ChargingProfilePurpose  Purpose
             => Profile.ChargingProfilePurpose;
 
+        /// <summary>
+        /// Which of its schedules an electric vehicle has chosen (K15.FR.21, K16.FR.04).
+        /// </summary>
+        internal ChargingSchedule_Id?    Chosen        { get; set; }
+
+        /// <summary>
+        /// The schedule that counts: the chosen one, and the first one until there is a choice.
+        /// </summary>
         internal ChargingSchedule        Schedule
-            => Profile.ChargingSchedules.First();
+            => Profile.ChargingSchedules.FirstOrDefault(schedule => schedule.Id == Chosen) ?? Profile.ChargingSchedules.First();
+
+        /// <summary>
+        /// The n-th schedule, or the last one where there are not as many (K15.FR.22, K18.FR.23).
+        /// </summary>
+        internal ChargingSchedule        ScheduleAt(Int32 Index)
+            => Profile.ChargingSchedules.ElementAtOrDefault(Index) ?? Profile.ChargingSchedules.Last();
 
     }
 
@@ -103,8 +117,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// The transactions of an owner are not known here, and not limited: where there is one, the
     /// station does not say that it has smart charging.
     ///
-    /// The operation modes are ChargingOnly and ExternalLimits. There are no setpoints, no
-    /// discharging, and no different limits for the phases of an EVSE.
+    /// The operation modes are ChargingOnly and ExternalLimits, and CentralSetpoint for a vehicle that
+    /// lets itself be controlled (ISO 15118-20, dynamic control mode). There is no discharging, and
+    /// there are no different limits for the phases of an EVSE.
     /// </remarks>
     public sealed partial class ChargingStationSmartCharging : IDisposable
     {
@@ -133,7 +148,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             /// <summary>
             /// The random delays of this transaction. They stay the same as long as it goes on (K01.FR.94).
             /// </summary>
-            public Dictionary<InstalledChargingProfile, TimeSpan[]>   Delays           { get; } = new (ReferenceEqualityComparer.Instance);
+            public Dictionary<ChargingSchedule, TimeSpan[]>           Delays           { get; } = new (ReferenceEqualityComparer.Instance);
 
             /// <summary>
             /// The power the CSMS knows of.
@@ -269,6 +284,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             Save(Profile);
 
+            if (Profile.ChargingProfilePurpose == ChargingProfilePurpose.TxProfile)
+                station.ISO15118?.HasAProfile(EVSEId);
+
             return null;
 
         }
@@ -311,7 +329,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             foreach (var one in installed)
                 if (Which(one))
                     foreach (var transaction in transactions.Values)
-                        transaction.Delays.Remove(one);
+                        foreach (var schedule in one.Profile.ChargingSchedules)
+                            transaction.Delays.Remove(schedule);
 
             return installed.RemoveAll(Which);
 
@@ -420,123 +439,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #endregion
 
-            #region The schedule
+            #region The schedules
 
-            // More than one is a choice for an EV that speaks ISO 15118 (K01.FR.35).
-            if (Profile.ChargingSchedules.Count() != 1)
-                return Because("InvalidSchedule",     "There must be exactly one charging schedule!");
+            // More than one is a choice for a vehicle that speaks ISO 15118 (K01.FR.35, K15.FR.07, K18.FR.07).
+            var speaksISO15118  = isOfATx && evse is not null && station.ISO15118?.VehicleAt(evse.Id)?.SpeaksISO15118 == true;
 
-            var schedule    = Profile.ChargingSchedules.First();
-            var periods     = schedule.ChargingSchedulePeriods.ToArray();
+            if (Profile.ChargingSchedules.Count() is var schedules && (schedules < 1 || schedules > (speaksISO15118 ? 3 : 1)))
+                return Because("InvalidSchedule",     speaksISO15118
+                                                          ? "There must be one, two or three charging schedules!"
+                                                          : "There must be exactly one charging schedule!");
 
-            if (!Settings.RateUnit.Contains(schedule.ChargingRateUnit))
-                return Because("UnsupportedRateUnit", $"The chargingRateUnit '{schedule.ChargingRateUnit.AsText()}' is not supported!");             // K01.FR.26
+            if (Profile.ChargingSchedules.Select(schedule => schedule.Id).Distinct().Count() != schedules)
+                return Because("InvalidSchedule",     "The charging schedules must have different ids!");
 
-            if (periods.Length > Settings.PeriodsPerSchedule)
-                return Because("TooManyElements",     $"There can be {Settings.PeriodsPerSchedule} periods at most!");
-
-            // K01.FR.31, K01.FR.36
-            if (periods.Length == 0 || periods[0].StartPeriod != TimeSpan.Zero)
-                return Because("InvalidSchedule",     "The first period must begin with the schedule!");
-
-            for (var i = 1; i < periods.Length; i++)
-                if (periods[i].StartPeriod <= periods[i-1].StartPeriod)
-                    return Because("InvalidSchedule", "The periods must be in the order in which they begin!");
-
-            // K01.FR.40, K01.FR.41
-            if (Profile.ChargingProfileKind is ChargingProfileKinds.Absolute or ChargingProfileKinds.Recurring && !schedule.StartSchedule.HasValue)
-                return Because("InvalidSchedule",     "The startSchedule is missing!");
-
-            if (Profile.ChargingProfileKind == ChargingProfileKinds.Relative && schedule.StartSchedule.HasValue)
-                return Because("InvalidSchedule",     "A relative charging profile has no startSchedule!");
-
-            // K28.FR.03
-            if (isDynamic && periods.Length != 1)
-                return Because("InvalidSchedule",     "A dynamic charging profile has exactly one period!");
-
-            // K01.FR.70
-            if (purpose == ChargingProfilePurpose.PriorityCharging && schedule.Duration.HasValue)
-                return Because("InvalidSchedule",     "Priority charging has no duration!");
-
-            // K01.FR.123
-            if (schedule.UseLocalTime == true && !Settings.SupportsFeature.UseLocalTime)
-                return Because("InvalidSchedule",     "The local time is not supported!");
-
-            // K01.FR.95, K01.FR.124
-            if (schedule.RandomizedDelay > TimeSpan.Zero &&
-               (!Settings.SupportsFeature.RandomizedDelay || !(isOfATx || isExternal || purpose == ChargingProfilePurpose.TxDefaultProfile)))
-            {
-                return Because("InvalidSchedule",     "There cannot be a randomizedDelay!");
-            }
-
-            // K01.FR.125
-            if (schedule.LimitAtSoC is not null && !Settings.SupportsFeature.LimitAtSoC)
-                return Because("InvalidSchedule",     "A limitAtSoC is not supported!");
-
-            #endregion
-
-            #region Its periods
-
-            var supply      = evse is not null
-                                  ? SupplyOf(evse)
-                                  : SupplyOfTheStation();
-
-            var isForDC     = evse is not null
-                                  ? supply.Phases == 0
-                                  : purpose == ChargingProfilePurpose.TxDefaultProfile &&
-                                    station.EVSEs.All(one => SupplyOf(one).Phases == 0);
-
-            foreach (var period in periods)
-            {
-
-                var mode = period.OperationMode ?? OperationMode.ChargingOnly;
-
-                // K01.FR.71, K01.FR.111 - K01.FR.116
-                if (mode != OperationMode.ChargingOnly &&
-                   (mode != OperationMode.ExternalLimits ||
-                    purpose == ChargingProfilePurpose.PriorityCharging ||
-                    purpose == ChargingProfilePurpose.ChargingStationMaxProfile))
-                {
-                    return purpose == ChargingProfilePurpose.PriorityCharging
-                               ? Because("InvalidSchedule",       "Priority charging is nothing but charging!")
-                               : Because("InvalidOperationMode",  $"The operationMode '{mode}' is not supported!");
-                }
-
-                // K01.FR.126
-                if (period.EVSESleep == true)
-                    return Because("InvalidSchedule", "An EVSE does not sleep while it charges!");
-
-                if (period.Limit.HasValue
-                        ? period.Limit.Value.Value < 0
-                        : mode == OperationMode.ChargingOnly)
-                {
-                    return Because("InvalidSchedule", "There must be a limit, and it is not negative!");
-                }
-
-                if (period.Limit_L2.HasValue         || period.Limit_L3.HasValue          ||
-                    period.DischargeLimit.HasValue   || period.DischargeLimit_L2.HasValue || period.DischargeLimit_L3.HasValue ||
-                    period.Setpoint.HasValue         || period.Setpoint_L2.HasValue       || period.Setpoint_L3.HasValue       ||
-                    period.SetpointReactive.HasValue || period.SetpointReactive_L2.HasValue || period.SetpointReactive_L3.HasValue)
-                {
-                    return Because("InvalidSchedule", "There is one limit for all phases, and nothing else!");
-                }
-
-                // K01.FR.44
-                if (isForDC && (period.NumberOfPhases.HasValue || period.PhaseToUse.HasValue))
-                    return Because("NoPhaseForDC",    "There are no phases with direct current!");
-
-                // K01.FR.43
-                if (period.NumberOfPhases is 0 or > 3 ||
-                   (period.NumberOfPhases < supply.Phases && Settings.Phases3to1 != true))
-                {
-                    return Because("InvalidSchedule", "This number of phases is not possible!");
-                }
-
-                // K01.FR.48: three phases use all of them, and a single one is the first.
-                if (period.PhaseToUse.HasValue && period.PhaseToUse != PhasesToUse.One && period.NumberOfPhases == 1 && Settings.ACPhaseSwitchingSupported != true)
-                    return Because("InvalidSchedule", "Nobody can choose the phase!");
-
-            }
+            foreach (var schedule in Profile.ChargingSchedules)
+                if (WhyNot(Profile, schedule, evse) is StatusInfo reason)
+                    return reason;
 
             #endregion
 
@@ -573,6 +491,154 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (installed.Count >= Settings.Entries)
                     return Because("TooManyElements", $"There can be {Settings.Entries} charging profiles at most!");
+
+            }
+
+            #endregion
+
+            return null;
+
+        }
+
+        #endregion
+
+        #region (private) WhyNot(Profile, Schedule, EVSE)
+
+        /// <summary>
+        /// Why one of the schedules of this charging profile cannot be installed, or null where it can be.
+        /// </summary>
+        private StatusInfo? WhyNot(ChargingProfile       Profile,
+                                   ChargingSchedule      Schedule,
+                                   ChargingStationEVSE?  EVSE)
+        {
+
+            static StatusInfo Because(String ReasonCode, String Info)
+                => new (ReasonCode, Info);
+
+            var purpose     = Profile.ChargingProfilePurpose;
+            var isExternal  = purpose == ChargingProfilePurpose.ChargingStationExternalConstraints;
+            var isOfATx     = purpose == ChargingProfilePurpose.TxProfile;
+            var isDynamic   = Profile.ChargingProfileKind == ChargingProfileKinds.Dynamic;
+
+            #region The schedule
+
+            var periods     = Schedule.ChargingSchedulePeriods.ToArray();
+
+            if (!Settings.RateUnit.Contains(Schedule.ChargingRateUnit))
+                return Because("UnsupportedRateUnit", $"The chargingRateUnit '{Schedule.ChargingRateUnit.AsText()}' is not supported!");             // K01.FR.26
+
+            if (periods.Length > Settings.PeriodsPerSchedule)
+                return Because("TooManyElements",     $"There can be {Settings.PeriodsPerSchedule} periods at most!");
+
+            // K01.FR.31, K01.FR.36
+            if (periods.Length == 0 || periods[0].StartPeriod != TimeSpan.Zero)
+                return Because("InvalidSchedule",     "The first period must begin with the schedule!");
+
+            for (var i = 1; i < periods.Length; i++)
+                if (periods[i].StartPeriod <= periods[i-1].StartPeriod)
+                    return Because("InvalidSchedule", "The periods must be in the order in which they begin!");
+
+            // K01.FR.40, K01.FR.41
+            if (Profile.ChargingProfileKind is ChargingProfileKinds.Absolute or ChargingProfileKinds.Recurring && !Schedule.StartSchedule.HasValue)
+                return Because("InvalidSchedule",     "The startSchedule is missing!");
+
+            if (Profile.ChargingProfileKind == ChargingProfileKinds.Relative && Schedule.StartSchedule.HasValue)
+                return Because("InvalidSchedule",     "A relative charging profile has no startSchedule!");
+
+            // K28.FR.03
+            if (isDynamic && periods.Length != 1)
+                return Because("InvalidSchedule",     "A dynamic charging profile has exactly one period!");
+
+            // K01.FR.70
+            if (purpose == ChargingProfilePurpose.PriorityCharging && Schedule.Duration.HasValue)
+                return Because("InvalidSchedule",     "Priority charging has no duration!");
+
+            // K01.FR.123
+            if (Schedule.UseLocalTime == true && !Settings.SupportsFeature.UseLocalTime)
+                return Because("InvalidSchedule",     "The local time is not supported!");
+
+            // K01.FR.95, K01.FR.124
+            if (Schedule.RandomizedDelay > TimeSpan.Zero &&
+               (!Settings.SupportsFeature.RandomizedDelay || !(isOfATx || isExternal || purpose == ChargingProfilePurpose.TxDefaultProfile)))
+            {
+                return Because("InvalidSchedule",     "There cannot be a randomizedDelay!");
+            }
+
+            // K01.FR.125
+            if (Schedule.LimitAtSoC is not null && !Settings.SupportsFeature.LimitAtSoC)
+                return Because("InvalidSchedule",     "A limitAtSoC is not supported!");
+
+            #endregion
+
+            #region Its periods
+
+            var supply      = EVSE is not null
+                                  ? SupplyOf(EVSE)
+                                  : SupplyOfTheStation();
+
+            var isForDC     = EVSE is not null
+                                  ? supply.Phases == 0
+                                  : purpose == ChargingProfilePurpose.TxDefaultProfile &&
+                                    station.EVSEs.All(one => SupplyOf(one).Phases == 0);
+
+            foreach (var period in periods)
+            {
+
+                var mode = period.OperationMode ?? OperationMode.ChargingOnly;
+
+                // K19: the CSMS says what a vehicle does that lets itself be controlled.
+                var isControlled = mode == OperationMode.CentralSetpoint &&
+                                   isOfATx                               &&
+                                   EVSE is not null                      &&
+                                   station.ISO15118?.VehicleAt(EVSE.Id)?.IsControlled == true;
+
+                // K01.FR.71, K01.FR.111 - K01.FR.116
+                if (!isControlled && mode != OperationMode.ChargingOnly &&
+                   (mode != OperationMode.ExternalLimits ||
+                    purpose == ChargingProfilePurpose.PriorityCharging ||
+                    purpose == ChargingProfilePurpose.ChargingStationMaxProfile))
+                {
+                    return purpose == ChargingProfilePurpose.PriorityCharging
+                               ? Because("InvalidSchedule",       "Priority charging is nothing but charging!")
+                               : Because("InvalidOperationMode",  $"The operationMode '{mode}' is not supported!");
+                }
+
+                // K01.FR.126
+                if (period.EVSESleep == true)
+                    return Because("InvalidSchedule", "An EVSE does not sleep while it charges!");
+
+                if (period.Limit.HasValue
+                        ? period.Limit.Value.Value < 0
+                        : mode == OperationMode.ChargingOnly)
+                {
+                    return Because("InvalidSchedule", "There must be a limit, and it is not negative!");
+                }
+
+                if (isControlled && !(period.Setpoint?.Value >= 0))
+                    return Because("InvalidSchedule", "There must be a setpoint, and it is not negative: nobody discharges here!");
+
+                if (period.Limit_L2.HasValue         || period.Limit_L3.HasValue          ||
+                    period.DischargeLimit.HasValue   || period.DischargeLimit_L2.HasValue || period.DischargeLimit_L3.HasValue ||
+                   (period.Setpoint.HasValue && !isControlled) || period.Setpoint_L2.HasValue       || period.Setpoint_L3.HasValue       ||
+                    period.SetpointReactive.HasValue || period.SetpointReactive_L2.HasValue || period.SetpointReactive_L3.HasValue)
+                {
+                    return Because("InvalidSchedule", "There is one limit for all phases, and nothing else!");
+                }
+
+                // K01.FR.44
+                if (isForDC && (period.NumberOfPhases.HasValue || period.PhaseToUse.HasValue))
+                    return Because("NoPhaseForDC",    "There are no phases with direct current!");
+
+                // K01.FR.43
+                if (period.NumberOfPhases is 0 or > 3 ||
+                   (period.NumberOfPhases < supply.Phases && Settings.Phases3to1 != true))
+                {
+                    return Because("InvalidSchedule", "This number of phases is not possible!");
+                }
+
+                // K01.FR.48: three phases use all of them, and a single one is the first.
+                if (period.PhaseToUse.HasValue && period.PhaseToUse != PhasesToUse.One && period.NumberOfPhases == 1 && Settings.ACPhaseSwitchingSupported != true)
+                    return Because("InvalidSchedule", "Nobody can choose the phase!");
 
             }
 
@@ -805,13 +871,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="Installed">The charging profile.</param>
         /// <param name="EVSE">The EVSE, or null for the whole charging station.</param>
         /// <param name="Now">The time it is.</param>
+        /// <param name="Index">Which of its schedules, where this is not the one that counts.</param>
         private ChargingPlan PlanOf(InstalledChargingProfile  Installed,
                                     ChargingStationEVSE?      EVSE,
-                                    DateTimeOffset            Now)
+                                    DateTimeOffset            Now,
+                                    Int32?                    Index   = null)
         {
 
             var profile      = Installed.Profile;
-            var schedule     = Installed.Schedule;
+            var schedule     = Index.HasValue
+                                   ? Installed.ScheduleAt(Index.Value)
+                                   : Installed.Schedule;
             var periods      = schedule.ChargingSchedulePeriods.ToArray();
             var isDynamic    = profile.ChargingProfileKind == ChargingProfileKinds.Dynamic;
             var isExternal   = Installed.Purpose == ChargingProfilePurpose.ChargingStationExternalConstraints ||
@@ -856,7 +926,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             // Without a transaction there are none (K08.FR.04).
             if (transaction?.Id is not null                &&
                 schedule.RandomizedDelay > TimeSpan.Zero   &&
-               !transaction.Delays.TryGetValue(Installed, out delays))
+               !transaction.Delays.TryGetValue(schedule, out delays))
             {
 
                 // K01.FR.93: the first period begins when it should.
@@ -864,7 +934,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                                ? TimeSpan.Zero
                                                                : TimeSpan.FromSeconds(Random.Shared.NextInt64((Int64) schedule.RandomizedDelay.Value.TotalSeconds + 1))) ];
 
-                transaction.Delays.Add(Installed, delays);
+                transaction.Delays.Add(schedule, delays);
 
             }
 
@@ -878,7 +948,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                        [.. periods.Select((period, i) => new ChargingPlanPeriod(
                                                              period.StartPeriod + (delays?[i] ?? TimeSpan.Zero),
-                                                             period.Limit?.Value,
+                                                             Lower(period.Limit?.Value, period.Setpoint?.Value),
                                                              period.NumberOfPhases,
                                                              period.OperationMode?.ToString()
                                                          )) ]
@@ -914,6 +984,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         }
 
 
+        private static Decimal? Lower(Decimal? One, Decimal? TheOther)
+            => One is null || TheOther < One
+                   ? TheOther
+                   : One;
+
+
         private static DateTimeOffset? Earlier(DateTimeOffset? One, DateTimeOffset TheOther)
             => One < TheOther
                    ? One
@@ -935,9 +1011,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="EVSE">The EVSE.</param>
         /// <param name="Now">The time it is.</param>
         /// <param name="WithTheStation">Whether what is allowed for the whole charging station counts, too.</param>
+        /// <param name="Index">Which of the schedules of a TxProfile, where this is not the one that counts.</param>
         private ChargingPlans PlansFor(ChargingStationEVSE  EVSE,
                                        DateTimeOffset       Now,
-                                       Boolean              WithTheStation)
+                                       Boolean              WithTheStation,
+                                       Int32?               Index   = null)
         {
 
             var transaction    = transactions.GetValueOrDefault(EVSE.Id);
@@ -959,7 +1037,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 alternatives.Add([.. installed.Where (one => one.Purpose == ChargingProfilePurpose.TxProfile &&
                                                              one.EVSEId  == EVSE.Id                          &&
                                                              one.Profile.TransactionId == transactionId).
-                                               Select(one => PlanOf(one, EVSE, Now)) ]);
+                                               Select(one => PlanOf(one, EVSE, Now, Index)) ]);
 
             alternatives.Add([
                 .. PlansOf(ChargingProfilePurpose.TxDefaultProfile, EVSE.Id,    EVSE, Now),
@@ -1128,6 +1206,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             foreach (var (evse, isAnotherPower, newMode) in changes)
                 station.Transactions.LimitsChanged(evse, isAnotherPower, newMode);
+
+            // K16.FR.02
+            station.ISO15118?.LimitsChanged();
 
         }
 
@@ -1349,19 +1430,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            Duration,
                            now,
                            unit,
-                           [.. ChargingPlans.Rounded(periods, Duration).
-                                   Select(period => new ChargingSchedulePeriod(
-                                                        StartPeriod:      period.Start,
-                                                        NumberOfPhases:   period.Phases > 0
-                                                                              ? period.Phases
-                                                                              : null,
-                                                        Limit:            inWatts
-                                                                              ? ChargingRateValue.ParseWatts  (period.Limit!.Value)
-                                                                              : ChargingRateValue.ParseAmperes(period.Limit!.Value),
-                                                        OperationMode:    period.OperationMode is String mode
-                                                                              ? OperationMode.Parse(mode)
-                                                                              : null
-                                                    )) ]
+                           PeriodsOf(ChargingPlans.Rounded(periods, Duration), inWatts)
                        );
 
             }
@@ -1370,6 +1439,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+
+        #region (private static) PeriodsOf(Periods, InWatts)
+
+        private static ChargingSchedulePeriod[] PeriodsOf(IEnumerable<ChargingPlanPeriod>  Periods,
+                                                          Boolean                          InWatts)
+
+            => [.. Periods.Select(period => {
+
+                       var mode   = period.OperationMode is String text
+                                        ? OperationMode.Parse(text)
+                                        : (OperationMode?) null;
+
+                       var limit  = InWatts
+                                        ? ChargingRateValue.ParseWatts  (period.Limit!.Value)
+                                        : ChargingRateValue.ParseAmperes(period.Limit!.Value);
+
+                       return new ChargingSchedulePeriod(
+                                  StartPeriod:      period.Start,
+                                  NumberOfPhases:   period.Phases > 0
+                                                        ? period.Phases
+                                                        : null,
+                                  Limit:            mode == OperationMode.CentralSetpoint ? null  : limit,
+                                  Setpoint:         mode == OperationMode.CentralSetpoint ? limit : null,
+                                  OperationMode:    mode
+                              );
+
+                   }) ];
+
+        #endregion
 
         #region (private static) With(Profile, TransactionId = null, Limit = null, DynUpdateTime = null)
 

@@ -4975,7 +4975,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
 
                     Assert.That(response.Result.ResultCode,                                  Is.EqualTo(ResultCode.OK));
-                    Assert.That(response.Status,                                             Is.EqualTo(NotifyAllowedEnergyTransferStatus.Accepted));
+
+                    // This charging station does not speak ISO 15118, and knows no such transaction (Q02.FR.06).
+                    Assert.That(response.Status,                                             Is.EqualTo(NotifyAllowedEnergyTransferStatus.Rejected));
 
                     Assert.That(notifyAllowedEnergyTransferRequests.Count,                   Is.EqualTo(1));
 

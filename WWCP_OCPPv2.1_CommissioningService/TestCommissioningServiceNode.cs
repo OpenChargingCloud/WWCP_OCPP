@@ -206,13 +206,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CMS
                 // MaximumContractCertificateChains
                 // PrioritizedEMAIds
 
+                // There are no contracts here.
                 return Task.FromResult(
                            new Get15118EVCertificateResponse(
                                Request:              request,
-                               Status:               ISO15118EVCertificateStatus.Accepted,
-                               EXIResponse:          EXIData.Parse("0x1234"),
+                               Status:               ISO15118EVCertificateStatus.Failed,
+                               EXIResponse:          EXIData.Empty,
                                RemainingContracts:   null,
-                               StatusInfo:           null,
+                               StatusInfo:           new StatusInfo("UnsupportedRequest"),
                                CustomData:           null
                            )
                        );
@@ -233,12 +234,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CMS
 
                 // OCSPRequestData
 
+                // Nobody asks an OCSP responder here.
                 return Task.FromResult(
                            new GetCertificateStatusResponse(
                                Request:      request,
-                               Status:       GetCertificateStatus.Accepted,
-                               OCSPResult:   OCSPResult.Parse("ok!"),
-                               StatusInfo:   null,
+                               Status:       GetCertificateStatus.Failed,
+                               OCSPResult:   OCSPResult.Empty,
+                               StatusInfo:   new StatusInfo("UnsupportedRequest"),
                                CustomData:   null
                            )
                        );

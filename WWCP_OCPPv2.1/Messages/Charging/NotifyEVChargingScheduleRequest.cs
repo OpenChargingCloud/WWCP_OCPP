@@ -82,7 +82,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// from the provided charging profile.
         /// </summary>
         [Optional]
-        public UInt16?           SelectedChargingScheduleId     { get; }
+        public UInt32?           SelectedChargingScheduleId     { get; }
 
         /// <summary>
         /// True when power tolerance is accepted.
@@ -117,7 +117,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                DateTimeOffset           TimeBase,
                                                EVSE_Id                  EVSEId,
                                                ChargingSchedule         ChargingSchedule,
-                                               UInt16?                  SelectedChargingScheduleId   = null,
+                                               UInt32?                  SelectedChargingScheduleId   = null,
                                                Boolean?                 PowerToleranceAcceptance     = null,
 
                                                IEnumerable<KeyPair>?    SignKeys                     = null,
@@ -1180,7 +1180,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (JSON.ParseOptional("selectedChargingScheduleId",
                                        "max schedule tuples",
-                                       out UInt16? SelectedChargingScheduleId,
+                                       out UInt32? SelectedChargingScheduleId,
                                        out ErrorResponse))
                 {
                     if (ErrorResponse is not null)
@@ -1448,7 +1448,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     return false;
                 }
 
-                UInt16? SelectedChargingScheduleId = null;
+                UInt32? SelectedChargingScheduleId = null;
 
                 if (CBOR.ParseOptionalUInt64("selectedChargingScheduleId",
                                              "max schedule tuples",
@@ -1459,13 +1459,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         return false;
 
 
-                    if (SelectedChargingScheduleIdNumber is not UInt64 SelectedChargingScheduleIdValue || SelectedChargingScheduleIdValue < UInt16.MinValue || SelectedChargingScheduleIdValue > UInt16.MaxValue)
+                    if (SelectedChargingScheduleIdNumber is not UInt64 SelectedChargingScheduleIdValue || SelectedChargingScheduleIdValue < UInt32.MinValue || SelectedChargingScheduleIdValue > UInt32.MaxValue)
                     {
-                        ErrorResponse = $"Invalid max schedule tuples '{SelectedChargingScheduleIdNumber}'!";
+                        ErrorResponse = $"Invalid selected charging schedule identification '{SelectedChargingScheduleIdNumber}'!";
                         return false;
                     }
 
-                    SelectedChargingScheduleId = (UInt16) SelectedChargingScheduleIdValue;
+                    SelectedChargingScheduleId = (UInt32) SelectedChargingScheduleIdValue;
 
                 }
 

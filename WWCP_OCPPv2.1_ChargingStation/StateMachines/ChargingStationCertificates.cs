@@ -331,6 +331,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (isShown && asked.Use == CertificateSigningUse.ChargingStationCertificate.ToString())
                 AfterTheResponse(() => station.NetworkConfigurations.ShowTheNewCertificate());
 
+            // M06.FR.07
+            if (asked.Use != CertificateSigningUse.ChargingStationCertificate.ToString() && station.ISO15118 is ChargingStationISO15118 iso15118)
+                AfterTheResponse(() => iso15118.RefreshStatuses(All: true));
+
             return new CertificateSignedResponse(Request, CertificateSignedStatus.Accepted);
 
         }

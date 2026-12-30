@@ -325,13 +325,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 #region OCSPResult    [optional/mandatory]
 
-                if (!JSON.ParseMandatory("ocspResult",
-                                         "OCSP result",
-                                         OCPPv2_1.OCSPResult.TryParse,
-                                         out OCSPResult OCSPResult,
-                                         out ErrorResponse))
+                var OCSPResult = OCPPv2_1.OCSPResult.Empty;
+
+                // It may be missing where there is none.
+                if (JSON.ContainsKey("ocspResult") || Status == GetCertificateStatus.Accepted)
                 {
-                    return false;
+                    if (!JSON.ParseMandatory("ocspResult",
+                                             "OCSP result",
+                                             OCPPv2_1.OCSPResult.TryParse,
+                                             out OCSPResult,
+                                             out ErrorResponse))
+                    {
+                        return false;
+                    }
                 }
 
                 #endregion
@@ -441,7 +447,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                                : null,
 
                                  new JProperty("status",       Status.              AsText()),
-                                 new JProperty("ocspResult",   OCSPResult.          ToString()),
+
+                           OCSPResult != OCPPv2_1.OCSPResult.Empty
+                               ? new JProperty("ocspResult",   OCSPResult.          ToString())
+                               : null,
 
                            StatusInfo is not null
                                ? new JProperty("statusInfo",   StatusInfo.          ToJSON(CustomStatusInfoSerializer,
@@ -516,18 +525,26 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                     return false;
                 }
 
-                if (!CBOR.ParseMandatoryText("ocspResult",
-                                             "OCSP result",
-                                             out var OCSPResultText,
-                                             out ErrorResponse))
-                {
-                    return false;
-                }
+                var OCSPResult = OCPPv2_1.OCSPResult.Empty;
 
-                if (!global::cloud.charging.open.protocols.OCPPv2_1.OCSPResult.TryParse(OCSPResultText, out var OCSPResult))
+                // It may be missing where there is none.
+                if (CBOR.TryGetValue(CBORValue.FromText("ocspResult"), out _) || Status == GetCertificateStatus.Accepted)
                 {
-                    ErrorResponse = $"Invalid OCSP result '{OCSPResultText}'!";
-                    return false;
+
+                    if (!CBOR.ParseMandatoryText("ocspResult",
+                                                 "OCSP result",
+                                                 out var OCSPResultText,
+                                                 out ErrorResponse))
+                    {
+                        return false;
+                    }
+
+                    if (!OCPPv2_1.OCSPResult.TryParse(OCSPResultText, out OCSPResult))
+                    {
+                        ErrorResponse = $"Invalid OCSP result '{OCSPResultText}'!";
+                        return false;
+                    }
+
                 }
 
                 CBOR.ParseOptional("statusInfo",
@@ -610,7 +627,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
             var cbor = OCPPCBORExtensions.Map(
                            ("status",                    CBORValue.FromText(Status.AsText())),
-                           ("ocspResult",                OCPPCBORExtensions.Text(OCSPResult?.ToString())),
+                           ("ocspResult",                OCSPResult != OCPPv2_1.OCSPResult.Empty ? OCPPCBORExtensions.Text(OCSPResult.ToString()) : null),
                            ("statusInfo",                StatusInfo?.ToCBOR()),
                            ("signatures",                OCPPCBORExtensions.Array(Signatures, s => s.ToCBOR())),
                            ("customData",                CustomData?.ToCBOR())

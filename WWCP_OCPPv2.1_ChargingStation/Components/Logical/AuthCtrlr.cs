@@ -83,7 +83,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         /// <summary>
         /// The types of identification tokens the charging station supports.
         /// </summary>
-        public IEnumerable<IdTokenType>  SupportedIdTokenTypes    { get; }
+        public IEnumerable<IdTokenType>  SupportedIdTokenTypes    { get; private set; }
 
         #endregion
 
@@ -359,10 +359,35 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
             #endregion
 
-            #region SupportedIdTokenTypes
-
             if (this.SupportedIdTokenTypes.Any())
-                variableConfigs.Add(
+                AddSupportedIdTokenTypes();
+
+        }
+
+        #endregion
+
+
+        #region (internal) AlsoSupports(IdTokenType)
+
+        /// <summary>
+        /// The station has learned another type of identification tokens.
+        /// </summary>
+        internal void AlsoSupports(IdTokenType IdTokenType)
+        {
+
+            if (SupportedIdTokenTypes.Contains(IdTokenType))
+                return;
+
+            SupportedIdTokenTypes = [.. SupportedIdTokenTypes, IdTokenType];
+
+            AddSupportedIdTokenTypes();
+
+        }
+
+
+        private void AddSupportedIdTokenTypes()
+
+            => AddVariableConfigs([
                     new VariableConfig(
 
                         Name:             "SupportedIdTokenTypes",
@@ -380,12 +405,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1
                         Description:      I18NString.Create("The types of identification tokens the charging station supports.")
 
                     )
-                );
-
-            #endregion
-
-
-        }
+                ]);
 
         #endregion
 

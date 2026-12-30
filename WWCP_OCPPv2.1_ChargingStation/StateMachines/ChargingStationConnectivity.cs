@@ -305,6 +305,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             await station.DERControls.  Update();
             await (station.BatterySwap?.Tell() ?? Task.CompletedTask);
             await station.SmartCharging.BackOnline();
+            await (station.ISO15118?.BackOnline() ?? Task.CompletedTask);
 
             if (station.Simulator.HasBooted || station.Transactions.MessagesInQueue())
                 await station.Transactions.SendAll();

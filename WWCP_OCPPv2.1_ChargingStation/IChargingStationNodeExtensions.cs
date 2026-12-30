@@ -1696,7 +1696,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                      DateTimeOffset             TimeBase,
                                      EVSE_Id                    EVSEId,
                                      ChargingSchedule           ChargingSchedule,
-                                     Byte?                      SelectedScheduleTupleId    = null,
+                                     UInt32?                    SelectedScheduleTupleId    = null,
                                      Boolean?                   PowerToleranceAcceptance   = null,
 
                                      CustomData?                CustomData                 = null,

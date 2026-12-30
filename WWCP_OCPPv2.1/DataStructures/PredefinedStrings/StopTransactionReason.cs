@@ -199,6 +199,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1
         #region Static definitions
 
         /// <summary>
+        /// The CSMS does not allow the way of energy transfer the EV has asked for (K18.FR.22, K19.FR.16).
+        /// </summary>
+        public static StopTransactionReason  ReqEnergyTransferRejected   { get; }
+            = Register("ReqEnergyTransferRejected");
+
+        /// <summary>
         /// CSMS cannot accept the requested energy transfer type or other part of the EV charging needs.
         /// </summary>
         public static StopTransactionReason  ChargingNeedsNotAccepted    { get; }

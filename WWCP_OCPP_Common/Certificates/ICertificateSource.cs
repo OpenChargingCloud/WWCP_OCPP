@@ -196,6 +196,25 @@ namespace cloud.charging.open.protocols.OCPP
         #endregion
 
 
+        #region IsIssuedBy(Issuer)
+
+        /// <summary>
+        /// Whether these are the hashes of a certificate the given one has issued.
+        /// </summary>
+        public Boolean IsIssuedBy(X509Certificate2 Issuer)
+        {
+
+            if (HasherOf(HashAlgorithm) is not Func<Byte[], Byte[]> hash)
+                return false;
+
+            return String.Equals(IssuerNameHash, Convert.ToHexString(hash(Issuer.SubjectName.RawData)),                  StringComparison.OrdinalIgnoreCase) &&
+                   String.Equals(IssuerKeyHash,  Convert.ToHexString(hash(Issuer.PublicKey.EncodedKeyValue.RawData)),  StringComparison.OrdinalIgnoreCase);
+
+        }
+
+        #endregion
+
+
         #region (private static) HasherOf(HashAlgorithm) / SerialOf(Text)
 
         private static Func<Byte[], Byte[]>? HasherOf(String HashAlgorithm)

@@ -189,7 +189,16 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
         #region Data
 
-        protected readonly ConcurrentDictionary<IdToken, IdTokenInfo>  idTokens                = [];
+        /// <summary>
+        /// The additional information of an identification token does not tell it from others (C01.FR.25):
+        /// a vehicle has its EVCCID in there.
+        /// </summary>
+        protected readonly ConcurrentDictionary<IdToken, IdTokenInfo>  idTokens                = new (EqualityComparer<IdToken>.Create(
+                                                                                                     (one, other) => one is not null && other is not null &&
+                                                                                                                     one.Type == other.Type               &&
+                                                                                                                     String.Equals(one.Value, other.Value, StringComparison.OrdinalIgnoreCase),
+                                                                                                     idToken      => HashCode.Combine(idToken.Type, idToken.Value.ToUpperInvariant())
+                                                                                                 ));
 
         private   readonly HashSet<SignaturePolicy>                    signaturePolicies       = [];
 
