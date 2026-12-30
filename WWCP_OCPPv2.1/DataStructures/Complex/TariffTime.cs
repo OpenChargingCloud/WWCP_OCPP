@@ -77,8 +77,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1
             if (!Prices.Any())
                 throw new ArgumentNullException(nameof(Prices), "The given enumeration of prices must not be empty!");
 
-            this.Prices    = Prices.   Distinct();
-            this.TaxRates  = TaxRates?.Distinct() ?? [];
+            // The same price twice is no mistake, and a signature is about all of them.
+            this.Prices    = [.. Prices];
+            this.TaxRates  = [.. TaxRates ?? []];
 
             unchecked
             {
@@ -202,11 +203,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 #region Parse Prices      [mandatory]
 
-                if (!JSON.ParseMandatoryHashSet("prices",
-                                                "time prices",
-                                                TariffTimePrice.TryParse,
-                                                out HashSet<TariffTimePrice> Prices,
-                                                out ErrorResponse))
+                if (!JSON.ParseMandatoryJSON("prices",
+                                             "time prices",
+                                             TariffTimePrice.TryParse,
+                                             out IEnumerable<TariffTimePrice> Prices,
+                                             out ErrorResponse))
                 {
                     return false;
                 }
@@ -215,11 +216,11 @@ namespace cloud.charging.open.protocols.OCPPv2_1
 
                 #region Parse TaxRates    [optional]
 
-                if (JSON.ParseOptionalHashSet("taxRates",
-                                              "tax rates",
-                                              TaxRate.TryParse,
-                                              out HashSet<TaxRate> TaxRates,
-                                              out ErrorResponse))
+                if (JSON.ParseOptionalJSON("taxRates",
+                                           "tax rates",
+                                           TaxRate.TryParse,
+                                           out IEnumerable<TaxRate> TaxRates,
+                                           out ErrorResponse))
                 {
                     if (ErrorResponse is not null)
                         return false;

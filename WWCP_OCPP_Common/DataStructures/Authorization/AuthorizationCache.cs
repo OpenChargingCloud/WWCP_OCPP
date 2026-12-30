@@ -197,8 +197,11 @@ namespace cloud.charging.open.protocols.OCPP
             get
             {
                 lock (itsLock)
+                {
+                    LetExpire();
                     return [.. entries.OrderBy(entry => entry.Value.Added).
                                        Select (entry => (entry.Key, entry.Value.Info, entry.Value.Updated))];
+                }
             }
         }
 

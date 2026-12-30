@@ -168,6 +168,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                    new JProperty("chargingProfiles",  station.SmartCharging.ToJSON()),
                    new JProperty("derControls",       station.DERControls.  ToJSON()),
+                   new JProperty("tariffs",           station.Tariffs?.     ToJSON()),
 
                    new JProperty("reservations",  new JArray(station.Reservations.OrderBy(reservation => reservation.Created).Select(reservation => JSONObject.Create(
 
@@ -311,6 +312,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             station.SmartCharging.Restore(ObjectsOf(json["chargingProfiles"]));
             station.DERControls.  Restore(ObjectsOf(json["derControls"]));
+
+            if (json["tariffs"] is JObject tariffs)
+                station.Tariffs?. Restore(tariffs);
 
             #region What is in service, and the transactions that were under way
 

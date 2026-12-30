@@ -50,6 +50,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
     /// <param name="RemoteStartId">The remote start this transaction goes back to.</param>
     /// <param name="IdToken">The identification token, where it is news to this transaction.</param>
     /// <param name="ReservationId">The reservation that was used, where this is news to this transaction.</param>
+    /// <param name="OperationMode">The operation mode, where this is news to this transaction.</param>
+    /// <param name="CostDetails">What the transaction costs, where this is known from before the process started.</param>
     public sealed record TransactionStep(TransactionEvents       EventType,
                                          TriggerReason           TriggerReason,
                                          UInt32                  SequenceNumber,
@@ -61,6 +63,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                          RemoteStart_Id?         RemoteStartId   = null,
                                          IdToken?                IdToken         = null,
                                          Reservation_Id?         ReservationId   = null,
-                                         OperationMode?          OperationMode   = null);
+                                         OperationMode?          OperationMode   = null,
+                                         CostDetails?            CostDetails     = null);
 
 }

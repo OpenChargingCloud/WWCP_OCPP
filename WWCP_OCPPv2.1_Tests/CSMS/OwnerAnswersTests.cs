@@ -21,6 +21,7 @@ using NUnit.Framework;
 
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
+using cloud.charging.open.protocols.OCPP;
 using cloud.charging.open.protocols.OCPPv2_1.CS;
 using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 using cloud.charging.open.protocols.OCPPv2_1.tests.ChargingStation;
@@ -166,8 +167,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
         /// <summary>
         /// The owner keeps the tariff of EVSE 1, and refuses one for EVSE 7 it
-        /// does not have; it says nothing of EVSE 2, and the node answers as
-        /// it did.
+        /// does not have; it says nothing of EVSE 2, and the node answers for
+        /// itself: it uses no tariffs, and does not accept what it ignores.
         /// </summary>
         [Test]
         public async Task ASetDefaultTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
@@ -215,7 +216,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.Multiple(() => {
                     Assert.That(one.  Status,  Is.EqualTo(TariffSetStatus.Accepted),  "the owner's answer did not reach the CSMS");
-                    Assert.That(two.  Status,  Is.EqualTo(TariffSetStatus.Accepted),  "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(two.  Result.ResultCode,  Is.EqualTo(ResultCode.NotSupported),  "an owner that said nothing was not followed by the node's own answer");
                     Assert.That(seven.Status,  Is.EqualTo(TariffSetStatus.Rejected),  "the owner's refusal did not reach the CSMS");
                     Assert.That(kept,          Is.EqualTo(new[] { (EVSE_Id.Parse(1), tariff.Id) }));
                 });
@@ -235,7 +236,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         /// <summary>
         /// The owner clears the tariff it keeps, and says it keeps none at
         /// EVSE 1; where it says nothing - other tariffs, EVSE 2 - the node
-        /// answers as it did.
+        /// answers for itself: it uses no tariffs.
         /// </summary>
         [Test]
         public async Task ClearAndGetTariffs_AreTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
@@ -283,12 +284,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
                 Assert.Multiple(() => {
                     Assert.That(clearKept.ClearTariffsResults.Select(result => (result.TariffId, result.Status)),
                                 Is.EqualTo(new[] { ((Tariff_Id?) keptTariff, TariffClearStatus.Accepted) }),  "the owner's answer did not reach the CSMS");
-                    Assert.That(clearOther.ClearTariffsResults.Count(),  Is.EqualTo(1),                          "an owner that said nothing was not followed by the node's own answer");
-                    Assert.That(clearOther.ClearTariffsResults.First().TariffId, Is.Not.EqualTo(keptTariff),     "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(clearOther.Result.ResultCode,            Is.EqualTo(ResultCode.NotSupported),    "an owner that said nothing was not followed by the node's own answer");
                     Assert.That(getOne.Status,                           Is.EqualTo(TariffGetStatus.NoTariff),   "the owner's answer did not reach the CSMS");
                     Assert.That(getOne.TariffAssignments,                Is.Empty);
-                    Assert.That(getTwo.Status,                           Is.EqualTo(TariffGetStatus.Accepted),   "an owner that said nothing was not followed by the node's own answer");
-                    Assert.That(getTwo.TariffAssignments,                Is.Not.Empty);
+                    Assert.That(getTwo.Result.ResultCode,                Is.EqualTo(ResultCode.NotSupported),    "an owner that said nothing was not followed by the node's own answer");
                     Assert.That(cleared,                                 Is.EqualTo(new[] { keptTariff }));
                 });
 
@@ -308,7 +307,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
         /// <summary>
         /// The owner runs transaction "T-1" and takes the tariff for it, and
         /// knows no transaction "T-9"; it says nothing of "T-2", and the node
-        /// answers as it did.
+        /// answers for itself: it uses no tariffs.
         /// </summary>
         [Test]
         public async Task AChangeTransactionTariff_IsTheOwnersToAnswer_AndTheNodesWhereItSaysNothing()
@@ -356,7 +355,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.CSMS
 
                 Assert.Multiple(() => {
                     Assert.That(one. Status,  Is.EqualTo(TariffChangeStatus.Accepted),    "the owner's answer did not reach the CSMS");
-                    Assert.That(two. Status,  Is.EqualTo(TariffChangeStatus.Accepted),    "an owner that said nothing was not followed by the node's own answer");
+                    Assert.That(two. Result.ResultCode,  Is.EqualTo(ResultCode.NotSupported),  "an owner that said nothing was not followed by the node's own answer");
                     Assert.That(nine.Status,  Is.EqualTo(TariffChangeStatus.TxNotFound),  "the owner's refusal did not reach the CSMS");
                     Assert.That(taken,        Is.EqualTo(new[] { (Transaction_Id.Parse("T-1"), tariff.Id) }));
                 });

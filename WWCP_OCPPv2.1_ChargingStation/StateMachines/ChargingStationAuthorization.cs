@@ -320,8 +320,19 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 if (response.Result.ResultCode == ResultCode.OK)
                 {
+
                     TheCSMSSaid(IdToken, response.IdTokenInfo);
+
+                    // I08.FR.04
+                    station.Tariffs?.TheCSMSSaid(
+                        IdToken,
+                        response.IdTokenInfo.Status == AuthorizationStatus.Accepted
+                            ? response.Tariff
+                            : null
+                    );
+
                     return response.IdTokenInfo;
+
                 }
 
                 // It was asked, and has no answer. This is not the same as being offline.
@@ -423,6 +434,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 return false;
 
             Cache.Clear();
+            station.Tariffs?.ForgetTheDrivers();
             station.Memory?.Save();
 
             return true;

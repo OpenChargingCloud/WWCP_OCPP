@@ -445,6 +445,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                     station.CancelReservation(reservation.Id);
 
                 station.SmartCharging.BeginsWith(EVSE, RemoteStart?.ChargingProfile);
+                station.Tariffs?.     BeginsWith(EVSE, IdToken, reservation);
 
                 Lock(EVSE);
 
@@ -813,6 +814,93 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
         #endregion
 
+        #region (internal) TellAProblem(Component, Problem, Since, Trigger, TechCode = null, TechInfo = null)
+
+        /// <summary>
+        /// Tell the CSMS that something does not work, or works again, now or once it can be reached.
+        /// </summary>
+        internal Task TellAProblem(Component       Component,
+                                   Boolean         Problem,
+                                   DateTimeOffset  Since,
+                                   EventTriggers   Trigger,
+                                   String?         TechCode   = null,
+                                   String?         TechInfo   = null)
+
+            => station.QueueEventsAsync([
+                   new EventData(
+                       EventId:                Event_Id.Parse((UInt64) Interlocked.Increment(ref nextEventId)),
+                       Timestamp:              Since,
+                       Trigger:                Trigger,
+                       ActualValue:            Problem ? "true" : "false",
+                       EventNotificationType:  EventNotificationType.HardWiredNotification,
+                       Component:              Component,
+                       Variable:               new Variable("Problem"),
+                       TechCode:               TechCode,
+                       TechInfo:               TechInfo
+                   )
+               ]);
+
+        #endregion
+
+        #region (internal) RunningCostsAreDue(EVSEId) / LookAtTheHardware(EVSEId) / ChangeTheTariff(...) / TariffIsNotAccepted(EVSE)
+
+        /// <summary>
+        /// It is time to tell the CSMS what the transaction costs so far (I12.FR.03).
+        /// </summary>
+        internal void RunningCostsAreDue(EVSE_Id EVSEId)
+        {
+            if (evses.TryGetValue(EVSEId, out var at))
+                InTheBackground(at.EVSE, machine => machine.MeterValuesAreDue(TriggerReason.RunningCost));
+        }
+
+        /// <summary>
+        /// Power, current and energy may be others by now (I12.FR.31).
+        /// </summary>
+        internal void LookAtTheHardware(EVSE_Id EVSEId)
+        {
+            if (evses.TryGetValue(EVSEId, out var at))
+                Do(at.EVSE, machine => []);
+        }
+
+        /// <summary>
+        /// A transaction has another tariff from now on (I11.FR.07, I11.FR.08).
+        /// </summary>
+        internal Task ChangeTheTariff(ChargingStationEVSE  EVSE,
+                                      Transaction_Id       TransactionId,
+                                      Tariff               Tariff)
+        {
+
+            Do(EVSE, machine => {
+
+                // It may have ended meanwhile.
+                if (machine.TransactionId != TransactionId)
+                    return [];
+
+                station.Tariffs?.Change(EVSE, machine, Tariff);
+
+                return machine.MeterValuesAreDue(TriggerReason.TariffChanged);
+
+            });
+
+            return Send(EVSE);
+
+        }
+
+        /// <summary>
+        /// The EV driver does not accept the tariff (I07.FR.30, I08.FR.20).
+        /// </summary>
+        internal void TariffIsNotAccepted(ChargingStationEVSE EVSE)
+
+            => Do(EVSE, machine => {
+
+                   station.Tariffs?.IsNotAccepted(EVSE.Id);
+
+                   return machine.TariffIsNotAccepted();
+
+               });
+
+        #endregion
+
         #region (private) SendLockEvent(EVSE, ConnectorId, Problem, Since)
 
         /// <summary>
@@ -824,20 +912,15 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                    Boolean              Problem,
                                    DateTimeOffset       Since)
 
-            => station.QueueEventsAsync([
-                   new EventData(
-                       EventId:                Event_Id.Parse((UInt64) Interlocked.Increment(ref nextEventId)),
-                       Timestamp:              Since,
-                       Trigger:                EventTriggers.Delta,
-                       ActualValue:            Problem ? "true" : "false",
-                       EventNotificationType:  EventNotificationType.HardWiredNotification,
-                       Component:              new Component(
-                                                   Name:  nameof(ConnectorPlugRetentionLock),
-                                                   EVSE:  new EVSE(EVSE.Id, ConnectorId)
-                                               ),
-                       Variable:               new Variable(nameof(ConnectorPlugRetentionLock.Problem))
-                   )
-               ]);
+            => TellAProblem(
+                   new Component(
+                       Name:  nameof(ConnectorPlugRetentionLock),
+                       EVSE:  new EVSE(EVSE.Id, ConnectorId)
+                   ),
+                   Problem,
+                   Since,
+                   EventTriggers.Delta
+               );
 
         #endregion
 
@@ -1113,6 +1196,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
                 station.SmartCharging.Follow(EVSE, at.Machine);
                 station.ISO15118?.    Follow(EVSE, at.Machine);
+                station.Tariffs?.     Follow(EVSE, at.Machine);
+
+                NoteTheCosts(at);
 
                 station.Memory?.Note(EVSE, at.UnderWay);
 
@@ -1200,6 +1286,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             var isOnline  = station.Connectivity.IsOnline;
 
+            var (tariffId, costDetails) = station.Tariffs?.Tell(At.EVSE, At.Machine, Step) ?? (null, null);
+
             var request   = new TransactionEventRequest(
 
                                 Destination:          SourceRouting.CSMS,
@@ -1214,7 +1302,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                           TimeSpentCharging:   Step.TimeSpentCharging,
                                                           StoppedReason:       Step.StoppedReason,
                                                           RemoteStartId:       Step.RemoteStartId,
-                                                          OperationMode:       Step.OperationMode
+                                                          OperationMode:       Step.OperationMode,
+                                                          TariffId:            tariffId
                                                       ),
 
                                 Offline:              !isOnline,
@@ -1226,7 +1315,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                           Id:            At.EVSE.Id,
                                                           ConnectorId:   At.ConnectorId
                                                       ),
-                                MeterValues:          MeterValuesOf(At, Step)
+                                MeterValues:          MeterValuesOf(At, Step),
+                                CostDetails:          costDetails ?? Step.CostDetails
 
                             );
 
@@ -1267,6 +1357,23 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             if (isOnline)
                 whileOnline[message.Id] = true;
+
+        }
+
+
+        /// <summary>
+        /// Whoever ends the process does not say so before: what the transaction costs is noted
+        /// down with the time for which this is true.
+        /// </summary>
+        private void NoteTheCosts(AtAnEVSE At)
+        {
+
+            if (station.Memory is not null && At.UnderWay is JObject underWay && station.Tariffs?.CostsOf(At.EVSE.Id) is CostDetails costs)
+                At.UnderWay = new JObject(underWay) {
+                                  ["timestamp"]          = station.Now.ToString("o"),
+                                  ["timeSpentCharging"]  = At.Machine.TimeSpentCharging.TotalSeconds,
+                                  ["costDetails"]        = costs.ToJSON()
+                              };
 
         }
 
@@ -1339,7 +1446,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                                  ? ChargingStates.EVConnected
                                                  : ChargingStates.Idle,
                          TimeSpentCharging:  TimeSpan.FromSeconds(Transaction["timeSpentCharging"]?.Value<Double>() ?? 0),
-                         StoppedReason:      StopTransactionReason.PowerLoss
+                         StoppedReason:      StopTransactionReason.PowerLoss,
+                         CostDetails:        Transaction["costDetails"] is JObject costs && CostDetails.TryParse(costs, out var costDetails, out _)
+                                                 ? costDetails
+                                                 : null
                      ));
 
             }
@@ -1415,6 +1525,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                          IdToken:              queued.IdToken,
                                          EVSE:                 queued.EVSE,
                                          MeterValues:          queued.MeterValues,
+                                         CostDetails:          queued.CostDetails,
 
                                          CancellationToken:    connected
 
@@ -1469,6 +1580,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             }
 
             At.InFlight      = null;
+
+            // I02.FR.03, I03.FR.04, I06.FR.03
+            if (isTaken)
+                station.Tariffs?.Answered(queued.TransactionInfo.Id, response!);
 
             if (isTaken && queued.IdToken is not null && response!.IdTokenInfo is IdTokenInfo idTokenInfo)
             {

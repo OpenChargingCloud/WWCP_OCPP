@@ -384,7 +384,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         certificateStatus == AuthorizeCertificateStatus.Accepted ||
                         certificateStatus == AuthorizeCertificateStatus.ContractCancelled)
                     {
+
                         station.Authorization.TheCSMSSaid(IdToken, response.IdTokenInfo);
+
+                        // I08.FR.04
+                        station.Tariffs?.TheCSMSSaid(
+                            IdToken,
+                            response.IdTokenInfo.Status == AuthorizationStatus.Accepted
+                                ? response.Tariff
+                                : null
+                        );
+
                     }
 
                     if (response.AllowedEnergyTransfers.Any() && VehicleAt(EVSEId) is ConnectedVehicle vehicle)

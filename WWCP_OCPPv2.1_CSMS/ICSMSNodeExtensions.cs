@@ -3009,6 +3009,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// <param name="RequestTimeout">An optional timeout for this request.</param>
         /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
         /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        /// <param name="EVSEId">The EVSE whose default tariffs shall be cleared, or null for all of them.</param>
         public static Task<CS.ClearTariffsResponse>
 
             ClearTariffs(this ICSMSNode           CSMS,
@@ -3026,7 +3027,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                          TimeSpan?                RequestTimeout        = null,
                          EventTracking_Id?        EventTrackingId       = null,
                          SerializationFormats?    SerializationFormat   = null,
-                         CancellationToken        CancellationToken     = default)
+                         CancellationToken        CancellationToken     = default,
+                         EVSE_Id?                 EVSEId                = null)
 
 
                 => CSMS.OCPP.OUT.ClearTariffs(
@@ -3046,7 +3048,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                            EventTrackingId  ?? EventTracking_Id.New,
                            NetworkPath.From(CSMS.Id),
                            SerializationFormat,
-                           CancellationToken
+                           CancellationToken,
+                           EVSEId: EVSEId
                        )
                    );
 

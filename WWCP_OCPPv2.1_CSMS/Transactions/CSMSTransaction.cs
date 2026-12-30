@@ -37,6 +37,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         private readonly SortedSet<UInt32>  missing  = [];
         private          UInt32             next;
 
+        private          TransactionCosts?  costs;
+        private          Decimal?           meterOfTheCosts;
+
         #endregion
 
         #region Properties
@@ -106,6 +109,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
         /// The energy meter in Wh as it was reported last.
         /// </summary>
         public Decimal?                 MeterReading         { get; private set; }
+
+        /// <summary>
+        /// What it costs including taxes, so far or in the end: as the station says, or else as this
+        /// CSMS has calculated. Null where nobody knows. Zero is for free.
+        /// </summary>
+        public Decimal?                 TotalCost            { get; private set; }
+
+        /// <summary>
+        /// What it costs in detail, as the station said last.
+        /// </summary>
+        public CostDetails?             CostDetails          { get; private set; }
 
         /// <summary>
         /// The sequence numbers of the events that were not received: a transaction is complete
@@ -215,6 +229,55 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                 }
 
                 return true;
+
+            }
+        }
+
+        #endregion
+
+        #region (internal) CalculateCosts(Event, TariffOf, TimeZone)
+
+        /// <summary>
+        /// What the transaction costs, now that this event was added.
+        /// </summary>
+        /// <param name="Event">The event.</param>
+        /// <param name="TariffOf">The tariff, where the station does not calculate the costs itself.</param>
+        /// <param name="TimeZone">The time zone of the station.</param>
+        internal Decimal? CalculateCosts(TransactionEventRequest           Event,
+                                         Func<CSMSTransaction, Tariff?>?  TariffOf,
+                                         TimeZoneInfo?                     TimeZone)
+        {
+            lock (missing)
+            {
+
+                // I12: the station knows best, unless it says that it does not.
+                if (Event.CostDetails is not null && Event.SequenceNumber + 1 == next)
+                    CostDetails  = Event.CostDetails;
+
+                if (CostDetails is not null && CostDetails.FailureToCalculate != true)
+                    return TotalCost = CostDetails.TotalCost.Total.IncludingTaxes ?? CostDetails.TotalCost.Total.ExcludingTaxes;
+
+                // Nobody can say what a transaction costs whose beginning is not known.
+                if (costs is null && StartedAt.HasValue && IsOngoing && TariffOf?.Invoke(this) is Tariff tariff)
+                    costs        = new TransactionCosts(tariff, Event.Timestamp, 0, TimeZone);
+
+                if (costs is null)
+                    return null;
+
+                // The first meter reading may be late.
+                meterOfTheCosts ??= MeterReading;
+
+                costs.Continue(
+                    EndedAt ?? Event.Timestamp,
+                    MeterReading - meterOfTheCosts ?? 0,
+                    ChargingState == ChargingStates.Charging
+                );
+
+                var details      = costs.Report(IsTheEnd: !IsOngoing);
+
+                return TotalCost = details?.FailureToCalculate == true
+                                       ? null
+                                       : details?.TotalCost.Total.IncludingTaxes ?? details?.TotalCost.Total.ExcludingTaxes;
 
             }
         }

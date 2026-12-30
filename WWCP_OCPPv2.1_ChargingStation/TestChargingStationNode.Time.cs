@@ -106,6 +106,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                         Transactions. ClockWasSet(by);
                         SmartCharging.ClockWasSet(by);
                         DERControls.  ClockWasSet(by);
+                        Tariffs?.     ClockWasSet(by);
                     }
 
                     MonitorsHaveAnotherTime(by, isCorrection);

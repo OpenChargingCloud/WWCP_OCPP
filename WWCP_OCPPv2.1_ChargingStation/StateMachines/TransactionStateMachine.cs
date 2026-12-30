@@ -95,6 +95,12 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         public ChargingStates       ChargingState    { get; private set; } = ChargingStates.Idle;
 
         /// <summary>
+        /// For how long energy was transferred so far.
+        /// </summary>
+        public TimeSpan             TimeSpentCharging
+            => timeSpentCharging + (now() - chargingSince ?? TimeSpan.Zero);
+
+        /// <summary>
         /// The transaction under way, if any.
         /// </summary>
         public Transaction_Id?      TransactionId    { get; private set; }
@@ -312,6 +318,34 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             energyLimit = MeterReading + (settings.MaxEnergyOnInvalidId?.Value ?? 0);
 
             return MeterChanged(MeterReading);
+
+        }
+
+        #endregion
+
+        #region TariffIsNotAccepted()
+
+        /// <summary>
+        /// The EV driver does not accept the tariff: nobody is authorized any more, and a stop
+        /// point may end the transaction (I07.FR.30, I07.FR.31, I08.FR.20, I08.FR.21).
+        /// </summary>
+        public IEnumerable<TransactionStep> TariffIsNotAccepted()
+        {
+
+            if (Authorization != AuthorizationStates.Authorized)
+                return [];
+
+            var isUnderWay = TransactionId.HasValue;
+
+            EndAuthorization(StopTransactionReason.DeAuthorized, IsRequested: isUnderWay);
+
+            return isUnderWay
+                       ? Report(
+                             TriggerReason.TariffNotAccepted,
+                             IsAnEnd:  true,
+                             AtOnce:   true
+                         )
+                       : [];
 
         }
 

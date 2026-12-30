@@ -1277,124 +1277,6 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
 
             #endregion
 
-            #region Tariffs
-
-            #region OnChangeTransactionTariff
-
-            OCPP.IN.OnChangeTransactionTariff +=
-                async (timestamp, sender, connection, request, ct) => {
-
-                // The owner's to answer, where it has an answer: it runs the
-                // transaction, and charges it.
-                if (OnChangeTransactionTariffByOwner is Func<CSMS.ChangeTransactionTariffRequest, CancellationToken, Task<CS.ChangeTransactionTariffResponse?>> owner &&
-                    await owner(request, ct) is CS.ChangeTransactionTariffResponse answered)
-                    return answered;
-
-                DebugX.Log($"Charging station '{Id}': Incoming ChangeTransactionTariff '{request.Tariff}' for transaction '{request.TransactionId}'!");
-
-                return new ChangeTransactionTariffResponse(
-                               Request:      request,
-                               Status:       //transactions.ContainsKey(request.TransactionId)
-                                             //    ? TariffStatus.Accepted
-                                             //    : TariffStatus.Rejected,
-                                             TariffChangeStatus.Accepted,
-                               StatusInfo:   null,
-                               CustomData:   null
-                           );
-
-            };
-
-            #endregion
-
-            #region OnClearTariffs
-
-            OCPP.IN.OnClearTariffs +=
-                async (timestamp, sender, connection, request, ct) => {
-
-                // The owner's to answer, where it has an answer: it keeps the
-                // tariffs, and shows what they cost.
-                if (OnClearTariffsByOwner is Func<CSMS.ClearTariffsRequest, CancellationToken, Task<CS.ClearTariffsResponse?>> owner &&
-                    await owner(request, ct) is CS.ClearTariffsResponse answered)
-                    return answered;
-
-                DebugX.Log($"Charging station '{Id}': Incoming ClearTariffs '{request}'!");
-
-                return new ClearTariffsResponse(
-                           Request:               request,
-                           ClearTariffsResults:   [
-                                                      new ClearTariffsResult(
-                                                          TariffId:    Tariff_Id.New(),
-                                                          Status:      TariffClearStatus.Accepted,
-                                                          StatusInfo:  null
-                                                      )
-                                                  ],
-                           CustomData:            null
-                           );
-
-            };
-
-            #endregion
-
-            #region OnGetTariffs
-
-            OCPP.IN.OnGetTariffs +=
-                async (timestamp, sender, connection, request, ct) => {
-
-                // The owner's to answer, where it has an answer: it knows the
-                // tariffs it keeps.
-                if (OnGetTariffsByOwner is Func<CSMS.GetTariffsRequest, CancellationToken, Task<CS.GetTariffsResponse?>> owner &&
-                    await owner(request, ct) is CS.GetTariffsResponse answered)
-                    return answered;
-
-                DebugX.Log($"Charging station '{Id}': Incoming GetTariffs '{request}'!");
-
-                return new GetTariffsResponse(
-                           Request:             request,
-                           Status:              TariffGetStatus.Accepted,
-                           TariffAssignments:   [
-                                                    new TariffAssignment(
-                                                        TariffId:    Tariff_Id.New(),
-                                                        TariffKind:  TariffKind.DefaultTariff,
-                                                        EVSEIds:     [ EVSE_Id.Parse(1), EVSE_Id.Parse(2)],
-                                                        IdTokens:    [ IdToken.NewRandomRFID4().Value, IdToken.NewRandomRFID7().Value ]
-                                                    )
-                                                ],
-                           StatusInfo:          null,
-                           CustomData:          null
-                           );
-
-            };
-
-            #endregion
-
-            #region OnSetDefaultTariff
-
-            OCPP.IN.OnSetDefaultTariff +=
-                async (timestamp, sender, connection, request, ct) => {
-
-                // The owner's to answer, where it has an answer: it keeps the
-                // tariffs, and shows what they cost.
-                if (OnSetDefaultTariffByOwner is Func<CSMS.SetDefaultTariffRequest, CancellationToken, Task<CS.SetDefaultTariffResponse?>> owner &&
-                    await owner(request, ct) is CS.SetDefaultTariffResponse answered)
-                    return answered;
-
-                DebugX.Log($"Charging station '{Id}': Incoming DefaultTariff '{request.Tariff}' for {(request.EVSEId.Value == 0 ? "all EVSEs" : $"for EVSE '{request.EVSEId}'")}!");
-
-                return new SetDefaultTariffResponse(
-                           Request:      request,
-                           Status:       request.EVSEId.Value <= 2
-                                             ? TariffSetStatus.Accepted
-                                             : TariffSetStatus.Rejected,
-                           StatusInfo:   null,
-                           CustomData:   null
-                       );
-
-            };
-
-            #endregion
-
-            #endregion
-
             #region Transactions
 
             #region OnCancelReservation
@@ -2712,6 +2594,9 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                            request.TotalCost,
                                            (transactionId, totalCost) => request.TotalCost);
 
+                    // I02.FR.03
+                    Tariffs?.CentralCost(request.TransactionId, request.TotalCost);
+
                     response = new CostUpdatedResponse(
                                    request
                                );
@@ -2865,6 +2750,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             WireEventStreams();
             WireDERControls();
             WireBatterySwap();
+            WireTariffs();
 
             #region OnSetMonitoringBase
 

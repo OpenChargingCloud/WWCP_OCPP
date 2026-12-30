@@ -98,6 +98,14 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         Task<Boolean> EVReadyToCharge(EVSE_Id EVSEId);
 
         /// <summary>
+        /// The EV driver who is authorized at an EVSE does not accept the tariff that is shown
+        /// (I07.FR.30, I07.FR.31, I08.FR.20, I08.FR.21). Whoever goes on, accepts it.
+        /// </summary>
+        /// <param name="EVSEId">The EVSE.</param>
+        /// <returns>False, where nobody is authorized.</returns>
+        Task<Boolean> RejectTariff(EVSE_Id EVSEId);
+
+        /// <summary>
         /// The EV takes no energy for now.
         /// </summary>
         Task<Boolean> SuspendEV(EVSE_Id EVSEId);

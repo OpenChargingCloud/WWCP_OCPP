@@ -539,11 +539,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                            : Authorize(timestamp, sender, connection, request, cancellationToken);
 
                 async Task<AuthorizeResponse> AuthorizeWithItsCertificates()
-                    => await WithItsCertificates(
-                                 request,
-                                 await Authorize(timestamp, sender, connection, request, cancellationToken),
-                                 cancellationToken
-                             );
+                    => WithTheTariffOfTheDriver(
+                           await WithItsCertificates(
+                                     request,
+                                     await Authorize(timestamp, sender, connection, request, cancellationToken),
+                                     cancellationToken
+                                 )
+                       );
 
             };
 
@@ -838,7 +840,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
 
                 var transaction  = Transactions.Add(request);
                 var limits       = TransactionEventLimits?.   Invoke(request);
-                var totalCost    = TransactionEventTotalCost?.Invoke(request, transaction);
+                var totalCost    = CostsOf(request, transaction);
+                var messages     = TransactionEventPersonalMessages?.Invoke(request, transaction)?.ToArray() ?? [];
 
                 // The CSMS verifies the card of a transaction (E01.FR.11, E02.FR.04)
                 // and says what it thinks of it. A transaction it asked for itself
@@ -877,9 +880,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CSMS
                            TotalCost:                totalCost,
                            ChargingPriority:         null,
                            IdTokenInfo:              idTokenInfo,
-                           UpdatedPersonalMessage:   null,
+                           UpdatedPersonalMessage:   messages.FirstOrDefault(),
                            TransactionLimits:        limits,
-                           CustomData:               null
+                           CustomData:               null,
+                           UpdatedPersonalMessageExtra:  messages.Skip(1)
                        );
 
             };

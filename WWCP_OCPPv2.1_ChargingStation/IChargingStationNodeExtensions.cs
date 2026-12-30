@@ -1260,6 +1260,7 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
         /// <param name="RequestTimeout">An optional timeout for this request.</param>
         /// <param name="EventTrackingId">An optional event tracking identification for correlating this request with other events.</param>
         /// <param name="CancellationToken">An optional token to cancel this request.</param>
+        /// <param name="CostDetails">What the transaction costs so far, or in the end.</param>
         public static Task<CSMS.TransactionEventResponse>
 
             SendTransactionEvent(this IChargingStationNode  ChargingStation,
@@ -1292,7 +1293,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                                  TimeSpan?                  RequestTimeout          = null,
                                  EventTracking_Id?          EventTrackingId         = null,
                                  SerializationFormats?      SerializationFormat     = null,
-                                 CancellationToken          CancellationToken       = default)
+                                 CancellationToken          CancellationToken       = default,
+                                 CostDetails?               CostDetails             = null)
 
 
                 => ChargingStation.OCPP.OUT.TransactionEvent(
@@ -1327,7 +1329,8 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                            EventTrackingId  ?? EventTracking_Id.New,
                            NetworkPath.Empty,
                            SerializationFormat,
-                           CancellationToken
+                           CancellationToken,
+                           CostDetails: CostDetails
 
                        )
                    );

@@ -408,16 +408,41 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
             if (!IsValidAt(IdTokenInfo, EVSE.Id))
                 return AuthorizationStatus.NotAtThisLocation;
 
+            // I08.FR.31
+            if (station.Tariffs?.MayCharge(IdToken) == false)
+                return null;
+
             // Whom an EVSE is reserved for is no question of the CSMS alone (H03).
             if (station.ReservationOf(EVSE.Id) is not Reservation reservation ||
                 reservation.Admits(IdToken)                                   ||
                (groupIdToken is not null && reservation.Admits(groupIdToken)))
             {
+
+                station.Tariffs?.Greets(EVSE, IdTokenInfo);
+
                 await TellWhatChanged(EVSE, () => station.Transactions.Authorize(EVSE, IdToken, groupIdToken));
                 await station.Transactions.Send(EVSE);
             }
 
             return IdTokenInfo.Status;
+
+        }
+
+        #endregion
+
+        #region RejectTariff(EVSEId)
+
+        /// <inheritdoc/>
+        public async Task<Boolean> RejectTariff(EVSE_Id EVSEId)
+        {
+
+            if (!station.TryGetEVSE(EVSEId, out var evse) || evse.AuthorizedIdToken is null)
+                return false;
+
+            await TellWhatChanged(evse, () => station.Transactions.TariffIsNotAccepted(evse));
+            await station.Transactions.Send(evse);
+
+            return true;
 
         }
 
@@ -463,10 +488,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.CS
                 station.Authorization.IsMasterPass(groupIdToken)             ||
                 station.Authorization.IsMasterPass(idTokenInfo.GroupIdToken) ||
                !IsValidAt(idTokenInfo, EVSE.Id)                              ||
+                station.Tariffs?.MayCharge(Request.IdToken) == false         ||
                !station.Availability.MayBeUsed(EVSE))
             {
                 return;
             }
+
+            station.Tariffs?.Greets(EVSE, idTokenInfo);
 
             await TellWhatChanged(EVSE, () => station.Transactions.Authorize(EVSE, Request.IdToken, groupIdToken, Request));
             await station.Transactions.Send(EVSE);
