@@ -845,7 +845,6 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 if (Pending.Replaces is not null)
                     ShowNameServersInstead(Pending.Replaces, Shows, ChangeOrigin.Renewal);
 
-                var switchedAt  = TimeProvider.GetUtcNow();
                 var switched    = new List<String>();
 
                 // Not one somebody changed meanwhile: that hand knew better. Looked at
@@ -874,11 +873,20 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                                 (Pending.Replaces is not null ? $" instead of {Pending.Replaces}" : "") +
                                                  " from the next connect on");
 
-                // Made since the switch: the new certificate was shown, and let in.
+                // How the connections are written down with the new certificate.
+                var switchedTo  = switched.ToDictionary(id => id, Connections.ConnectionRevisionOf, StringComparer.Ordinal);
+
+                // Made as it is written down since the switch, and up: the new
+                // certificate was shown, and let in. That it is connected since the
+                // switch does not say so: a client whose connection dropped may come
+                // back by itself as it was made before, with the certificate before,
+                // until the node gets to making it anew.
                 Boolean GotThrough(String Id)
                     => ConnectionStates.TryGetValue(Id, out var state)   &&
-                       state.Status == ConnectionStatus.Connected       &&
-                       state.Since  >= switchedAt;
+                       state.Status  == ConnectionStatus.Connected      &&
+                       Connections.CopyOf(Id) is ConnectionEntry entry  &&
+                       LiveOf(entry)          is LiveEndpoint    live   &&
+                       live.Revision >= switchedTo[Id];
 
                 // Tried with the new certificate, and not through yet.
                 Boolean Tried(String Id)
