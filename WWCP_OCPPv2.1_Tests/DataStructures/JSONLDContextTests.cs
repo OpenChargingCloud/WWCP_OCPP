@@ -48,10 +48,10 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
             => typeof(HeartbeatRequest).Assembly.GetTypes().
                    Where  (type => !type.ContainsGenericParameters).
-                   Select (type => (type, context: type.GetField("DefaultJSONLDContext", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))).
-                   Where  (one  => one.context?.FieldType == typeof(JSONLDContext)).
-                   Select (one  => (one.type, one.context!.GetValue(null)!.ToString()!)).
-                   OrderBy(one  => one.type.FullName);
+                   SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).
+                                           Where (one => one.FieldType == typeof(JSONLDContext)).
+                                           Select(one => (type, one.GetValue(null)!.ToString()!))).
+                   OrderBy(one => one.type.FullName);
 
         #endregion
 
@@ -90,9 +90,13 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
             // A MessageTransfer carries whatever somebody wants to send, and its context is just "message".
             Assert.That(messages.Where (one => one.Type != typeof(MessageTransferMessage)).
-                                 Where (one => !one.Context[(one.Context.LastIndexOf('/') + 1)..].Equals(one.Type.Name, StringComparison.OrdinalIgnoreCase)).
+                                 Where (one => !IsNameOf(one.Context[(one.Context.LastIndexOf('/') + 1)..], one.Type)).
                                  Select(one => $"{one.Type.Name}: {one.Context}"),
                         Is.Empty);
+
+            // "NTSKERequest" is "ntsKERequest", so only the first letter has to be a small one.
+            static Boolean IsNameOf(String Name, Type Type)
+                => Name.Equals(Type.Name, StringComparison.OrdinalIgnoreCase) && Char.IsLower(Name[0]);
 
         }
 
