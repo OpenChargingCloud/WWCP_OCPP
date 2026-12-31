@@ -56,6 +56,16 @@ namespace cloud.charging.open.protocols.OCPP.Node.Connections
     /// another service as well loses "ocpp" and its marks, and stays for that.
     /// </para>
     /// <para>
+    /// A root is not deleted where a back end this station connects to was last
+    /// believed through it and no other root would vouch for it: the connection
+    /// is let go of once its root is gone, the next handshake would be refused,
+    /// and nobody could install a root over OCPP again. The back end that asks
+    /// is not the only one that may be cut off so. OCPP leaves it to the station
+    /// to refuse that (M04.FR.03). To replace a root: install the new one, have
+    /// the server show a certificate of it, and delete the old one after the
+    /// station connected again.
+    /// </para>
+    /// <para>
     /// Without this source a station whose CSMS has a CA of the operator's own
     /// kept what InstallCertificate sent in memory, where no handshake asks,
     /// and lost it at its next start.
@@ -76,6 +86,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.Connections
         /// The OCPP 1.6 name of the type.
         /// </summary>
         public const String CertificateType1_6  = "CentralSystemRootCertificate";
+
+        /// <summary>
+        /// The reason a root is kept: a back end would no longer be believed
+        /// without it. A reason code of our own, none of those OCPP names.
+        /// </summary>
+        public const String CSMSUntrusted       = "CSMSUntrusted";
 
         private const String usage       = ConnectionEntry.PinsService;
         private const String markPrefix  = usage + "ca-";
@@ -213,12 +229,31 @@ namespace cloud.charging.open.protocols.OCPP.Node.Connections
             if (Named(Hashes) is not CertificateEntry entry)
                 return null;
 
-            return entry.Usages is null
-                       ? CertificateAnswer.Failed("ForEveryUse",
-                                                  $"The root '{entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the back ends alone.")
+            if (entry.Usages is null)
+                return CertificateAnswer.Failed("ForEveryUse",
+                                                $"The root '{entry.Label}' vouches for every service, and is deleted on the certificate page rather than for the back ends alone.");
+
+            // M04.FR.03: a station may refuse to delete its last one.
+            var lost = Node.ConnectionsLostWithout(usage, entry, HeldToStays: OthersOf(entry).Length > 0).
+                            Select  (connection => connection.URL.Host.ToString()).
+                            Distinct(StringComparer.OrdinalIgnoreCase).
+                            ToArray ();
+
+            return lost.Length > 0
+                       ? CertificateAnswer.Failed(CSMSUntrusted,
+                                                  $"Without the root '{entry.Label}', '{String.Join("', '", lost)}' would no longer be believed: no other root vouches for {(lost.Length == 1 ? "it" : "them")}.")
                        : CertificateAnswer.Accepted;
 
         }
+
+        /// <summary>
+        /// What the root is kept for beside the back ends.
+        /// </summary>
+        private static String[] OthersOf(CertificateEntry Entry)
+
+            => Entry.Usages?.Select(one => one.ToString()).
+                             Where (one => one != usage && !one.StartsWith(markPrefix, StringComparison.Ordinal)).
+                             ToArray() ?? [];
 
         #endregion
 
@@ -233,13 +268,13 @@ namespace cloud.charging.open.protocols.OCPP.Node.Connections
             if (Named(Hashes) is not CertificateEntry entry)
                 return Task.FromResult(CertificateAnswer.NotFound);
 
-            if (entry.Usages is null)
-                return Task.FromResult(CheckDeletion(Hashes)!);
+            // Asked again: a deletion is checked before it is made, by
+            // whoever asks for it.
+            if (CheckDeletion(Hashes) is { Status: not CertificateAnswerStatus.Accepted } refused)
+                return Task.FromResult(refused);
 
             var store   = Node.Certificates;
-            var others  = entry.Usages.Select(one => one.ToString()).
-                                       Where (one => one != usage && !one.StartsWith(markPrefix, StringComparison.Ordinal)).
-                                       ToArray();
+            var others  = OthersOf(entry);
 
             String?  error;
             Boolean  notSaved;
