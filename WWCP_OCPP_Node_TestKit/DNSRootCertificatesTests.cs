@@ -358,6 +358,57 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
         #endregion
 
+        #region ARootIsKeptWhileNoNameServerAnswers(LegalTimeOnly)
+
+        /// <summary>
+        /// Where no name server answers for the name of the CSMS now - or for
+        /// the only one of the legal time -, and it would not resolve without
+        /// the root, the root may be what it resolves by, and is kept. Once
+        /// that is answered with no such name, it goes.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ARootIsKeptWhileNoNameServerAnswers(Boolean LegalTimeOnly)
+        {
+
+            // A name server over TLS, so that a root matters; it is never asked.
+            Assert.That(station!.Node.TryUpdateDNSConfiguration(JObject.Parse("""
+                            { "servers": [ { "address": "127.0.0.1", "port": 853, "transport": "TLS" } ], "maxRetries": 0 }
+                            """), out var error),
+                        Is.True, error);
+
+            Import(root, [ "dns" ]);
+
+            var answers   = false;
+            var sources   = new OCPPC.CertificateSources();
+
+            sources.Add(new DNSRootCertificates(station.Node,
+                                                () => LegalTimeOnly ? [] : [ "csms.example.test" ],
+                                                () => LegalTimeOnly ? [ "nts.example.test" ] : [],
+                                                (names, without, _, _) => Task.FromResult(new protocols.WWCP.Node.DNSPreflight(
+                                                                                              names.ToDictionary(name => name, _ => false),
+                                                                                              [],
+                                                                                              Unanswered:  without is null && !answers ? [ .. names ] : []))));
+
+            var kept      = await sources.DeleteAsync(OCPPC.CertificateHashes.Of(root), "CSMS");
+            var still     = TLSRoot(root);
+
+            answers       = true;
+
+            var gone      = await sources.DeleteAsync(OCPPC.CertificateHashes.Of(root), "CSMS");
+
+            Assert.Multiple(() => {
+                Assert.That(kept.Status,        Is.EqualTo(OCPPC.CertificateAnswerStatus.Failed));
+                Assert.That(kept.ReasonCode,    Is.EqualTo(LegalTimeOnly ? DNSDeviceModel.NTSKEUnreachable : "CSMSUnreachable"));
+                Assert.That(still,              Is.Not.Null);
+                Assert.That(gone.Status,        Is.EqualTo(OCPPC.CertificateAnswerStatus.Accepted));
+                Assert.That(TLSRoot(root),      Is.Null);
+            });
+
+        }
+
+        #endregion
+
         #region ARootTheLegalTimeCanDoWithoutGoesAndTheAnswerSaysWhatItCosts()
 
         /// <summary>

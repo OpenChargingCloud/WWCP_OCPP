@@ -639,6 +639,12 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
 
             public Boolean              ResolvesThen     { get; set; } = true;
 
+            /// <summary>
+            /// Whether no name server answers for the names as things are,
+            /// whatever ResolvesNow says.
+            /// </summary>
+            public Boolean              UnansweredNow    { get; set; }
+
             public String[]             Names            { get; set; } = [ "csms.example.test" ];
 
             /// <summary>
@@ -704,7 +710,7 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                        return new DNSPreflight(
                                        Names.ToDictionary(name => name,
                                                           name => Change.Count == 0
-                                                                      ? ResolvesNow
+                                                                      ? ResolvesNow && !UnansweredNow
                                                                       : ResolvesThen && !switchedOff && !LostThen.Contains(name)),
                                        Change.Count == 0 || ResolvesThen && LostThen.Count == 0
                                            ? []
@@ -722,7 +728,10 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
                                                    Previously:              null,
                                                    FirstSeen:               false,
                                                    Steps:                   []
-                                               ) ]
+                                               ) ],
+                                       Unanswered:  Change.Count == 0 && UnansweredNow
+                                                        ? [ .. Names ]
+                                                        : []
                                    );
 
                    });
@@ -781,6 +790,89 @@ namespace cloud.charging.open.protocols.OCPP.Node.TestKit
             Assert.Multiple(() => {
                 Assert.That(results.Single().AttributeStatus,                          Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
                 Assert.That(node.Changes.Single()["servers"]?[1]?["address"]?.Value<String>(), Is.EqualTo("198.51.100.53"));
+            });
+
+        }
+
+        #endregion
+
+        #region ANameThatGetsNoAnswerNowIsNotGivenUp()
+
+        /// <summary>
+        /// A name no name server answers for now may well resolve: a change it
+        /// would not resolve with is refused, or a name server busy for a
+        /// moment would let a change pass that cuts the CSMS off.
+        /// </summary>
+        [Test]
+        public async Task ANameThatGetsNoAnswerNowIsNotGivenUp()
+        {
+
+            var node    = new ANodeOfWords { UnansweredNow = true, ResolvesThen = false };
+
+            var results = await SetIn(node.Source(), null, ("dns-1", "Address", "203.0.113.53"));
+
+            Assert.Multiple(() => {
+                Assert.That(results.Single().AttributeStatus,                          Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(results.Single().AttributeStatusInfo?.ReasonCode,          Is.EqualTo("CSMSUnreachable"));
+                Assert.That(results.Single().AttributeStatusInfo?.AdditionalInfo,      Does.Contain("'csms.example.test' would not resolve").
+                                                                                       And.Contains("no name server answers for '"));
+                Assert.That(node.Changes,                                              Is.Empty);
+            });
+
+        }
+
+        #endregion
+
+        #region ANameServerThatAnswersNobodyIsReplaced()
+
+        /// <summary>
+        /// Where no name server answers for the name of the CSMS now, a change
+        /// it resolves with is made: that is the repair.
+        /// </summary>
+        [Test]
+        public async Task ANameServerThatAnswersNobodyIsReplaced()
+        {
+
+            var node    = new ANodeOfWords { UnansweredNow = true };
+
+            var results = await SetIn(node.Source(), null, ("dns-1", "Address", "203.0.113.53"));
+
+            Assert.Multiple(() => {
+                Assert.That(results.Single().AttributeStatus,                          Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(node.Changes,                                              Has.Count.EqualTo(1));
+            });
+
+        }
+
+        #endregion
+
+        #region AnNTSKEServerOfTheLegalTimeThatGetsNoAnswerNowIsNotGivenUp()
+
+        /// <summary>
+        /// The same for the legal time: where no name server answers for its
+        /// NTS-KE servers now, a change none of them would resolve with is
+        /// refused, and one that keeps some of them is made - without a word
+        /// about the others, of which nothing is known.
+        /// </summary>
+        [Test]
+        public async Task AnNTSKEServerOfTheLegalTimeThatGetsNoAnswerNowIsNotGivenUp()
+        {
+
+            var none    = new ANodeOfWords { Names = [], LegalNames = [ "nts1.example.test", "nts2.example.test" ], UnansweredNow = true, ResolvesThen = false };
+            var some    = new ANodeOfWords { Names = [], LegalNames = [ "nts1.example.test", "nts2.example.test" ], UnansweredNow = true };
+
+            some.LostThen.Add("nts1.example.test");
+
+            var refused = await SetIn(none.Source(), null, ("dns-1", "Address", "203.0.113.53"));
+            var made    = await SetIn(some.Source(), null, ("dns-1", "Address", "203.0.113.53"));
+
+            Assert.Multiple(() => {
+                Assert.That(refused.Single().AttributeStatus,                          Is.EqualTo(OCPP21.SetVariableStatus.Rejected));
+                Assert.That(refused.Single().AttributeStatusInfo?.ReasonCode,          Is.EqualTo(DNSDeviceModel.NTSKEUnreachable));
+                Assert.That(none.Changes,                                              Is.Empty);
+                Assert.That(made.   Single().AttributeStatus,                          Is.EqualTo(OCPP21.SetVariableStatus.Accepted));
+                Assert.That(made.   Single().AttributeStatusInfo,                      Is.Null);
+                Assert.That(some.Changes,                                              Has.Count.EqualTo(1));
             });
 
         }

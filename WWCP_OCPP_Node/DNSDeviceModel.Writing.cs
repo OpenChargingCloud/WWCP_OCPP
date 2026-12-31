@@ -114,7 +114,11 @@ namespace cloud.charging.open.protocols.OCPP.Node
     /// Before a change is put into effect, the names of the CSMS connections
     /// are resolved with it (SecureDNS §3.1.3): a name that resolves now and
     /// would not resolve then makes it CSMSUnreachable. A CSMS must not cut
-    /// itself off, and nothing would show it before the next connection.
+    /// itself off, and nothing would show it before the next connection. A
+    /// name that does not resolve now blocks nothing, so that a broken
+    /// configuration can be repaired - but one no name server answered for now
+    /// may well resolve, and is held on to as one that does: the change is
+    /// refused, unless the name resolves with it.
     /// SecureDNS-DeviceModel-Concept.md B.6 and B.9 say all of this at length.
     /// </para>
     /// <para>
@@ -1016,27 +1020,28 @@ namespace cloud.charging.open.protocols.OCPP.Node
                                 ? String.Join(", ", then.Result.Judgements.Select(judgement => $"{judgement.Server} {judgement.Outcome}"))
                                 : "no name server answered";
 
-                var lost  = names.Where(name => now.Result.Resolves(name) && !then.Result.Resolves(name)).ToArray();
+                var lost  = names.Where(name => now.Result.MayResolve(name) && !then.Result.Resolves(name)).ToArray();
 
                 if (lost.Length > 0)
                 {
                     Refuse(Change, Change, Results, false, "CSMSUnreachable",
-                           $"'{String.Join("', '", lost)}' would not resolve: {asked}!");
+                           $"'{String.Join("', '", lost)}' would not resolve: {asked}!{UnansweredNow(now.Result, lost)}");
                     return;
                 }
 
                 // The legal time is lost only where none of its servers would
-                // resolve while one does now: a server that does not resolve
-                // now blocks nothing, so that a broken configuration can be
-                // repaired, and one that would resolve with the change keeps it.
-                var legalNow   = legal.Where(name =>  now. Result.Resolves(name)).ToArray();
-                var legalThen  = legal.Where(name =>  then.Result.Resolves(name)).ToArray();
-                var legalLost  = legalNow.Where(name => !then.Result.Resolves(name)).ToArray();
+                // resolve while one does now, or may: a server that does not
+                // resolve now blocks nothing, so that a broken configuration
+                // can be repaired, and one that would resolve with the change
+                // keeps it. Said to be lost is only what does resolve now.
+                var legalNow   = legal.Where(name =>  now. Result.MayResolve(name)).ToArray();
+                var legalThen  = legal.Where(name =>  then.Result.Resolves  (name)).ToArray();
+                var legalLost  = legal.Where(name =>  now. Result.Resolves  (name) && !then.Result.Resolves(name)).ToArray();
 
                 if (legalNow.Length > 0 && legalThen.Length == 0)
                 {
                     Refuse(Change, Change, Results, false, NTSKEUnreachable,
-                           $"'{String.Join("', '", legalNow)}' would not resolve, and the legal time would have no NTS-KE server left: {asked}!");
+                           $"'{String.Join("', '", legalNow)}' would not resolve, and the legal time would have no NTS-KE server left: {asked}!{UnansweredNow(now.Result, legalNow)}");
                     return;
                 }
 
@@ -1114,6 +1119,30 @@ namespace cloud.charging.open.protocols.OCPP.Node
                 Results[item.Index] = warning is null
                                           ? Result(item.Entry, SetVariableStatus.Accepted)
                                           : Result(item.Entry, SetVariableStatus.Accepted, NTSKEUnreachable, warning);
+
+        }
+
+        #endregion
+
+        #region (internal static) UnansweredNow(Now, Names)
+
+        /// <summary>
+        /// What a refusal adds where no name server answers for some of the
+        /// names now: it holds on to them although nobody saw them resolve,
+        /// and asked again, the answer may be another. Empty where all of them
+        /// do resolve.
+        /// </summary>
+        /// <param name="Now">What the names resolve to as things are.</param>
+        /// <param name="Names">The names the refusal is about.</param>
+        internal static String UnansweredNow(DNSPreflight         Now,
+                                             IEnumerable<String>  Names)
+        {
+
+            var unanswered = Names.Where(Now.GotNoAnswer).ToArray();
+
+            return unanswered.Length > 0
+                       ? $" As things are, no name server answers for '{String.Join("', '", unanswered)}'."
+                       : "";
 
         }
 

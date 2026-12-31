@@ -206,8 +206,9 @@ namespace cloud.charging.open.protocols.OCPP.Node
         /// The names of the CSMS are resolved twice, with the store as it is
         /// and without the root, and a name that resolves now and would not
         /// then keeps the root. Where they do not resolve now either, the root
-        /// is not what stops them. Name servers asked without TLS owe nothing
-        /// to a root, so there is nothing to ask where all of them are. The
+        /// is not what stops them - but where no name server answers for them
+        /// now, it may be, and is kept. Name servers asked without TLS owe
+        /// nothing to a root, so there is nothing to ask where all of them are. The
         /// NTS-KE servers of the legal time keep it only where none of them
         /// would resolve without it while one does now; where some would not
         /// and others would, it goes, and the answer says so. Asked while the
@@ -245,19 +246,19 @@ namespace cloud.charging.open.protocols.OCPP.Node
                               ? String.Join(", ", then.Result.Judgements.Select(judgement => $"{judgement.Server} {judgement.Outcome}"))
                               : "no name server answered";
 
-            var lost  = names.Where(name => now.Result.Resolves(name) && !then.Result.Resolves(name)).ToArray();
+            var lost  = names.Where(name => now.Result.MayResolve(name) && !then.Result.Resolves(name)).ToArray();
 
             if (lost.Length > 0)
                 return CertificateAnswer.Failed("CSMSUnreachable",
-                                                $"Without the root '{entry.Label}', '{String.Join("', '", lost)}' would not resolve: {servers}!");
+                                                $"Without the root '{entry.Label}', '{String.Join("', '", lost)}' would not resolve: {servers}!{DNSDeviceModel.UnansweredNow(now.Result, lost)}");
 
-            var legalNow   = legal.Where(name => now. Result.Resolves(name)).ToArray();
-            var legalThen  = legal.Where(name => then.Result.Resolves(name)).ToArray();
-            var legalLost  = legalNow.Where(name => !then.Result.Resolves(name)).ToArray();
+            var legalNow   = legal.Where(name => now. Result.MayResolve(name)).ToArray();
+            var legalThen  = legal.Where(name => then.Result.Resolves  (name)).ToArray();
+            var legalLost  = legal.Where(name => now. Result.Resolves  (name) && !then.Result.Resolves(name)).ToArray();
 
             if (legalNow.Length > 0 && legalThen.Length == 0)
                 return CertificateAnswer.Failed(DNSDeviceModel.NTSKEUnreachable,
-                                                $"Without the root '{entry.Label}', '{String.Join("', '", legalNow)}' would not resolve, and the legal time would have no NTS-KE server left: {servers}!");
+                                                $"Without the root '{entry.Label}', '{String.Join("', '", legalNow)}' would not resolve, and the legal time would have no NTS-KE server left: {servers}!{DNSDeviceModel.UnansweredNow(now.Result, legalNow)}");
 
             if (legalLost.Length > 0)
                 return new CertificateAnswer(CertificateAnswerStatus.Accepted,
