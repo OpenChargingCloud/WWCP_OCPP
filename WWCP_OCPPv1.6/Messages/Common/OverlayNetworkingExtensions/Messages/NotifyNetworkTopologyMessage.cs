@@ -46,7 +46,7 @@ namespace cloud.charging.open.protocols.OCPPv1_6.NetworkingNode
         /// <summary>
         /// The JSON-LD context of this object.
         /// </summary>
-        public readonly static JSONLDContext DefaultJSONLDContext = JSONLDContext.Parse("https://open.charging.cloud/context/ocpp/v1.6/notifyNetworkTopologyRequest");
+        public readonly static JSONLDContext DefaultJSONLDContext = JSONLDContext.Parse("https://open.charging.cloud/context/ocpp/v1.6/notifyNetworkTopologyMessage");
 
         #endregion
 

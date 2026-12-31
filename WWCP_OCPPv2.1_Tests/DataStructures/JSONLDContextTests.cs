@@ -76,18 +76,22 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
         #endregion
 
-        #region NoMessage_HasTheContextOfAnother()
+        #region EveryContext_NamesItsMessage()
 
         [Test]
-        public void NoMessage_HasTheContextOfAnother()
+        public void EveryContext_NamesItsMessage()
         {
 
-            var messages = Contexts.Where(one => one.Type.Name.EndsWith("Request") || one.Type.Name.EndsWith("Response")).ToArray();
-            var names    = messages.Select(one => one.Type.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var messages = Contexts.Where(one => one.Type.Name.EndsWith("Request")  ||
+                                                 one.Type.Name.EndsWith("Response") ||
+                                                 one.Type.Name.EndsWith("Message")).ToArray();
 
-            Assert.That(messages.Select(one => (one.Type.Name, one.Context, Named: one.Context[(one.Context.LastIndexOf('/') + 1)..])).
-                                 Where (one => names.Contains(one.Named) && !one.Named.Equals(one.Name, StringComparison.OrdinalIgnoreCase)).
-                                 Select(one => $"{one.Name}: {one.Context}"),
+            Assert.That(messages, Has.Length.GreaterThan(100));
+
+            // A MessageTransfer carries whatever somebody wants to send, and its context is just "message".
+            Assert.That(messages.Where (one => one.Type != typeof(MessageTransferMessage)).
+                                 Where (one => !one.Context[(one.Context.LastIndexOf('/') + 1)..].Equals(one.Type.Name, StringComparison.OrdinalIgnoreCase)).
+                                 Select(one => $"{one.Type.Name}: {one.Context}"),
                         Is.Empty);
 
         }
@@ -102,7 +106,17 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
         [TestCase(typeof(RequestBatterySwapRequest),        "csms/requestBatterySwapRequest")]
         [TestCase(typeof(RequestBatterySwapResponse),       "cs/requestBatterySwapResponse")]
         [TestCase(typeof(ChangeTransactionTariffResponse),  "cs/changeTransactionTariffResponse")]
+        [TestCase(typeof(ChangeTransactionTariffRequest),   "csms/changeTransactionTariffRequest")]
+        [TestCase(typeof(AdjustPeriodicEventStreamRequest), "csms/adjustPeriodicEventStreamRequest")]
+        [TestCase(typeof(GetPeriodicEventStreamsResponse),  "cs/getPeriodicEventStreamsResponse")]
         [TestCase(typeof(SetDERControlResponse),            "cs/setDERControlResponse")]
+        // The charging station reports its DER controls, and their alarms, starts and stops.
+        [TestCase(typeof(NotifyDERAlarmRequest),            "cs/notifyDERAlarmRequest")]
+        [TestCase(typeof(NotifyDERAlarmResponse),           "csms/notifyDERAlarmResponse")]
+        [TestCase(typeof(NotifyDERStartStopRequest),        "cs/notifyDERStartStopRequest")]
+        [TestCase(typeof(NotifyDERStartStopResponse),       "csms/notifyDERStartStopResponse")]
+        [TestCase(typeof(ReportDERControlRequest),          "cs/reportDERControlRequest")]
+        [TestCase(typeof(ReportDERControlResponse),         "csms/reportDERControlResponse")]
         public void TheContext_NamesTheMessageAndItsSender(Type Message, String Context)
         {
             Assert.That(Contexts.Single(one => one.Type == Message).Context,
