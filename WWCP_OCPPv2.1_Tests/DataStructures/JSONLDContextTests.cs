@@ -76,6 +76,41 @@ namespace cloud.charging.open.protocols.OCPPv2_1.tests.DataStructures
 
         #endregion
 
+        #region NoMessage_HasTheContextOfAnother()
+
+        [Test]
+        public void NoMessage_HasTheContextOfAnother()
+        {
+
+            var messages = Contexts.Where(one => one.Type.Name.EndsWith("Request") || one.Type.Name.EndsWith("Response")).ToArray();
+            var names    = messages.Select(one => one.Type.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            Assert.That(messages.Select(one => (one.Type.Name, one.Context, Named: one.Context[(one.Context.LastIndexOf('/') + 1)..])).
+                                 Where (one => names.Contains(one.Named) && !one.Named.Equals(one.Name, StringComparison.OrdinalIgnoreCase)).
+                                 Select(one => $"{one.Name}: {one.Context}"),
+                        Is.Empty);
+
+        }
+
+        #endregion
+
+        #region TheContext_NamesTheMessageAndItsSender(Message, Context)
+
+        // A battery swap is reported by the charging station, and requested by the CSMS.
+        [TestCase(typeof(BatterySwapRequest),               "cs/batterySwapRequest")]
+        [TestCase(typeof(BatterySwapResponse),              "csms/batterySwapResponse")]
+        [TestCase(typeof(RequestBatterySwapRequest),        "csms/requestBatterySwapRequest")]
+        [TestCase(typeof(RequestBatterySwapResponse),       "cs/requestBatterySwapResponse")]
+        [TestCase(typeof(ChangeTransactionTariffResponse),  "cs/changeTransactionTariffResponse")]
+        [TestCase(typeof(SetDERControlResponse),            "cs/setDERControlResponse")]
+        public void TheContext_NamesTheMessageAndItsSender(Type Message, String Context)
+        {
+            Assert.That(Contexts.Single(one => one.Type == Message).Context,
+                        Is.EqualTo($"https://open.charging.cloud/context/ocpp/v2.1/{Context}"));
+        }
+
+        #endregion
+
         #region AMessageForTheHardware_HasAContextOfItsOwn(Request, Response)
 
         [TestCase(typeof(AdjustTimeScaleRequest),          typeof(AdjustTimeScaleResponse))]
